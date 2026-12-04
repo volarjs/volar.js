@@ -2,6 +2,7 @@ import { createLanguage, type LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type * as TS from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decorateLanguageServiceHost } from '../lib/node/decorateLanguageServiceHost';
 import { createProxyLanguageService } from '../lib/node/proxyLanguageService';
@@ -62,7 +63,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 		fs.writeFileSync(`${root}/src/old/${target}`, 'export const value = 1;\n');
 		fs.renameSync(`${root}/src/old/${target}`, `${root}/src/new/${target}`);
 
-		const compilerOptions: ts.CompilerOptions = {
+		const compilerOptions: TS.CompilerOptions = {
 			module: ts.ModuleKind.ESNext,
 			moduleResolution: ts.ModuleResolutionKind.Bundler,
 			baseUrl: root,
@@ -81,7 +82,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 			}
 		});
 		const rootFiles = [`${root}/src/main.ts`, `${root}/src/new/${target}`];
-		const host: ts.LanguageServiceHost = {
+		const host: TS.LanguageServiceHost = {
 			getCompilationSettings: () => compilerOptions,
 			getScriptFileNames: () => rootFiles,
 			getScriptVersion: () => '0',
@@ -110,7 +111,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 				),
 		};
 		decorateLanguageServiceHost(ts, language, host);
-		const resolved = new Map<string, ts.ResolvedModuleWithFailedLookupLocations>();
+		const resolved = new Map<string, TS.ResolvedModuleWithFailedLookupLocations>();
 		const resolveModuleNameLiterals = host.resolveModuleNameLiterals!;
 		host.resolveModuleNameLiterals = (literals, ...rest) => {
 			const results = resolveModuleNameLiterals(literals, ...rest);
