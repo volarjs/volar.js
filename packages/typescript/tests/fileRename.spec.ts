@@ -123,7 +123,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 
 		const edits = proxy
 			.getEditsForFileRename(`${root}/src/old/${target}`, `${root}/src/new/${target}`, {}, {})
-			.flatMap(edit => edit.textChanges.map(change => `${path.relative(root, edit.fileName)} ${change.newText}`));
+			.flatMap(edit => edit.textChanges.map(change => `${path.relative(root, edit.fileName).replace(/\\/g, '/')} ${change.newText}`));
 
 		// The paths each failed resolution tried that TypeScript alone would not have tried.
 		const addedPaths = [...resolved].map(([specifier, result]) => {
