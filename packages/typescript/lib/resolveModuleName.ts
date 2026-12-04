@@ -126,6 +126,7 @@ export function createResolveModuleName<T>(
 			}
 		}
 		toSourceFileInfo.clear();
+		addPluginFilesToFailedLookupLocations(result, languagePlugins);
 		return result;
 	};
 
@@ -143,5 +144,51 @@ export function createResolveModuleName<T>(
 			return fileSize < 4 * 1024 * 1024;
 		}
 		return false;
+	}
+}
+
+/**
+ * INTERIM: writes `failedLookupLocations`, a field TypeScript keeps internal (absent from typescript.d.ts in
+ * 5.0 to 6.0).
+ *
+ * Once a file has moved, TypeScript finds the imports to update (getEditsForFileRename) through the paths
+ * that their now failing resolutions tried. Volar turns the lookup of `X.vue` into one of `X.d.vue.ts`
+ * (`fileExists` above), so `X.vue` itself is never tried, and an import such as `@/X.vue` is not updated
+ * when `X.vue` moves (vuejs/language-tools#5911). This adds `X.<ext>` next to each tried `X.d.<ext>.ts`.
+ *
+ * TypeScript offers no public way to add a tried path: lookups are recorded inside its resolver, and
+ * getEditsForFileRename maps only paths equal to the moved file or under a moved directory. TypeScript 6
+ * is the last JavaScript line, so no such API will come for it. This goes away with a TypeScript version
+ * that gives resolution hosts a way to report the paths they look at, or with TypeScript 7, which Volar
+ * 2.x does not run on. tests/fileRename.spec.ts runs it against every supported TypeScript minor.
+ */
+function addPluginFilesToFailedLookupLocations(
+	result: ts.ResolvedModuleWithFailedLookupLocations,
+	languagePlugins: LanguagePlugin<any>[],
+) {
+	const failedLookupLocations: unknown = (result as any).failedLookupLocations;
+	if (failedLookupLocations === undefined) {
+		// TypeScript leaves the field out when nothing failed.
+		return;
+	}
+	if (!Array.isArray(failedLookupLocations)) {
+		throw new Error(
+			'[Volar] TypeScript changed the internal `failedLookupLocations` of a module resolution: '
+				+ 'updating imports of moved plugin files needs a new way to report the paths it looks at.',
+		);
+	}
+	const extensions = languagePlugins.flatMap(plugin =>
+		plugin.typescript?.extraFileExtensions.map(({ extension }) => extension) ?? []
+	);
+	for (const location of [...failedLookupLocations]) {
+		for (const extension of extensions) {
+			if (location.endsWith(`.d.${extension}.ts`)) {
+				const pluginFile = location.slice(0, -`.d.${extension}.ts`.length) + `.${extension}`;
+				// A result can come from TypeScript's resolution cache, already with the paths added.
+				if (!failedLookupLocations.includes(pluginFile)) {
+					failedLookupLocations.push(pluginFile);
+				}
+			}
+		}
 	}
 }
