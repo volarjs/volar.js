@@ -114,10 +114,13 @@ export function transformTscContent(
 	typescriptObject = `new Proxy({}, { get(_target, p, _receiver) { return eval(p); } } )`,
 ) {
 	const neededPatchExtenstions = extraSupportedExtensions.filter(ext => !extraExtensionsToRemove.includes(ext));
+	const strippedExtensions = extraSupportedExtensions.filter(ext => extraExtensionsToRemove.includes(ext));
 
-	// Add allow extensions
-	if (extraSupportedExtensions.length) {
-		const extsText = extraSupportedExtensions.map(ext => `"${ext}"`).join(', ');
+	// An extension stripped on emit (basename.xxx -> basename.js) is emitted like a TypeScript file, so
+	// TypeScript treats it as one: for example, `rewriteRelativeImportExtensions` rewrites an import of
+	// `./basename.xxx` to `./basename.js`.
+	if (strippedExtensions.length) {
+		const extsText = strippedExtensions.map(ext => `"${ext}"`).join(', ');
 		tsc = replace(
 			tsc,
 			/supportedTSExtensions = .*(?=;)/,
@@ -132,6 +135,24 @@ export function transformTscContent(
 			tsc,
 			/allSupportedExtensions = .*(?=;)/,
 			s => s + `.map((group, i) => i === 0 ? group.splice(0, 0, ${extsText}) && group : group)`,
+		);
+	}
+	// An extension kept on emit (basename.xxx -> basename.xxx.d.ts) is not a TypeScript or JavaScript
+	// extension: the file itself stays the module that is imported at runtime, so an import of it is not
+	// rewritten. It is only accepted as input, the way a language service host does through
+	// `extraFileExtensions`; tsc passes none, so it is added where supported extensions are computed
+	// (root files, `include` matching, watching).
+	if (neededPatchExtenstions.length) {
+		const extsText = neededPatchExtenstions
+			.map(ext => `{ extension: "${ext}", isMixedContent: true, scriptKind: 7 /* ScriptKind.Deferred */ }`)
+			.join(', ');
+		tsc = replace(
+			tsc,
+			/function getSupportedExtensions\(options, extraFileExtensions\) {/,
+			s =>
+				`function getSupportedExtensions(options, extraFileExtensions) {
+			return _getSupportedExtensions(options, [...(extraFileExtensions || []), ${extsText}]);
+			}\n` + s.replace('getSupportedExtensions', '_getSupportedExtensions'),
 		);
 	}
 	// Use to emit basename.xxx to basename.d.ts instead of basename.xxx.d.ts
