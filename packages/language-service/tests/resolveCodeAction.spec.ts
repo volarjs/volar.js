@@ -99,15 +99,18 @@ describe(`Test resolveCodeAction()`, () => {
 			start: { line: 0, character: 0 },
 			end: { line: 0, character: 1 },
 		}, { diagnostics: [] });
-		expect(actions).toHaveLength(1);
+		// One unresolved action from each embedded document (`root` and `inner`).
+		expect(actions).toHaveLength(2);
 
-		const resolved = await service.resolveCodeAction(actions![0]);
-		const change = resolved.edit!.documentChanges![0] as { textDocument: { uri: string; version: number | null } };
+		for (const action of actions!) {
+			const resolved = await service.resolveCodeAction(action);
+			const change = resolved.edit!.documentChanges![0] as { textDocument: { uri: string; version: number | null } };
 
-		expect(change.textDocument.uri).toBe(uri.toString());
-		// LSP allows a null version when the server does not know the client's. A
-		// number here is compared against the client's own counter, and a client that
-		// checks it (Neovim does) rejects the edit as stale.
-		expect(change.textDocument.version).toBeNull();
+			expect(change.textDocument.uri).toBe(uri.toString());
+			// LSP allows a null version when the server does not know the client's. A
+			// number here is compared against the client's own counter, and a client that
+			// checks it (Neovim does) rejects the edit as stale.
+			expect(change.textDocument.version).toBeNull();
+		}
 	});
 });
