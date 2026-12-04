@@ -45,13 +45,13 @@ importers:
         specifier: ^1.82.0
         version: 1.109.0
       '@volar/language-server':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../../packages/language-server
       '@volar/source-map':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../../packages/source-map
       '@volar/vscode':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../../packages/vscode
       '@vscode/vsce':
         specifier: ~3.7.1
@@ -66,7 +66,7 @@ importers:
         specifier: ^8.56.10
         version: 8.56.12
       '@volar/language-core':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-core
       vscode-languageserver-textdocument:
         specifier: ^1.0.11
@@ -75,7 +75,7 @@ importers:
   packages/jsdelivr:
     dependencies:
       '@volar/language-service':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-service
       vscode-uri:
         specifier: ^3.0.8
@@ -84,10 +84,10 @@ importers:
   packages/kit:
     dependencies:
       '@volar/language-service':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-service
       '@volar/typescript':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../typescript
       typesafe-path:
         specifier: ^0.2.2
@@ -105,19 +105,19 @@ importers:
   packages/language-core:
     dependencies:
       '@volar/source-map':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../source-map
 
   packages/language-server:
     dependencies:
       '@volar/language-core':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-core
       '@volar/language-service':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-service
       '@volar/typescript':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../typescript
       path-browserify:
         specifier: ^1.0.1
@@ -148,7 +148,7 @@ importers:
   packages/language-service:
     dependencies:
       '@volar/language-core':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-core
       typescript:
         specifier: <7
@@ -166,10 +166,10 @@ importers:
   packages/monaco:
     dependencies:
       '@volar/language-service':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-service
       '@volar/typescript':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../typescript
       monaco-languageserver-types:
         specifier: ^0.4.0
@@ -193,10 +193,10 @@ importers:
   packages/test-utils:
     dependencies:
       '@volar/language-core':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-core
       '@volar/language-server':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-server
       vscode-languageserver-textdocument:
         specifier: ^1.0.11
@@ -208,10 +208,10 @@ importers:
   packages/typescript:
     dependencies:
       '@volar/language-core':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-core
       '@volar/language-service':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-service
       path-browserify:
         specifier: ^1.0.1
@@ -279,7 +279,7 @@ importers:
         specifier: ^1.82.0
         version: 1.109.0
       '@volar/language-server':
-        specifier: 2.4.32-alpha.0
+        specifier: 2.4.32
         version: link:../language-server
 
 packages:
@@ -1204,30 +1204,8 @@ packages:
   '@vitest/utils@4.0.18':
     resolution: {integrity: sha512-msMRKLMVLWygpK3u2Hybgi4MNjcYJvwTb0Ru09+fOyCXIgT5raYP041DRRdiJiI3k/2U6SEbAETB3YtBrUkCFA==}
 
-  '@volar/language-core@2.4.31':
-    resolution: {integrity: sha512-OM+OZfynHa1/4WlC8klqvwTQVmhYUZuwpAKdfl/rlvK8jaIozMD5qwXsOkxcRJA2tC+TEFsG1K81lNP4s/IAzQ==}
-
   '@volar/language-hub@0.0.1':
     resolution: {integrity: sha512-2eOUnlMKTyjtlXIVd+6pfAtcuVugxCOgpNgcLWmlPuncQTG5C1E5mTDL/PUMw7aEnLySUOtMTIp8lT3vk/7w6Q==}
-
-  '@volar/language-service@2.4.31':
-    resolution: {integrity: sha512-LM9HFsBVhHZ7RbFUZK9P23FvamK8XCDcN0kNgOTts02wVgnygo3ReLbmBmUZ3GuYnrYn6HHoQvqk/eHIzzTnrg==}
-    peerDependencies:
-      typescript: <7
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@volar/source-map@2.4.31':
-    resolution: {integrity: sha512-odi31S3mKm57aO7Pd5P624FmGIB49U4lUPnYRUKvCDa8WZy5N5Yb+GMp2WJNaeIr4+q0ijNpuHsJLrfEiWvHtA==}
-
-  '@volar/typescript@2.4.31':
-    resolution: {integrity: sha512-OBHLLAi03AmaRWqzytdFhgtW2B3HM+2/vXFkvnZAlEKltalUTyu+No7g9aZx7e9efrDLOtHsd/3PgCHSfgVJ/Q==}
-    peerDependencies:
-      typescript: <7
-    peerDependenciesMeta:
-      typescript:
-        optional: true
 
   '@vscode/vsce-sign-alpine-arm64@2.0.6':
     resolution: {integrity: sha512-wKkJBsvKF+f0GfsUuGT0tSW0kZL87QggEiqNqK6/8hvqsXvpx8OsTEc3mnE1kejkh5r+qUyQ7PtF8jZYN0mo8Q==}
@@ -4054,9 +4032,9 @@ snapshots:
       '@clack/prompts': 0.8.2
       '@tsslint/config': 3.0.2(@tsslint/compat-eslint@3.0.2(typescript@5.9.3))(typescript@5.9.3)
       '@tsslint/core': 3.0.2
-      '@volar/language-core': 2.4.31
+      '@volar/language-core': link:packages/language-core
       '@volar/language-hub': 0.0.1
-      '@volar/typescript': 2.4.31(typescript@5.9.3)
+      '@volar/typescript': link:packages/typescript
       minimatch: 10.2.4
       typescript: 5.9.3
     transitivePeerDependencies:
@@ -4263,31 +4241,7 @@ snapshots:
       '@vitest/pretty-format': 4.0.18
       tinyrainbow: 3.0.3
 
-  '@volar/language-core@2.4.31':
-    dependencies:
-      '@volar/source-map': 2.4.31
-
   '@volar/language-hub@0.0.1': {}
-
-  '@volar/language-service@2.4.31(typescript@5.9.3)':
-    dependencies:
-      '@volar/language-core': 2.4.31
-      vscode-languageserver-protocol: 3.17.5
-      vscode-languageserver-textdocument: 1.0.12
-      vscode-uri: 3.1.0
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@volar/source-map@2.4.31': {}
-
-  '@volar/typescript@2.4.31(typescript@5.9.3)':
-    dependencies:
-      '@volar/language-core': 2.4.31
-      '@volar/language-service': 2.4.31(typescript@5.9.3)
-      path-browserify: 1.0.1
-      vscode-uri: 3.1.0
-    optionalDependencies:
-      typescript: 5.9.3
 
   '@vscode/vsce-sign-alpine-arm64@2.0.6':
     optional: true
