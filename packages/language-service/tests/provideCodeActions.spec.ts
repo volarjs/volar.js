@@ -54,7 +54,7 @@ describe(`Test provideCodeActions()`, () => {
 		const languagePlugin = createLanguagePlugin([['front', 0, 4], ['script', 5, 9]]);
 		const servicePlugin: LanguageServicePlugin = {
 			capabilities: { codeActionProvider: { resolveProvider: true } },
-			create(context) {
+			create() {
 				return {
 					provideCodeActions(document) {
 						if (document.languageId !== 'inner') {
