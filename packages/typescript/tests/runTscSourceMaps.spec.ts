@@ -187,7 +187,7 @@ describe.each(typescriptVersions)('runTsc source maps of plugin files on %s', ty
 				return [generatedLine, generatedColumn];
 			}
 			const sourceOffset = sourceStart + generatedOffset - generatedStart;
-			const sourceLine = sourceLineStarts.findLastIndex(start => start <= sourceOffset);
+			const sourceLine = sourceLineStarts.filter(start => start <= sourceOffset).length - 1;
 			return [generatedLine, generatedColumn, sourceLine, sourceOffset - sourceLineStarts[sourceLine]];
 		});
 	}
