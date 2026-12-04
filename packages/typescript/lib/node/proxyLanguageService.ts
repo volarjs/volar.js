@@ -1,5 +1,6 @@
 import {
 	type CodeInformation,
+	type CodeMapping,
 	findOverlapCodeRange,
 	isCallHierarchyEnabled,
 	isCodeActionsEnabled,
@@ -19,6 +20,7 @@ import {
 	type Language,
 } from '@volar/language-core';
 import type * as ts from 'typescript';
+import type { TypeScriptServiceScript } from '../..';
 import { dedupeDocumentSpans } from './dedupe';
 import {
 	getMappingOffset,
@@ -87,7 +89,7 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 					case 'getSignatureHelpItems':
 						return getSignatureHelpItems(language, target[p]);
 					case 'getDocumentHighlights':
-						return getDocumentHighlights(language, target[p]);
+						return getDocumentHighlights(language, languageService, target[p]);
 					case 'getApplicableRefactors':
 						return getApplicableRefactors(language, target[p]);
 					case 'getEditsForRefactor':
@@ -107,19 +109,19 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 					case 'getSuggestionDiagnostics':
 						return getSuggestionDiagnostics(language, languageService, target[p]);
 					case 'getDefinitionAndBoundSpan':
-						return getDefinitionAndBoundSpan(language, target[p]);
+						return getDefinitionAndBoundSpan(language, languageService, target[p]);
 					case 'findReferences':
-						return findReferences(language, target[p]);
+						return findReferences(language, languageService, target[p]);
 					case 'getDefinitionAtPosition':
-						return getDefinitionAtPosition(language, target[p]);
+						return getDefinitionAtPosition(language, languageService, target[p]);
 					case 'getTypeDefinitionAtPosition':
-						return getTypeDefinitionAtPosition(language, target[p]);
+						return getTypeDefinitionAtPosition(language, languageService, target[p]);
 					case 'getImplementationAtPosition':
-						return getImplementationAtPosition(language, target[p]);
+						return getImplementationAtPosition(language, languageService, target[p]);
 					case 'findRenameLocations':
-						return findRenameLocations(language, target[p]);
+						return findRenameLocations(language, languageService, target[p]);
 					case 'getReferencesAtPosition':
-						return getReferencesAtPosition(language, target[p]);
+						return getReferencesAtPosition(language, languageService, target[p]);
 					case 'getCompletionsAtPosition':
 						return getCompletionsAtPosition(language, target[p]);
 					case 'getCompletionEntryDetails':
@@ -559,12 +561,14 @@ function getSignatureHelpItems(
 }
 function getDocumentHighlights(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getDocumentHighlights: ts.LanguageService['getDocumentHighlights'],
 ): ts.LanguageService['getDocumentHighlights'] {
 	return (filePath, position, filesToSearch) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isHighlightEnabled,
@@ -961,12 +965,14 @@ function getSuggestionDiagnostics(
 }
 function getDefinitionAndBoundSpan(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getDefinitionAndBoundSpan: ts.LanguageService['getDefinitionAndBoundSpan'],
 ): ts.LanguageService['getDefinitionAndBoundSpan'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isDefinitionEnabled,
@@ -999,12 +1005,14 @@ function getDefinitionAndBoundSpan(
 }
 function findReferences(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	findReferences: ts.LanguageService['findReferences'],
 ): ts.LanguageService['findReferences'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isReferencesEnabled,
@@ -1033,12 +1041,14 @@ function findReferences(
 }
 function getDefinitionAtPosition(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getDefinitionAtPosition: ts.LanguageService['getDefinitionAtPosition'],
 ): ts.LanguageService['getDefinitionAtPosition'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isDefinitionEnabled,
@@ -1058,12 +1068,14 @@ function getDefinitionAtPosition(
 }
 function getTypeDefinitionAtPosition(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getTypeDefinitionAtPosition: ts.LanguageService['getTypeDefinitionAtPosition'],
 ): ts.LanguageService['getTypeDefinitionAtPosition'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isTypeDefinitionEnabled,
@@ -1083,12 +1095,14 @@ function getTypeDefinitionAtPosition(
 }
 function getImplementationAtPosition(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getImplementationAtPosition: ts.LanguageService['getImplementationAtPosition'],
 ): ts.LanguageService['getImplementationAtPosition'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isImplementationEnabled,
@@ -1108,12 +1122,14 @@ function getImplementationAtPosition(
 }
 function findRenameLocations(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	findRenameLocations: ts.LanguageService['findRenameLocations'],
 ): ts.LanguageService['findRenameLocations'] {
 	return (filePath, position, findInStrings, findInComments, preferences) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isRenameEnabled,
@@ -1134,12 +1150,14 @@ function findRenameLocations(
 }
 function getReferencesAtPosition(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	getReferencesAtPosition: ts.LanguageService['getReferencesAtPosition'],
 ): ts.LanguageService['getReferencesAtPosition'] {
 	return (filePath, position) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const unresolved = linkedCodeFeatureWorker(
 			language,
+			languageService,
 			fileName,
 			position,
 			isReferencesEnabled,
@@ -1346,6 +1364,7 @@ function getNavigateToItems(
 
 function linkedCodeFeatureWorker<T>(
 	language: Language<string>,
+	languageService: ts.LanguageService,
 	fileName: string,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
@@ -1356,8 +1375,12 @@ function linkedCodeFeatureWorker<T>(
 	const processedFilePositions = new Set<string>();
 	const [serviceScript, targetScript, sourceScript] = getServiceScript(language, fileName);
 	if (serviceScript) {
-		for (const [generatedOffset] of toGeneratedOffsets(language, serviceScript, sourceScript, position, filter)) {
-			process(targetScript.id, generatedOffset);
+		for (
+			const [generatedOffset, mapping] of toGeneratedOffsets(language, serviceScript, sourceScript, position, filter)
+		) {
+			if (isNameInMappedCode(language, languageService, serviceScript, targetScript.id, generatedOffset, mapping)) {
+				process(targetScript.id, generatedOffset);
+			}
 		}
 	}
 	else {
@@ -1395,6 +1418,50 @@ function linkedCodeFeatureWorker<T>(
 			}
 		}
 	}
+}
+
+/**
+ * Whether the name TypeScript acts on at `generatedOffset` (the name or dotted
+ * name touching it) lies in the generated code of `mapping`, which put the
+ * position there.
+ *
+ * Mappings are closed intervals: where two mapped chunks meet in the source,
+ * the end of one and the start of the other both claim the offset between them.
+ * When generated code without a mapping sits between the two chunks, the claims
+ * land on two generated positions, and at each one TypeScript may take the name
+ * on the far side, in code that does not come from the source. A mapping
+ * vouches only for its own code, so only a position in its interior, or a name
+ * that reaches into its code, is the source position's.
+ */
+function isNameInMappedCode(
+	language: Language<string>,
+	languageService: ts.LanguageService,
+	serviceScript: TypeScriptServiceScript,
+	fileName: string,
+	generatedOffset: number,
+	mapping: CodeMapping,
+) {
+	const mappingOffset = getMappingOffset(language, serviceScript);
+	const offset = generatedOffset - mappingOffset;
+	const lengths = mapping.generatedLengths ?? mapping.lengths;
+	const edges: [start: number, end: number][] = [];
+	for (let i = 0; i < mapping.generatedOffsets.length; i++) {
+		const start = mapping.generatedOffsets[i];
+		const end = start + lengths[i];
+		if (start < offset && offset < end) {
+			return true;
+		}
+		if (offset === start || offset === end) {
+			edges.push([start, end]);
+		}
+	}
+	const name = languageService.getNameOrDottedNameSpan(fileName, generatedOffset, generatedOffset);
+	if (!name) {
+		return true;
+	}
+	const nameStart = name.start - mappingOffset;
+	const nameEnd = nameStart + name.length;
+	return edges.some(([start, end]) => start === end || Math.max(start, nameStart) < Math.min(end, nameEnd));
 }
 
 function displayPartsToString(displayParts: ts.SymbolDisplayPart[] | undefined) {
