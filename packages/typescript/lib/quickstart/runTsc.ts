@@ -192,33 +192,30 @@ export function transformTscContent(
 	);
 
 	// Record the version of the language plugins next to the TypeScript version, where build info is
-	// written and where its version is compared. If TypeScript doesn't match all three places, none of
-	// them is patched, because a version that is only written or only compared would never match.
-	const buildInfoVersionPatches: [RegExp, (substring: string) => string][] = [
-		[
-			/\bconst buildInfo = host\.getBuildInfo\(\w*\) \|\|[^;]*;/,
-			s => s + `\nbuildInfo.version = getVersionWithLanguagePlugins(compilerOptions);`,
-		],
-		[
-			/function readBuilderProgram\(compilerOptions, host\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
-			s => s.replace(/version$/, 'getVersionWithLanguagePlugins(compilerOptions)'),
-		],
-		[
-			/function getUpToDateStatusWorker\(state, project, resolvedPath\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
-			s => s.replace(/version$/, 'getVersionWithLanguagePlugins(project.options)'),
-		],
-	];
-	if (buildInfoVersionPatches.every(([search]) => search.test(tsc))) {
-		for (const [search, replacer] of buildInfoVersionPatches) {
-			tsc = replace(tsc, search, replacer);
-		}
-		tsc += `\nfunction getVersionWithLanguagePlugins(options) {
+	// written and where its version is compared, so that build info written with other language plugins
+	// or options is discarded as after a TypeScript upgrade. Like the patches above, a place that no
+	// longer matches throws: skipping it would bring back stale results without anyone noticing.
+	tsc = replace(
+		tsc,
+		/\bconst buildInfo = host\.getBuildInfo\(\w*\) \|\|[^;]*;/,
+		s => s + `\nbuildInfo.version = getVersionWithLanguagePlugins(compilerOptions);`,
+	);
+	tsc = replace(
+		tsc,
+		/function readBuilderProgram\(compilerOptions, host\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
+		s => s.replace(/version$/, 'getVersionWithLanguagePlugins(compilerOptions)'),
+	);
+	tsc = replace(
+		tsc,
+		/function getUpToDateStatusWorker\(state, project, resolvedPath\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
+		s => s.replace(/version$/, 'getVersionWithLanguagePlugins(project.options)'),
+	);
+	tsc += `\nfunction getVersionWithLanguagePlugins(options) {
 	const languagePluginsVersion = require(${
-			JSON.stringify(getLanguagePluginsFile)
-		}).getLanguagePluginsVersion?.(${typescriptObject}, options);
+		JSON.stringify(getLanguagePluginsFile)
+	}).getLanguagePluginsVersion?.(${typescriptObject}, options);
 	return languagePluginsVersion ? version + "+" + languagePluginsVersion : version;
 }\n`;
-	}
 
 	return tsc;
 }

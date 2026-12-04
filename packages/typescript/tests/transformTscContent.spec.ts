@@ -53,4 +53,21 @@ describe('transformTscContent', () => {
 
 		expect(transformed).not.toContain('_tryGetJSExtensionForFile');
 	});
+
+	it('throws when a place that reads or writes the build info version no longer matches', () => {
+		// A version written but never compared, or compared but never written, would either keep
+		// stale results or discard the build info on every run, so no place may be skipped silently.
+		const source = loadTscSource();
+		for (
+			const place of [
+				/function readBuilderProgram\(/,
+				/function getUpToDateStatusWorker\(/,
+				/const buildInfo = host\.getBuildInfo\(/,
+			]
+		) {
+			const changed = source.replace(place, s => s.replace(/\w+(?=\s*\(|\s*=)/, '$&Changed'));
+			expect(changed).not.toBe(source);
+			expect(() => transformTscContent(changed, PROXY_API_PATH, ['.vue'], [])).toThrow('Failed to replace');
+		}
+	});
 });
