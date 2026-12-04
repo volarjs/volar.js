@@ -3,6 +3,7 @@ import type * as ts from 'typescript';
 import { resolveFileLanguageId } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
+import { transformEmittedFile } from './transformEmittedFile';
 import { fixupImpliedNodeFormatForFile } from './utils';
 
 const arrayEqual = (a: readonly any[], b: readonly any[]) => {
@@ -320,6 +321,25 @@ export function proxyCreateProgram(
 			const program = Reflect.apply(target, thisArg, args) as ts.Program;
 
 			decorateProgram(language, program);
+
+			// Every emitted file is written through the callback given to `emit` or, without one, the host's
+			// `writeFile`; the source maps of plugin files are mapped back to them on the way.
+			const emit = program.emit;
+			const host = options.host;
+			program.emit = (targetSourceFile, writeFile, ...rest) =>
+				emit(
+					targetSourceFile,
+					(fileName, text, writeByteOrderMark, onError, sourceFiles, data) => {
+						text = transformEmittedFile(ts, language, fileName, text, sourceFiles);
+						if (writeFile) {
+							writeFile(fileName, text, writeByteOrderMark, onError, sourceFiles, data);
+						}
+						else {
+							host.writeFile(fileName, text, writeByteOrderMark, onError, sourceFiles, data);
+						}
+					},
+					...rest,
+				);
 
 			return program;
 		},
