@@ -12,11 +12,21 @@ export let getLanguagePlugins: (
 	setup?(language: Language<string>): void;
 } = () => [];
 
+export let getLanguagePluginsVersion:
+	| ((ts: typeof import('typescript'), options: ts.CompilerOptions) => string | undefined)
+	| undefined;
+
 export function runTsc(
 	tscPath: string,
 	options: string[] | {
 		extraSupportedExtensions: string[];
 		extraExtensionsToRemove: string[];
+		/**
+		 * Identifies the language plugins and the options they use for a project. Build info records it
+		 * next to the TypeScript version, so an incremental build discards build info written with other
+		 * plugins as it does after a TypeScript upgrade.
+		 */
+		getLanguagePluginsVersion?(ts: typeof import('typescript'), options: ts.CompilerOptions): string | undefined;
 	},
 	_getLanguagePlugins: typeof getLanguagePlugins,
 	typescriptObject?: string,
@@ -29,10 +39,12 @@ export function runTsc(
 	if (Array.isArray(options)) {
 		extraSupportedExtensions = options;
 		extraExtensionsToRemove = [];
+		getLanguagePluginsVersion = undefined;
 	}
 	else {
 		extraSupportedExtensions = options.extraSupportedExtensions;
 		extraExtensionsToRemove = options.extraExtensionsToRemove;
+		getLanguagePluginsVersion = options.getLanguagePluginsVersion;
 	}
 
 	const proxyApiPath = require.resolve('../node/proxyCreateProgram');
@@ -178,6 +190,35 @@ export function transformTscContent(
 				JSON.stringify(proxyApiPath)
 			}).releaseRemovedProjects?.(createProgram, configFilePath => currentProjects.has(configFilePath));`,
 	);
+
+	// Record the version of the language plugins next to the TypeScript version, where build info is
+	// written and where its version is compared. If TypeScript doesn't match all three places, none of
+	// them is patched, because a version that is only written or only compared would never match.
+	const buildInfoVersionPatches: [RegExp, (substring: string) => string][] = [
+		[
+			/\bconst buildInfo = host\.getBuildInfo\(\w*\) \|\|[^;]*;/,
+			s => s + `\nbuildInfo.version = getVersionWithLanguagePlugins(compilerOptions);`,
+		],
+		[
+			/function readBuilderProgram\(compilerOptions, host\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
+			s => s.replace(/version$/, 'getVersionWithLanguagePlugins(compilerOptions)'),
+		],
+		[
+			/function getUpToDateStatusWorker\(state, project, resolvedPath\) \{(?:(?!\nfunction )[^])*?buildInfo\.version !== version\b/,
+			s => s.replace(/version$/, 'getVersionWithLanguagePlugins(project.options)'),
+		],
+	];
+	if (buildInfoVersionPatches.every(([search]) => search.test(tsc))) {
+		for (const [search, replacer] of buildInfoVersionPatches) {
+			tsc = replace(tsc, search, replacer);
+		}
+		tsc += `\nfunction getVersionWithLanguagePlugins(options) {
+	const languagePluginsVersion = require(${
+			JSON.stringify(getLanguagePluginsFile)
+		}).getLanguagePluginsVersion?.(${typescriptObject}, options);
+	return languagePluginsVersion ? version + "+" + languagePluginsVersion : version;
+}\n`;
+	}
 
 	return tsc;
 }
