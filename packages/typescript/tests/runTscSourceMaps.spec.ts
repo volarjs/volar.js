@@ -5,10 +5,13 @@ import * as path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 // The plugin file's source and the code generated from it: a header with no source, a statement copied from the
-// source, and a statement with no source.
+// source, and statements with no source. The declaration of `spread` reuses the callback type of `Reused` from
+// lib.d.ts, and tsc's declaration map gives its rest parameter its position in lib.d.ts, read as a position in this
+// file: past the end of its text, as lib.d.ts is the longer file.
 const mappedCode = 'export const value: number = 1;';
 const source = '// source text\n' + mappedCode + '\n';
-const generatedCode = '// header 1\n// header 2\n// header 3\n' + mappedCode + '\nexport const extra: string = "";\n';
+const generatedCode = '// header 1\n// header 2\n// header 3\n' + mappedCode + '\nexport const extra: string = "";\n'
+	+ 'declare const reused: Reused;\nexport const spread = { ...reused };\n';
 
 // The text tsc parses for the plugin file (proxyCreateProgram): the source's lines blanked, then the generated code.
 const virtualText = source.split('\n').map(line => ' '.repeat(line.length)).join('\n') + generatedCode;
@@ -128,7 +131,9 @@ describe.each(typescriptVersions)('runTsc source maps of plugin files on %s', ty
 				'String',
 			]
 				.map(name => `interface ${name} {}\n`)
-				.join(''),
+				.join('')
+				+ `// ${'.'.repeat(virtualText.length)}\n`
+				+ 'interface Reused { method(callback: (...args: any[]) => void): void }\n',
 		);
 		fs.writeFileSync(`${root}/virtual.ts`, virtualText);
 		fs.writeFileSync(`${root}/comp.vfile`, source);
@@ -212,6 +217,14 @@ describe.each(typescriptVersions)('runTsc source maps of plugin files on %s', ty
 		build(root, '-p');
 
 		const readMap = (file: string) => JSON.parse(fs.readFileSync(`${root}/out/${file}`, 'utf8'));
+		// tsc 5.5 and later emit an entry past the end of the virtual text for the reused node; earlier ones do not.
+		const lastLine = virtualText.split('\n').length - 1;
+		const lastLineLength = virtualText.length - virtualText.lastIndexOf('\n') - 1;
+		expect(
+			decodeMappings(readMap('virtual.d.ts.map').mappings).some(([, , line, column]) =>
+				line > lastLine || (line === lastLine && column > lastLineLength)
+			),
+		).toBe(Number(typescriptPackage.slice('typescript-'.length)) >= 5.5);
 		expectPluginMap(readMap('comp.vfile.d.ts.map'), readMap('virtual.d.ts.map'));
 		expectPluginMap(readMap('comp.vfile.js.map'), readMap('virtual.js.map'));
 		expectPlainFilesAsStock(root, ['virtual.js', 'virtual.js.map', 'virtual.d.ts', 'virtual.d.ts.map']);

@@ -77,14 +77,10 @@ function transformSourceMap(
 			if (!source) {
 				continue;
 			}
-			const virtualOffset = ts.getPositionOfLineAndCharacter(source.virtualFile, segment[2], segment[3]);
-			const sourceOffset = toSourceOffset(
-				source.sourceScript,
-				language,
-				source.serviceScript,
-				virtualOffset,
-				isDefinitionEnabled,
-			);
+			const virtualOffset = getOffsetInFile(ts, source.virtualFile, segment[2], segment[3]);
+			const sourceOffset = virtualOffset !== undefined
+				? toSourceOffset(source.sourceScript, language, source.serviceScript, virtualOffset, isDefinitionEnabled)
+				: undefined;
 			if (sourceOffset) {
 				const { line, character } = ts.getLineAndCharacterOfPosition(source.sourceFileLike, sourceOffset[1]);
 				segment[2] = line;
@@ -104,6 +100,24 @@ function transformSourceMap(
 		});
 	}
 	return JSON.stringify(sourceMap);
+}
+
+/**
+ * The offset of a position in a source map entry tsc emitted for the file, or none where the position is not in it.
+ * tsc gives a node it reuses from another file, such as a type node in a declaration, its position in that file,
+ * read as a position in this one, so it can lie past the end of a line or of the text.
+ */
+function getOffsetInFile(ts: typeof import('typescript'), file: ts.SourceFile, line: number, character: number) {
+	const lastLine = ts.getLineAndCharacterOfPosition(file, file.text.length).line;
+	if (line > lastLine) {
+		return;
+	}
+	const lineStart = ts.getPositionOfLineAndCharacter(file, line, 0);
+	const lineEnd = line < lastLine ? ts.getPositionOfLineAndCharacter(file, line + 1, 0) - 1 : file.text.length;
+	if (lineStart + character > lineEnd) {
+		return;
+	}
+	return lineStart + character;
 }
 
 /**
