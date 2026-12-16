@@ -1,4 +1,11 @@
-import type { IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import {
+	type IScriptSnapshot,
+	type LanguagePlugin,
+	SpanMapFeature,
+	SpanMapKind,
+	type SpanMapSegment,
+	type VirtualCode,
+} from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -13,11 +20,13 @@ function snapshotOf(text: string): IScriptSnapshot {
 }
 
 function setText(code: VirtualCode, snapshot: IScriptSnapshot) {
-	const mappings = [{
-		sourceOffsets: [0],
-		generatedOffsets: [0],
-		lengths: [snapshot.getLength()],
-		data: { format: true },
+	const mappings: SpanMapSegment[] = [{
+		virtualStart: 0,
+		virtualEnd: snapshot.getLength(),
+		originalStart: 0,
+		originalEnd: snapshot.getLength(),
+		kind: SpanMapKind.Verbatim,
+		features: SpanMapFeature.Formatting,
 	}];
 	code.snapshot = snapshot;
 	code.mappings = mappings;

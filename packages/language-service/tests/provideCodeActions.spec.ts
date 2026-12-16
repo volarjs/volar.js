@@ -1,17 +1,10 @@
-import type { CodeMapping, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
 import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
 
-const features = {
-	verification: true,
-	completion: true,
-	semantic: true,
-	navigation: true,
-	structure: true,
-	format: true,
-};
+const features = (1 << 20) - 1;
 
 function snapshotOf(text: string): ts.IScriptSnapshot {
 	return {
@@ -32,11 +25,13 @@ function createLanguagePlugin(regions: [id: string, start: number, end: number][
 				snapshot,
 				mappings: [],
 				embeddedCodes: regions.map(([id, start, end]) => {
-					const mappings: CodeMapping[] = [{
-						sourceOffsets: [start],
-						generatedOffsets: [0],
-						lengths: [end - start],
-						data: features,
+					const mappings: SpanMapSegment[] = [{
+						virtualStart: 0,
+						virtualEnd: end - start,
+						originalStart: start,
+						originalEnd: end,
+						kind: SpanMapKind.Verbatim,
+						features,
 					}];
 					return { id, languageId: 'inner', snapshot: snapshotOf(text.slice(start, end)), mappings };
 				}),
