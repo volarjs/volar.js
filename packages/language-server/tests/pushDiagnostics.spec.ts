@@ -1,0 +1,27 @@
+import * as path from 'path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { type LanguageServerHandle, startLanguageServer } from '../../test-utils';
+import { PublishDiagnosticsNotification } from '..';
+
+let server: LanguageServerHandle;
+
+const published = new Map<string, string[]>();
+
+beforeAll(async () => {
+	server = startLanguageServer(path.join(__dirname, 'fixtures/diagnosticsServer.js'), __dirname);
+	server.connection.onNotification(PublishDiagnosticsNotification.type, ({ uri, diagnostics }) => {
+		published.set(uri, diagnostics.map(diagnostic => diagnostic.message));
+	});
+	// a client without `workspace.diagnostics` gets the diagnostics pushed
+	await server.initialize('file:///', {});
+});
+
+afterAll(async () => {
+	await server.shutdown();
+});
+
+test('documents opened at once each get their diagnostics', async () => {
+	const documents = await Promise.all(['a', 'b', 'c'].map(text => server.openUntitledDocument('plaintext', text)));
+	await expect.poll(() => documents.map(({ uri }) => published.get(uri)), { timeout: 4000 })
+		.toEqual([['a'], ['b'], ['c']]);
+});
