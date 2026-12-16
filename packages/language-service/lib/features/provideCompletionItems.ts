@@ -1,4 +1,4 @@
-import { isCompletionEnabled, type SourceScript, type VirtualCode } from '@volar/language-core';
+import { type SourceScript, SpanMapFeature, type VirtualCode } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -20,14 +20,19 @@ export interface ServiceCompletionData {
 }
 
 export function register(context: LanguageServiceContext) {
+	// The result of the most recently started request that finished without
+	// being cancelled: what a TriggerForIncompleteCompletions request refreshes.
+	// Only a finished request writes it; a request reads and fills its own result.
 	let lastResult: {
 		uri: URI;
+		order: number;
 		results: {
 			embeddedDocumentUri: URI | undefined;
 			plugin: LanguageServicePluginInstance;
 			list: vscode.CompletionList | undefined | null;
 		}[];
 	} | undefined;
+	let started = 0;
 
 	return async (
 		uri: URI,
@@ -37,10 +42,11 @@ export function register(context: LanguageServiceContext) {
 		},
 		token = NoneCancellationToken,
 	) => {
-		// The results of this request. `lastResult` is only a cache for the
-		// TriggerForIncompleteCompletions case; requests that overlap must not
-		// push into each other's list.
-		let currentResult: NonNullable<typeof lastResult>;
+		const currentResult: NonNullable<typeof lastResult> = {
+			uri,
+			order: ++started,
+			results: [],
+		};
 		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
 		let sourceScript: SourceScript<URI> | undefined;
 
@@ -63,8 +69,11 @@ export function register(context: LanguageServiceContext) {
 			completionContext?.triggerKind === 3 satisfies typeof vscode.CompletionTriggerKind.TriggerForIncompleteCompletions
 			&& lastResult?.uri.toString() === uri.toString()
 		) {
-			currentResult = lastResult;
+			currentResult.results = lastResult.results.map(cacheData => ({ ...cacheData }));
 			for (const cacheData of currentResult.results) {
+				if (token.isCancellationRequested) {
+					break;
+				}
 				if (!cacheData.list?.isIncomplete) {
 					continue;
 				}
@@ -93,7 +102,7 @@ export function register(context: LanguageServiceContext) {
 						);
 						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-						for (const mapped of getGeneratedPositions(docs, position, data => isCompletionEnabled(data))) {
+						for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
 							if (!cacheData.plugin.provideCompletionItems) {
 								continue;
 							}
@@ -169,11 +178,6 @@ export function register(context: LanguageServiceContext) {
 			}
 		}
 		else {
-			currentResult = lastResult = {
-				uri,
-				results: [],
-			};
-
 			// monky fix https://github.com/johnsoncodehk/volar/issues/1358
 			let isFirstMapping = true;
 			let mainCompletionUri: string | undefined;
@@ -253,7 +257,7 @@ export function register(context: LanguageServiceContext) {
 					if (docs) {
 						completionList = transformCompletionList(
 							completionList,
-							range => getSourceRange(docs, range, isCompletionEnabled),
+							range => getSourceRange(docs, range, SpanMapFeature.Completion),
 							document,
 							context,
 						);
@@ -271,7 +275,7 @@ export function register(context: LanguageServiceContext) {
 
 			if (sourceScript?.generated) {
 				for (const docs of forEachEmbeddedDocument(context, sourceScript, sourceScript.generated.root)) {
-					for (const mappedPosition of getGeneratedPositions(docs, position, isCompletionEnabled)) {
+					for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
 						await worker(docs[1], mappedPosition, docs);
 					}
 				}
@@ -281,6 +285,10 @@ export function register(context: LanguageServiceContext) {
 
 				await worker(document, position);
 			}
+		}
+
+		if (!token.isCancellationRequested && (!lastResult || currentResult.order > lastResult.order)) {
+			lastResult = currentResult;
 		}
 
 		return combineCompletionList(currentResult.results.map(cacheData => cacheData.list));

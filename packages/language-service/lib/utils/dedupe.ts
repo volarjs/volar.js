@@ -1,4 +1,5 @@
 import type * as vscode from 'vscode-languageserver-protocol';
+import type { ServiceCodeActionData } from '../features/provideCodeActions';
 
 export function createLocationSet() {
 	const set = new Set<string>();
@@ -30,10 +31,18 @@ export function createLocationSet() {
 }
 
 export function withCodeAction<T extends vscode.CodeAction>(items: T[]): T[] {
-	return dedupe(items, item =>
-		[
-			item.title,
-		].join(':'));
+	return dedupe(items, item => {
+		// Two actions are the same when they do the same thing to the source file.
+		if (item.edit || item.command) {
+			// The effect is here (the edit is already mapped to the source file): compare it.
+			return JSON.stringify([item.title, item.kind, item.edit, item.command]);
+		}
+		// Resolved lazily: the effect is known only to the plugin, after resolve. The plugin's
+		// data is the identity of an unresolved action, so actions are merged only when the
+		// same plugin gave them the same data, never by title alone.
+		const data: Partial<ServiceCodeActionData> | undefined = item.data;
+		return JSON.stringify([item.title, item.kind, data?.pluginIndex, data?.original?.data]);
+	});
 }
 export function withTextEdits<T extends vscode.TextEdit>(items: T[]): T[] {
 	return dedupe(items, item =>
