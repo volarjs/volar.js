@@ -29,6 +29,8 @@ export function register(
 	// Diagnostics support
 	let refreshReq = 0;
 	let updateDiagnosticsBatchReq = 0;
+	/** The URIs of the documents whose diagnostics are not sent yet, in the order of their turns. */
+	let pendingDiagnostics = new Set<string>();
 
 	const refreshHandlers: ((clearDiagnostics: boolean) => void)[] = [];
 
@@ -836,7 +838,9 @@ export function register(
 		}
 	}
 
-	async function updateDiagnosticsBatch(project: LanguageServerProject, documents: SnapshotDocument[]) {
+	/** Cancels the batch before, and takes its remaining documents after `first`. */
+	async function updateDiagnosticsBatch(project: LanguageServerProject, first: SnapshotDocument[]) {
+		const batch = pendingDiagnostics = new Set([...first.map(({ uri }) => uri), ...pendingDiagnostics]);
 		const req = ++updateDiagnosticsBatchReq;
 		const delay = 250;
 		const token: vscode.CancellationToken = {
@@ -845,12 +849,22 @@ export function register(
 			},
 			onCancellationRequested: vscode.Event.None,
 		};
-		for (const doc of documents) {
+		for (const uri of batch) {
 			await sleep(delay);
 			if (token.isCancellationRequested) {
 				break;
 			}
-			await updateDiagnostics(project, URI.parse(doc.uri), doc.version, token);
+			const document = documents.get(URI.parse(uri));
+			// closed since
+			if (!document) {
+				batch.delete(uri);
+				continue;
+			}
+			await updateDiagnostics(project, URI.parse(uri), document.version, token);
+			if (token.isCancellationRequested) {
+				break;
+			}
+			batch.delete(uri);
 		}
 	}
 
