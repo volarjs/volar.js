@@ -116,9 +116,9 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 });
 `;
 
-// What the dispose runner and tsc report, in order.
+// What the dispose runner and tsc report, in order. tsc ends its lines with the new line of the system.
 const events = (stdout: string) =>
-	stdout.split('\n').filter(line => /^(create|dispose|read after dispose) |: error TS/.test(line));
+	stdout.split(/\r?\n/).filter(line => /^(create|dispose|read after dispose) |: error TS/.test(line));
 
 const typeError = (project: string) =>
 	`${project}/comp.vfile(1,14): error TS2322: Type 'string' is not assignable to type 'number'.`;
