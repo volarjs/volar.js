@@ -50,9 +50,10 @@ export function proxyCreateProgram(
 		setup?(language: Language<string>): void;
 	},
 ) {
-	const sourceFileSnapshots = new FileMap<[ts.SourceFile | undefined, ts.IScriptSnapshot | undefined]>(
-		ts.sys.useCaseSensitiveFileNames,
-	);
+	// The snapshot of the text of each file that a program or a language has read, kept as long as the text is the
+	// same, so that a language generates the code of a file again only when its text changes. It keeps no source
+	// file: one kept here would stay in memory as long as the proxy, with the code generated for it.
+	const sourceFileSnapshots = new FileMap<ts.IScriptSnapshot | undefined>(ts.sys.useCaseSensitiveFileNames);
 	const parsedSourceFiles = new WeakMap<ts.SourceFile, ts.SourceFile | undefined>();
 
 	// Keyed by the canonical `configFilePath`, so the projects of a solution builder
@@ -111,17 +112,13 @@ export function proxyCreateProgram(
 					onError,
 					shouldCreateNewSourceFile,
 				);
-				if (
-					!sourceFileSnapshots.has(fileName)
-					|| sourceFileSnapshots.get(fileName)?.[0] !== originalSourceFile
-				) {
-					sourceFileSnapshots.set(fileName, [
-						originalSourceFile,
-						originalSourceFile ? createSnapshot(originalSourceFile.text) : undefined,
-					]);
-				}
 				if (!originalSourceFile) {
+					sourceFileSnapshots.set(fileName, undefined);
 					return;
+				}
+				const snapshot = sourceFileSnapshots.get(fileName);
+				if (snapshot?.getText(0, snapshot.getLength()) !== originalSourceFile.text) {
+					sourceFileSnapshots.set(fileName, createSnapshot(originalSourceFile.text));
 				}
 				if (!parsedSourceFiles.has(originalSourceFile)) {
 					const sourceScript = language.scripts.get(fileName);
@@ -308,12 +305,12 @@ export function proxyCreateProgram(
 			(fileName, includeFsFiles) => {
 				if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
 					const sourceFileText = host.readFile(fileName);
-					sourceFileSnapshots.set(fileName, [
-						undefined,
+					sourceFileSnapshots.set(
+						fileName,
 						sourceFileText !== undefined ? createSnapshot(sourceFileText) : undefined,
-					]);
+					);
 				}
-				const snapshot = sourceFileSnapshots.get(fileName)?.[1];
+				const snapshot = sourceFileSnapshots.get(fileName);
 				if (snapshot) {
 					language.scripts.set(fileName, snapshot);
 				}

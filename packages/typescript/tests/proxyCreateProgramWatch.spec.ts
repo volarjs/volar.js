@@ -43,7 +43,7 @@ describe('proxyCreateProgram in watch mode', () => {
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
-	it('keeps plugin files transformed after an incremental edit', () => {
+	function watchIndex(languagePlugin: LanguagePlugin<string>) {
 		const fileWatchers = new Map<string, ts.FileWatcherCallback>();
 		let pendingUpdate: (() => void) | undefined;
 		const system: ts.System = {
@@ -61,7 +61,7 @@ describe('proxyCreateProgram in watch mode', () => {
 				pendingUpdate = undefined;
 			},
 		};
-		const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [plugin]);
+		const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [languagePlugin]);
 		const createBuilderProgram: ts.CreateProgram<ts.EmitAndSemanticDiagnosticsBuilderProgram> = (
 			rootNames,
 			options,
@@ -92,20 +92,61 @@ describe('proxyCreateProgram in watch mode', () => {
 			() => {},
 		);
 		const watch = ts.createWatchProgram(host);
+		return {
+			getText: (fileName: string) => watch.getProgram().getProgram().getSourceFile(`${root}/${fileName}`)?.text,
+			edit(fileName: string, text: string) {
+				fs.writeFileSync(`${root}/${fileName}`, text);
+				fileWatchers.get(`${root}/${fileName}`)!(`${root}/${fileName}`, ts.FileWatcherEventKind.Changed);
+				expect(pendingUpdate).toBeDefined();
+				pendingUpdate!();
+			},
+			close: () => watch.close(),
+		};
+	}
+
+	it('keeps plugin files transformed after an incremental edit', () => {
+		const watch = watchIndex(plugin);
 		try {
-			const getPluginFileText = () => watch.getProgram().getProgram().getSourceFile(`${root}/comp.vfile`)?.text;
-			expect(getPluginFileText()).toBe(generatedCode);
+			expect(watch.getText('comp.vfile')).toBe(generatedCode);
 
-			fs.writeFileSync(`${root}/index.ts`, `import './comp.vfile';\nexport const edit = 1;\n`);
-			fileWatchers.get(`${root}/index.ts`)!(`${root}/index.ts`, ts.FileWatcherEventKind.Changed);
-			expect(pendingUpdate).toBeDefined();
-			pendingUpdate!();
+			watch.edit('index.ts', `import './comp.vfile';\nexport const edit = 1;\n`);
 
-			expect(watch.getProgram().getProgram().getSourceFile(`${root}/index.ts`)?.text).toContain('edit = 1');
-			expect(getPluginFileText()).toBe(generatedCode);
+			expect(watch.getText('index.ts')).toContain('edit = 1');
+			expect(watch.getText('comp.vfile')).toBe(generatedCode);
 		}
 		finally {
 			watch.close();
+		}
+	});
+
+	// A plugin file keeps the code generated for it as long as its text is the same.
+	it('generates the code of a plugin file again after it is edited', () => {
+		const watch = watchIndex({
+			...plugin,
+			createVirtualCode: (_fileName, languageId, snapshot) =>
+				languageId === 'vfile'
+					? {
+						id: 'main',
+						languageId: 'typescript',
+						snapshot: ts.ScriptSnapshot.fromString(
+							`export const source = ${JSON.stringify(snapshot.getText(0, snapshot.getLength()))};\n`,
+						),
+						mappings: [],
+					}
+					: undefined,
+		});
+		const source = fs.readFileSync(`${root}/comp.vfile`, 'utf8');
+		try {
+			expect(watch.getText('comp.vfile')).toBe(`export const source = ${JSON.stringify(source)};\n`);
+
+			const edited = source.replace('source', 'edited');
+			watch.edit('comp.vfile', edited);
+
+			expect(watch.getText('comp.vfile')).toBe(`export const source = ${JSON.stringify(edited)};\n`);
+		}
+		finally {
+			watch.close();
+			fs.writeFileSync(`${root}/comp.vfile`, source);
 		}
 	});
 });
