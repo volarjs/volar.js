@@ -17,19 +17,6 @@ const arrayEqual = (a: readonly any[], b: readonly any[]) => {
 	}
 	return true;
 };
-const objectEqual = (a: any, b: any) => {
-	const keysA = Object.keys(a);
-	const keysB = Object.keys(b);
-	if (keysA.length !== keysB.length) {
-		return false;
-	}
-	for (const key of keysA) {
-		if (a[key] !== b[key]) {
-			return false;
-		}
-	}
-	return true;
-};
 
 interface ProgramState {
 	rootNames: readonly string[];
@@ -38,6 +25,10 @@ interface ProgramState {
 	language: Language<string>;
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
+	id: number;
+	// Added to the versions of the source files parsed from generated code. It changes when the options of the project
+	// are parsed again, as from a changed config file: its language may then generate other code for the same file.
+	versionSuffix: string;
 }
 
 const projectStateReleasers = new WeakMap<object, (isActiveProject: (configFilePath: string) => boolean) => void>();
@@ -54,7 +45,11 @@ export function proxyCreateProgram(
 	// same, so that a language generates the code of a file again only when its text changes. It keeps no source
 	// file: one kept here would stay in memory as long as the proxy, with the code generated for it.
 	const sourceFileSnapshots = new FileMap<ts.IScriptSnapshot | undefined>(ts.sys.useCaseSensitiveFileNames);
-	const parsedSourceFiles = new WeakMap<ts.SourceFile, ts.SourceFile | undefined>();
+	// The source file parsed from the code generated for each source file read, and the id of the state whose language
+	// generated that code. A state created later, as after the config file of a project changes, parses the code its
+	// own language generates again only if it is not the same: the plugin options may have changed with the file.
+	const parsedSourceFiles = new WeakMap<ts.SourceFile, { stateId: number; sourceFile: ts.SourceFile | undefined }>();
+	let stateCount = 0;
 
 	// Keyed by the canonical `configFilePath`, so the projects of a solution builder
 	// (`tsc -b`) don't evict each other's state; programs without one share a slot.
@@ -75,15 +70,18 @@ export function proxyCreateProgram(
 				: undefined;
 			let state = states.get(stateKey);
 
+			// TypeScript parses the options of a project again when its config file changes, which is also where
+			// language plugins usually read their own options. So a state is kept while a project is built with the
+			// same options object: options that only look the same may come with other plugin options.
 			if (
 				!state
 				|| !arrayEqual(options.rootNames, state.rootNames)
-				|| !objectEqual(options.options, state.options)
+				|| options.options !== state.options
 			) {
 				if (state) {
 					fileSetVersion++;
 				}
-				state = createState(options, options.host);
+				state = createState(options, options.host, state);
 				states.set(stateKey, state);
 			}
 			else if (state.fileSetVersion !== fileSetVersion) {
@@ -91,7 +89,7 @@ export function proxyCreateProgram(
 				state.fileSetVersion = fileSetVersion;
 			}
 
-			const { languagePlugins, language, moduleResolutionCache } = state;
+			const { languagePlugins, language, moduleResolutionCache, id: stateId, versionSuffix } = state;
 			const originalHost = options.host;
 			const pluginExtensions = languagePlugins
 				.map(plugin => plugin.typescript?.extraFileExtensions.map(({ extension }) => `.${extension}`) ?? [])
@@ -120,41 +118,57 @@ export function proxyCreateProgram(
 				if (snapshot?.getText(0, snapshot.getLength()) !== originalSourceFile.text) {
 					sourceFileSnapshots.set(fileName, createSnapshot(originalSourceFile.text));
 				}
-				if (!parsedSourceFiles.has(originalSourceFile)) {
+				let parsed = parsedSourceFiles.get(originalSourceFile);
+				if (parsed?.stateId !== stateId) {
 					const sourceScript = language.scripts.get(fileName);
 					assert(!!sourceScript, '!!sourceScript');
-					parsedSourceFiles.set(originalSourceFile, undefined);
+					let sourceFile: ts.SourceFile | undefined;
 					if (sourceScript.generated?.languagePlugin.typescript) {
 						const { getServiceScript, getExtraServiceScripts } = sourceScript.generated.languagePlugin.typescript;
 						const serviceScript = getServiceScript(sourceScript.generated.root);
 						if (serviceScript) {
-							let virtualContents: string;
-							if (!serviceScript.preventLeadingOffset) {
-								virtualContents = originalSourceFile.text.split('\n').map(line => ' '.repeat(line.length)).join('\n')
-									+ serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
+							const code = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
+							// Unless the plugin prevents it, the code is preceded by blank text as long as the source file.
+							const leadingLength = serviceScript.preventLeadingOffset ? 0 : originalSourceFile.text.length;
+							// The source file parsed for an earlier state is used again if the code is the same. Only the code
+							// is compared: the text before it is filled in with the source text once diagnostics are reported.
+							if (
+								parsed?.sourceFile
+								&& parsed.sourceFile.text.length === leadingLength + code.length
+								&& parsed.sourceFile.text.endsWith(code)
+								// @ts-expect-error
+								&& parsed.sourceFile.scriptKind === serviceScript.scriptKind
+							) {
+								sourceFile = parsed.sourceFile;
 							}
 							else {
-								virtualContents = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
+								const virtualContents = leadingLength
+									? originalSourceFile.text.split('\n').map(line => ' '.repeat(line.length)).join('\n') + code
+									: code;
+								sourceFile = ts.createSourceFile(
+									fileName,
+									virtualContents,
+									languageVersionOrOptions,
+									undefined,
+									serviceScript.scriptKind,
+								);
+								// A builder program tells which files changed by their versions.
+								// @ts-expect-error
+								const { version } = originalSourceFile;
+								// @ts-expect-error
+								sourceFile.version = version !== undefined ? version + versionSuffix : version;
 							}
-							const parsedSourceFile = ts.createSourceFile(
-								fileName,
-								virtualContents,
-								languageVersionOrOptions,
-								undefined,
-								serviceScript.scriptKind,
-							);
-							// @ts-expect-error
-							parsedSourceFile.version = originalSourceFile.version;
 							// @ts-expect-error
 							originalSourceFile.scriptKind = serviceScript.scriptKind;
-							parsedSourceFiles.set(originalSourceFile, parsedSourceFile);
 						}
 						if (getExtraServiceScripts) {
 							console.warn('getExtraServiceScripts() is not available in this use case.');
 						}
 					}
+					parsed = { stateId, sourceFile };
+					parsedSourceFiles.set(originalSourceFile, parsed);
 				}
-				return parsedSourceFiles.get(originalSourceFile) ?? originalSourceFile;
+				return parsed.sourceFile ?? originalSourceFile;
 			};
 
 			if (pluginExtensions.length) {
@@ -292,7 +306,12 @@ export function proxyCreateProgram(
 
 	// A state outlives the programs built with it, so it is created outside the scope of a program: a function
 	// created in that scope keeps all of it, the program included.
-	function createState(options: ts.CreateProgramOptions, host: ts.CompilerHost): ProgramState {
+	function createState(
+		options: ts.CreateProgramOptions,
+		host: ts.CompilerHost,
+		replaced: ProgramState | undefined,
+	): ProgramState {
+		const id = ++stateCount;
 		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
 		const created = create(ts, options);
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
@@ -329,6 +348,12 @@ export function proxyCreateProgram(
 			language,
 			moduleResolutionCache,
 			fileSetVersion,
+			id,
+			versionSuffix: !replaced
+				? ''
+				: replaced.options !== options.options
+				? `:${id}`
+				: replaced.versionSuffix,
 		};
 	}
 
