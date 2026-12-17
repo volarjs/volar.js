@@ -1,4 +1,4 @@
-import { createLanguage, FileMap, type Language, type LanguagePlugin } from '@volar/language-core';
+import { createLanguage, FileMap, type Language, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { resolveFileLanguageId } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
@@ -23,6 +23,8 @@ interface ProgramState {
 	options: ts.CompilerOptions;
 	languagePlugins: LanguagePlugin<string>[];
 	language: Language<string>;
+	// The source scripts of the language, with the code its plugins generated for them.
+	scripts: FileMap<SourceScript<string>>;
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
 	id: number;
@@ -54,6 +56,11 @@ export function proxyCreateProgram(
 	// Keyed by the canonical `configFilePath`, so the projects of a solution builder
 	// (`tsc -b`) don't evict each other's state; programs without one share a slot.
 	const states = new Map<string | undefined, ProgramState>();
+	// The scripts of the states dropped since a program was last created: the states of projects that are not built
+	// again, and states replaced after the options or root files of a project changed. A program created with one of
+	// them reports and emits through its language until the next program is created. Then their generated code is
+	// disposed, after the language of the new program could take over the code a plugin shares between languages.
+	const droppedScripts: FileMap<SourceScript<string>>[] = [];
 	// Bumped whenever a program's root files or options change. A kept module resolution
 	// cache may hold lookups that a file added or removed since then invalidates, so the
 	// other projects recreate theirs before they are built again.
@@ -80,6 +87,7 @@ export function proxyCreateProgram(
 			) {
 				if (state) {
 					fileSetVersion++;
+					droppedScripts.push(state.scripts);
 				}
 				state = createState(options, options.host, state);
 				states.set(stateKey, state);
@@ -279,6 +287,10 @@ export function proxyCreateProgram(
 
 			const program = Reflect.apply(target, thisArg, args) as ts.Program;
 
+			for (const scripts of droppedScripts.splice(0)) {
+				disposeGeneratedCode(scripts);
+			}
+
 			decorateProgram(language, program);
 
 			// Every emitted file is written through the callback given to `emit` or, without one, the host's
@@ -315,12 +327,13 @@ export function proxyCreateProgram(
 		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
 		const created = create(ts, options);
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
+		const scripts = new FileMap<SourceScript<string>>(ts.sys.useCaseSensitiveFileNames);
 		const language = createLanguage<string>(
 			[
 				...languagePlugins,
 				{ getLanguageId: resolveFileLanguageId },
 			],
-			new FileMap(ts.sys.useCaseSensitiveFileNames),
+			scripts,
 			(fileName, includeFsFiles) => {
 				if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
 					const sourceFileText = host.readFile(fileName);
@@ -346,6 +359,7 @@ export function proxyCreateProgram(
 			options: options.options,
 			languagePlugins,
 			language,
+			scripts,
 			moduleResolutionCache,
 			fileSetVersion,
 			id,
@@ -362,9 +376,10 @@ export function proxyCreateProgram(
 	}
 
 	projectStateReleasers.set(proxy, isActiveProject => {
-		for (const key of states.keys()) {
+		for (const [key, state] of states) {
 			if (key !== undefined && !isActiveProject(key)) {
 				states.delete(key);
+				droppedScripts.push(state.scripts);
 			}
 		}
 	});
@@ -375,12 +390,22 @@ export function proxyCreateProgram(
 /**
  * Drops the state kept for projects that the solution builder will not build again.
  * `isActiveProject` receives the canonical path of a project's config file.
+ * The code generated for the files of a dropped project is disposed once the next program is created.
  */
 export function releaseRemovedProjects(
 	createProgram: object,
 	isActiveProject: (configFilePath: string) => boolean,
 ) {
 	projectStateReleasers.get(createProgram)?.(isActiveProject);
+}
+
+// Disposes the code generated for the scripts of a language that no program uses, as deleting the scripts from the
+// language would, without keeping the language itself: nothing reads it anymore.
+function disposeGeneratedCode(scripts: FileMap<SourceScript<string>>) {
+	for (const { id, generated } of scripts.values()) {
+		generated?.languagePlugin.disposeVirtualCode?.(id, generated.root);
+	}
+	scripts.clear();
 }
 
 // Snapshots are kept as long as the proxy, so they are created outside the scope of a program, with their text only.
