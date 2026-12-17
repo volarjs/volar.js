@@ -111,6 +111,62 @@ setTimeout(() => {
 		expect(stdout).toBe('collected');
 	});
 
+	// In `tsc -b`, the projects of a solution often have files of their own. The source files of a project that is
+	// built, with the code generated for its plugin files, would stay in memory while the next projects are built.
+	it('does not keep the source files of a project reachable once the next project is built', () => {
+		for (const project of ['a', 'b']) {
+			fs.mkdirSync(`${root}/own-files/${project}`, { recursive: true });
+			fs.writeFileSync(
+				`${root}/own-files/${project}/index.ts`,
+				`import { value } from './comp.vfile';\nexport const copy = value;\n`,
+			);
+			fs.writeFileSync(`${root}/own-files/${project}/comp.vfile`, `export const value: number = 1;\n`);
+		}
+		fs.writeFileSync(
+			`${root}/own-files/run.js`,
+			`
+const path = require('path');
+const ts = require(${JSON.stringify(require.resolve('typescript'))});
+const { proxyCreateProgram } = require(${JSON.stringify(require.resolve('../lib/node/proxyCreateProgram'))});
+
+const dir = ${JSON.stringify(`${root}/own-files`)};
+const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
+	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
+		? { id: 'main', languageId: 'typescript', snapshot, mappings: [] }
+		: undefined,
+	typescript: {
+		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
+	},
+}]);
+const host = ts.createCompilerHost({});
+const build = project => {
+	const program = createProgram({
+		rootNames: [dir + '/' + project + '/index.ts'],
+		options: { noLib: true, types: [], configFilePath: dir + '/' + project + '/tsconfig.json' },
+		host,
+	});
+	program.getSemanticDiagnostics();
+	return program;
+};
+const sourceFiles = build('a').getSourceFiles().map(file => new WeakRef(file));
+build('b');
+// A WeakRef keeps its target until the job that created it ends.
+setTimeout(() => {
+	gc();
+	const kept = sourceFiles.map(ref => ref.deref()).filter(file => file).map(file => path.basename(file.fileName));
+	process.stdout.write(sourceFiles.length + ' source files, kept: ' + (kept.join(', ') || 'none'));
+});
+`,
+		);
+		const { stdout, stderr } = spawnSync(process.execPath, ['--expose-gc', `${root}/own-files/run.js`], {
+			encoding: 'utf8',
+		});
+		expect(stderr).toBe('');
+		expect(stdout).toBe('2 source files, kept: none');
+	});
+
 	it('shares one state between programs without a config file', () => {
 		const { create, build } = setup();
 		build(undefined, [`${root}/a/index.ts`]);
