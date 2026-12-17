@@ -86,21 +86,27 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 				return;
 			}
 			log('create ' + language);
+			const mappings = [{
+				sourceOffsets: [0],
+				generatedOffsets: [0],
+				lengths: [snapshot.getLength()],
+				data: { verification: true },
+			}];
+			const read = value => {
+				if (disposed.has(code)) {
+					log('read after dispose ' + language);
+				}
+				return value;
+			};
 			const code = {
 				id: 'main',
 				languageId: 'typescript',
 				get snapshot() {
-					if (disposed.has(code)) {
-						log('read after dispose ' + language);
-					}
-					return snapshot;
+					return read(snapshot);
 				},
-				mappings: [{
-					sourceOffsets: [0],
-					generatedOffsets: [0],
-					lengths: [snapshot.getLength()],
-					data: { verification: true },
-				}],
+				get mappings() {
+					return read(mappings);
+				},
 			};
 			return code;
 		},
