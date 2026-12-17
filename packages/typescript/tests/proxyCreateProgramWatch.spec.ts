@@ -8,6 +8,21 @@ import { proxyCreateProgram } from '../lib/node/proxyCreateProgram';
 
 const generatedCode = 'export const transformed = true;\n';
 
+const lib = [
+	'Array<T>',
+	'Boolean',
+	'CallableFunction',
+	'Function',
+	'IArguments',
+	'NewableFunction',
+	'Number',
+	'Object',
+	'RegExp',
+	'String',
+]
+	.map(name => `interface ${name} {}\n`)
+	.join('');
+
 const plugin: LanguagePlugin<string> = {
 	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
 	createVirtualCode: (_fileName, languageId) =>
@@ -43,7 +58,8 @@ describe('proxyCreateProgram in watch mode', () => {
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
-	function watchIndex(languagePlugin: LanguagePlugin<string>) {
+	// Watches `index.ts`, or the project of a config file.
+	function startWatch(create: Parameters<typeof proxyCreateProgram>[2], configFileName?: string) {
 		const fileWatchers = new Map<string, ts.FileWatcherCallback>();
 		let pendingUpdate: (() => void) | undefined;
 		const system: ts.System = {
@@ -61,7 +77,7 @@ describe('proxyCreateProgram in watch mode', () => {
 				pendingUpdate = undefined;
 			},
 		};
-		const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [languagePlugin]);
+		const createProgram = proxyCreateProgram(ts, ts.createProgram, create);
 		const createBuilderProgram: ts.CreateProgram<ts.EmitAndSemanticDiagnosticsBuilderProgram> = (
 			rootNames,
 			options,
@@ -83,17 +99,32 @@ describe('proxyCreateProgram in watch mode', () => {
 				oldProgram,
 				configFileParsingDiagnostics,
 			);
-		const host = ts.createWatchCompilerHost(
-			[`${root}/index.ts`],
-			{ noLib: true, types: [], noEmit: true },
-			system,
-			createBuilderProgram,
-			() => {},
-			() => {},
-		);
-		const watch = ts.createWatchProgram(host);
+		let reported: string[] = [];
+		const reportDiagnostic = (diagnostic: ts.Diagnostic) =>
+			reported.push(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+		const watch = configFileName
+			? ts.createWatchProgram(
+				ts.createWatchCompilerHost(configFileName, undefined, system, createBuilderProgram, reportDiagnostic, () => {}),
+			)
+			: ts.createWatchProgram(
+				ts.createWatchCompilerHost(
+					[`${root}/index.ts`],
+					{ noLib: true, types: [], noEmit: true },
+					system,
+					createBuilderProgram,
+					reportDiagnostic,
+					() => {},
+				),
+			);
 		return {
+			getSourceFile: (fileName: string) => watch.getProgram().getProgram().getSourceFile(`${root}/${fileName}`),
 			getText: (fileName: string) => watch.getProgram().getProgram().getSourceFile(`${root}/${fileName}`)?.text,
+			// The errors reported since the last call, as `tsc --watch` reports them.
+			takeReported() {
+				const result = reported;
+				reported = [];
+				return result;
+			},
 			edit(fileName: string, text: string) {
 				fs.writeFileSync(`${root}/${fileName}`, text);
 				fileWatchers.get(`${root}/${fileName}`)!(`${root}/${fileName}`, ts.FileWatcherEventKind.Changed);
@@ -105,7 +136,7 @@ describe('proxyCreateProgram in watch mode', () => {
 	}
 
 	it('keeps plugin files transformed after an incremental edit', () => {
-		const watch = watchIndex(plugin);
+		const watch = startWatch(() => [plugin]);
 		try {
 			expect(watch.getText('comp.vfile')).toBe(generatedCode);
 
@@ -121,7 +152,7 @@ describe('proxyCreateProgram in watch mode', () => {
 
 	// A plugin file keeps the code generated for it as long as its text is the same.
 	it('generates the code of a plugin file again after it is edited', () => {
-		const watch = watchIndex({
+		const watch = startWatch(() => [{
 			...plugin,
 			createVirtualCode: (_fileName, languageId, snapshot) =>
 				languageId === 'vfile'
@@ -134,7 +165,7 @@ describe('proxyCreateProgram in watch mode', () => {
 						mappings: [],
 					}
 					: undefined,
-		});
+		}]);
 		const source = fs.readFileSync(`${root}/comp.vfile`, 'utf8');
 		try {
 			expect(watch.getText('comp.vfile')).toBe(`export const source = ${JSON.stringify(source)};\n`);
@@ -147,6 +178,63 @@ describe('proxyCreateProgram in watch mode', () => {
 		finally {
 			watch.close();
 			fs.writeFileSync(`${root}/comp.vfile`, source);
+		}
+	});
+
+	// The language of a project is created with the plugin options in its config file. After those options change,
+	// the code generated with the old ones must not stay, also when the compiler options stay the same.
+	it('generates plugin files again after their plugin options change', () => {
+		const dir = `${root}/plugin-options`;
+		fs.mkdirSync(dir);
+		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
+		fs.writeFileSync(`${dir}/index.ts`, `import { flavor } from './comp.vfile';\nexport const check: 'b' = flavor;\n`);
+		fs.writeFileSync(`${dir}/comp.vfile`, 'plugin file\n');
+		// `allowArbitraryExtensions`, which proxyCreateProgram sets for plugin files, is set here as well, so that the
+		// compiler options of the changed config file are the same as before.
+		const config = (flavor: string, strict: boolean, noUnusedLocals = false) =>
+			JSON.stringify({
+				compilerOptions: { noLib: true, noEmit: true, allowArbitraryExtensions: true, strict, noUnusedLocals },
+				files: ['index.ts', 'lib.d.ts'],
+				pluginOptions: { flavor },
+			});
+		fs.writeFileSync(`${dir}/tsconfig.json`, config('a', false));
+		const watch = startWatch((_ts, options) => {
+			const { flavor } = JSON.parse(fs.readFileSync(`${options.options.configFilePath}`, 'utf8')).pluginOptions;
+			return [{
+				...plugin,
+				createVirtualCode: (_fileName, languageId) =>
+					languageId === 'vfile'
+						? {
+							id: 'main',
+							languageId: 'typescript',
+							snapshot: ts.ScriptSnapshot.fromString(`export const flavor = '${flavor}' as const;\n`),
+							mappings: [],
+						}
+						: undefined,
+				typescript: {
+					...plugin.typescript!,
+					// The code follows blank text as long as the source file, which is filled in with that text.
+					getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
+				},
+			}];
+		}, `${dir}/tsconfig.json`);
+		try {
+			expect(watch.takeReported()).toContain(`Type '"a"' is not assignable to type '"b"'.`);
+
+			watch.edit('plugin-options/tsconfig.json', config('b', false));
+			expect(watch.takeReported()).toEqual([]);
+
+			watch.edit('plugin-options/tsconfig.json', config('b', true));
+			expect(watch.takeReported()).toEqual([]);
+
+			// The code generated with the same plugin options is not parsed again.
+			const parsed = watch.getSourceFile('plugin-options/comp.vfile');
+			watch.edit('plugin-options/tsconfig.json', config('b', true, true));
+			expect(watch.takeReported()).toEqual([]);
+			expect(watch.getSourceFile('plugin-options/comp.vfile')).toBe(parsed);
+		}
+		finally {
+			watch.close();
 		}
 	});
 });
