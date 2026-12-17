@@ -237,4 +237,66 @@ describe('proxyCreateProgram in watch mode', () => {
 			watch.close();
 		}
 	});
+
+	// After its config file changes, a project is built with a new language. The program built before still maps
+	// through the old language until the new program is created; then the code of the old language is disposed.
+	it('disposes the code of the language of a changed config file once the new program is created', () => {
+		const dir = `${root}/dispose`;
+		fs.mkdirSync(dir);
+		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
+		fs.writeFileSync(`${dir}/index.ts`, `import { value } from './comp.vfile';\nexport const copy = value;\n`);
+		fs.writeFileSync(`${dir}/comp.vfile`, `export const value: number = 'text';\n`);
+		const config = (strict: boolean) =>
+			JSON.stringify({ compilerOptions: { noLib: true, noEmit: true, strict }, files: ['index.ts', 'lib.d.ts'] });
+		fs.writeFileSync(`${dir}/tsconfig.json`, config(false));
+		const events: string[] = [];
+		let languages = 0;
+		const watch = startWatch(() => {
+			const language = ++languages;
+			const disposed = new WeakSet<object>();
+			return [{
+				...plugin,
+				createVirtualCode: (_fileName, languageId, snapshot) => {
+					if (languageId !== 'vfile') {
+						return;
+					}
+					events.push(`create ${language}`);
+					const code = {
+						id: 'main',
+						languageId: 'typescript',
+						// A program reads the code when it is created, and maps through it when it reports.
+						get snapshot() {
+							if (disposed.has(code)) {
+								events.push(`read after dispose ${language}`);
+							}
+							return snapshot;
+						},
+						mappings: [{
+							sourceOffsets: [0],
+							generatedOffsets: [0],
+							lengths: [snapshot.getLength()],
+							data: { verification: true },
+						}],
+					};
+					return code;
+				},
+				disposeVirtualCode: (_fileName, code) => {
+					disposed.add(code);
+					events.push(`dispose ${language}`);
+				},
+			}];
+		}, `${dir}/tsconfig.json`);
+		try {
+			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
+			expect(events).toEqual(['create 1']);
+
+			watch.edit('dispose/tsconfig.json', config(true));
+
+			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
+			expect(events).toEqual(['create 1', 'create 2', 'dispose 1']);
+		}
+		finally {
+			watch.close();
+		}
+	});
 });
