@@ -351,7 +351,7 @@ export function proxyCreateProgram(
 }
 
 /**
- * Drops the state kept for projects that the solution builder no longer builds.
+ * Drops the state kept for projects that the solution builder will not build again.
  * `isActiveProject` receives the canonical path of a project's config file.
  */
 export function releaseRemovedProjects(

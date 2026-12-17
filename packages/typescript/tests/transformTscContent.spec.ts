@@ -38,11 +38,14 @@ describe('transformTscContent', () => {
 		expect(() => new Function(transformed)).not.toThrow();
 	});
 
-	it('releases per-project state when the build order of the solution builder changes', () => {
+	it('releases per-project state where the solution builder prunes or sets its builder programs', () => {
 		const transformed = transformTscContent(loadTscSource(), PROXY_API_PATH, ['.vue'], []);
 
 		expect(transformed).toMatch(
-			/mutateMapSkippingNewValues\(state\.builderPrograms, currentProjects, noopOnDelete\);\s*require\(".+"\)\.releaseRemovedProjects\?\.\(createProgram, configFilePath => currentProjects\.has\(configFilePath\)\);/,
+			/mutateMapSkippingNewValues\(state\.builderPrograms, currentProjects, noopOnDelete\);\s*require\(".+"\)\.releaseRemovedProjects\?\.\(createProgram, configFilePath => state\.builderPrograms\.has\(configFilePath\)\);/,
+		);
+		expect(transformed).toMatch(
+			/state\.builderPrograms\.set\(projectPath, program\);\s*\}\s*require\(".+"\)\.releaseRemovedProjects\?\.\(createProgram, configFilePath => state\.builderPrograms\.has\(configFilePath\)\);/,
 		);
 		expect(() => new Function(transformed)).not.toThrow();
 	});

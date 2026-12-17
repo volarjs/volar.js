@@ -201,16 +201,20 @@ export function transformTscContent(
 			+ s.replace('createProgram', '_createProgram'),
 	);
 
-	// Release per-project state when a project leaves the solution builder's build order.
-	// Not applying this only costs memory, so a missing match is not an error.
-	tsc = tsc.replace(
+	// The state of a project is kept as long as the solution builder keeps a builder program to build the
+	// project again: in watch mode one for each project of the build order, in a one-off build none. So the
+	// state is released where the solution builder prunes and sets its builder programs, and a one-off build
+	// releases it once it has created the project's program. A place that no longer matches throws: skipping
+	// it would keep the state of every project a one-off build has built until the build ends.
+	const releaseProjectStates = `\nrequire(${
+		JSON.stringify(proxyApiPath)
+	}).releaseRemovedProjects?.(createProgram, configFilePath => state.builderPrograms.has(configFilePath));`;
+	tsc = replace(
+		tsc,
 		/mutateMapSkippingNewValues\(state\.builderPrograms, currentProjects, noopOnDelete\);/,
-		s =>
-			s
-			+ `\nrequire(${
-				JSON.stringify(proxyApiPath)
-			}).releaseRemovedProjects?.(createProgram, configFilePath => currentProjects.has(configFilePath));`,
+		s => s + releaseProjectStates,
 	);
+	tsc = replace(tsc, /state\.builderPrograms\.set\(projectPath, program\);\s*\}/, s => s + releaseProjectStates);
 
 	// Record the version of the language plugins next to the TypeScript version, where build info is
 	// written and where its version is compared, so that build info written with other language plugins
