@@ -1,4 +1,5 @@
 import type { LanguagePlugin } from '@volar/language-core';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -68,6 +69,46 @@ describe('proxyCreateProgram state per project', () => {
 		expect(create).toHaveBeenCalledTimes(2);
 		build('a');
 		expect(create).toHaveBeenCalledTimes(3);
+	});
+
+	// The state of a project outlives the programs built with it. A program it kept reachable would stay
+	// in memory with its type checker: in `tsc -b`, the program of every project built before.
+	it('does not keep a program reachable once the next project is built', () => {
+		fs.writeFileSync(
+			`${root}/run.js`,
+			`
+const ts = require(${JSON.stringify(require.resolve('typescript'))});
+const { proxyCreateProgram } = require(${JSON.stringify(require.resolve('../lib/node/proxyCreateProgram'))});
+
+const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
+	getLanguageId: () => undefined,
+	typescript: {
+		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		getServiceScript: () => undefined,
+	},
+}]);
+const host = ts.createCompilerHost({});
+const build = project => {
+	const program = createProgram({
+		rootNames: [${JSON.stringify(root)} + '/' + project + '/index.ts'],
+		options: { noLib: true, types: [], configFilePath: ${JSON.stringify(root)} + '/' + project + '/tsconfig.json' },
+		host,
+	});
+	program.getSemanticDiagnostics();
+	return program;
+};
+const finished = new WeakRef(build('a'));
+build('b');
+// A WeakRef keeps its target until the job that created it ends.
+setTimeout(() => {
+	gc();
+	process.stdout.write(finished.deref() ? 'reachable' : 'collected');
+});
+`,
+		);
+		const { stdout, stderr } = spawnSync(process.execPath, ['--expose-gc', `${root}/run.js`], { encoding: 'utf8' });
+		expect(stderr).toBe('');
+		expect(stdout).toBe('collected');
 	});
 
 	it('shares one state between programs without a config file', () => {

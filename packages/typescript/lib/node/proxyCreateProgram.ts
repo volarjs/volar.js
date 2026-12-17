@@ -32,7 +32,8 @@ const objectEqual = (a: any, b: any) => {
 };
 
 interface ProgramState {
-	options: ts.CreateProgramOptions;
+	rootNames: readonly string[];
+	options: ts.CompilerOptions;
 	languagePlugins: LanguagePlugin<string>[];
 	language: Language<string>;
 	moduleResolutionCache: ts.ModuleResolutionCache;
@@ -75,54 +76,13 @@ export function proxyCreateProgram(
 
 			if (
 				!state
-				|| !arrayEqual(options.rootNames, state.options.rootNames)
-				|| !objectEqual(options.options, state.options.options)
+				|| !arrayEqual(options.rootNames, state.rootNames)
+				|| !objectEqual(options.options, state.options)
 			) {
 				if (state) {
 					fileSetVersion++;
 				}
-				const moduleResolutionCache = createModuleResolutionCache(options.host, options.options);
-				const created = create(ts, options);
-				const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
-				const language = createLanguage<string>(
-					[
-						...languagePlugins,
-						{ getLanguageId: resolveFileLanguageId },
-					],
-					new FileMap(ts.sys.useCaseSensitiveFileNames),
-					(fileName, includeFsFiles) => {
-						if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
-							const sourceFileText = originalHost.readFile(fileName);
-							if (sourceFileText !== undefined) {
-								sourceFileSnapshots.set(fileName, [undefined, {
-									getChangeRange() {
-										return undefined;
-									},
-									getLength() {
-										return sourceFileText.length;
-									},
-									getText(start, end) {
-										return sourceFileText.substring(start, end);
-									},
-								}]);
-							}
-							else {
-								sourceFileSnapshots.set(fileName, [undefined, undefined]);
-							}
-						}
-						const snapshot = sourceFileSnapshots.get(fileName)?.[1];
-						if (snapshot) {
-							language.scripts.set(fileName, snapshot);
-						}
-						else {
-							language.scripts.delete(fileName);
-						}
-					},
-				);
-				if ('setup' in created) {
-					created.setup?.(language);
-				}
-				state = { options, languagePlugins, language, moduleResolutionCache, fileSetVersion };
+				state = createState(options, options.host);
 				states.set(stateKey, state);
 			}
 			else if (state.fileSetVersion !== fileSetVersion) {
@@ -155,22 +115,10 @@ export function proxyCreateProgram(
 					!sourceFileSnapshots.has(fileName)
 					|| sourceFileSnapshots.get(fileName)?.[0] !== originalSourceFile
 				) {
-					if (originalSourceFile) {
-						sourceFileSnapshots.set(fileName, [originalSourceFile, {
-							getChangeRange() {
-								return undefined;
-							},
-							getLength() {
-								return originalSourceFile.text.length;
-							},
-							getText(start, end) {
-								return originalSourceFile.text.substring(start, end);
-							},
-						}]);
-					}
-					else {
-						sourceFileSnapshots.set(fileName, [undefined, undefined]);
-					}
+					sourceFileSnapshots.set(fileName, [
+						originalSourceFile,
+						originalSourceFile ? createSnapshot(originalSourceFile.text) : undefined,
+					]);
 				}
 				if (!originalSourceFile) {
 					return;
@@ -345,6 +293,48 @@ export function proxyCreateProgram(
 		},
 	});
 
+	// A state outlives the programs built with it, so it is created outside the scope of a program: a function
+	// created in that scope keeps all of it, the program included.
+	function createState(options: ts.CreateProgramOptions, host: ts.CompilerHost): ProgramState {
+		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
+		const created = create(ts, options);
+		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
+		const language = createLanguage<string>(
+			[
+				...languagePlugins,
+				{ getLanguageId: resolveFileLanguageId },
+			],
+			new FileMap(ts.sys.useCaseSensitiveFileNames),
+			(fileName, includeFsFiles) => {
+				if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
+					const sourceFileText = host.readFile(fileName);
+					sourceFileSnapshots.set(fileName, [
+						undefined,
+						sourceFileText !== undefined ? createSnapshot(sourceFileText) : undefined,
+					]);
+				}
+				const snapshot = sourceFileSnapshots.get(fileName)?.[1];
+				if (snapshot) {
+					language.scripts.set(fileName, snapshot);
+				}
+				else {
+					language.scripts.delete(fileName);
+				}
+			},
+		);
+		if ('setup' in created) {
+			created.setup?.(language);
+		}
+		return {
+			rootNames: options.rootNames,
+			options: options.options,
+			languagePlugins,
+			language,
+			moduleResolutionCache,
+			fileSetVersion,
+		};
+	}
+
 	function createModuleResolutionCache(host: ts.CompilerHost, options: ts.CompilerOptions) {
 		return ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options);
 	}
@@ -361,7 +351,7 @@ export function proxyCreateProgram(
 }
 
 /**
- * Drops the state kept for projects that the solution builder no longer builds.
+ * Drops the state kept for projects that the solution builder will not build again.
  * `isActiveProject` receives the canonical path of a project's config file.
  */
 export function releaseRemovedProjects(
@@ -369,6 +359,15 @@ export function releaseRemovedProjects(
 	isActiveProject: (configFilePath: string) => boolean,
 ) {
 	projectStateReleasers.get(createProgram)?.(isActiveProject);
+}
+
+// Snapshots are kept as long as the proxy, so they are created outside the scope of a program, with their text only.
+function createSnapshot(text: string): ts.IScriptSnapshot {
+	return {
+		getChangeRange: () => undefined,
+		getLength: () => text.length,
+		getText: (start, end) => text.substring(start, end),
+	};
 }
 
 function assert(condition: unknown, message: string): asserts condition {
