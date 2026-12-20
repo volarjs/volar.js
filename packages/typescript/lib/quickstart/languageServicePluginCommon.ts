@@ -63,6 +63,16 @@ export function createProjectHost(
 				language.dispose();
 			}
 		},
+		/**
+		 * For when TypeScript closes the project: no program uses any of its languages anymore.
+		 */
+		disposeLanguages() {
+			for (const language of replaced.splice(0)) {
+				language.dispose();
+			}
+			current?.dispose();
+			current = undefined;
+		},
 	};
 
 	/**
@@ -155,12 +165,14 @@ export function createLanguageCommon(
  * so may the plugins created after this one, also as single methods taken from it once: each of
  * its methods calls the method of `getLanguageService()` at the time of the call, so they follow
  * the language service of the latest create. A method another plugin assigns to it stays on it.
- * TypeScript gets each program of the project from its `getProgram`, which then calls `onProgram`.
+ * TypeScript gets each program of the project from its `getProgram`, which then calls `onProgram`,
+ * and calls its `dispose` only when it closes the project, which then calls `onDispose`.
  */
 export function createForwardingLanguageService(
 	languageService: ts.LanguageService,
 	getLanguageService: () => ts.LanguageService,
 	onProgram: () => void,
+	onDispose: () => void,
 ): ts.LanguageService {
 	const methods = new Map<string | symbol, (...args: unknown[]) => unknown>();
 	const assigned = new Map<string | symbol, unknown>();
@@ -180,6 +192,9 @@ export function createForwardingLanguageService(
 					const result = Reflect.get(target, p).apply(target, args);
 					if (p === 'getProgram') {
 						onProgram();
+					}
+					else if (p === 'dispose') {
+						onDispose();
 					}
 					return result;
 				};

@@ -565,6 +565,26 @@ describe('createLanguageServicePlugin', () => {
 
 		expect(registries.get('failed')!.get(vfile)!.users).toBe(1);
 	});
+
+	it('disposes the code of its language when TypeScript closes the project', () => {
+		writeTsconfig('closed', { exportName: 'closed' });
+		const vfile = writeVfile('closed', '');
+		const index = writeIndex('closed', 'closed', './comp.vfile');
+		writeTsconfig('closed-other', { exportName: 'closedOther' });
+		fs.writeFileSync(`${root}/closed-other/index.ts`, 'export {};\n');
+		const service = createProjectService('registry-plugin');
+		service.openClientFile(index);
+		const project = getProject(service, index);
+		expect(semanticErrors(service, index)).toEqual([]);
+		expect(registries.get('closed')!.get(vfile)!.users).toBe(1);
+
+		// TypeScript closes the project of a closed file when it opens another one.
+		service.closeClientFile(index);
+		service.openClientFile(`${root}/closed-other/index.ts`);
+		expect(project.isClosed()).toBe(true);
+
+		expect(registries.get('closed')!.has(vfile)).toBe(false);
+	});
 });
 
 describe('createAsyncLanguageServicePlugin', () => {
@@ -772,5 +792,29 @@ describe('createAsyncLanguageServicePlugin', () => {
 		expect(semanticErrors(service, index)).toEqual([]);
 
 		expect(registries.get('asyncFailed')!.get(vfile)!.users).toBe(1);
+	});
+
+	it('disposes the code of its languages when TypeScript closes the project', async () => {
+		writeTsconfig('async-closed', { exportName: 'asyncClosed' });
+		const vfile = writeVfile('async-closed', '');
+		const index = writeIndex('async-closed', 'asyncClosed', './comp.vfile');
+		writeTsconfig('async-closed-other', { exportName: 'asyncClosedOther' });
+		fs.writeFileSync(`${root}/async-closed-other/index.ts`, 'export {};\n');
+		const service = createProjectService('registry-plugin-async');
+		service.openClientFile(index);
+		await wait();
+		const project = getProject(service, index);
+		expect(semanticErrors(service, index)).toEqual([]);
+		expect(registries.get('asyncClosed')!.get(vfile)!.users).toBe(1);
+
+		// The language of this create replaces the other one, and no program was built with it yet.
+		service.reloadProjects();
+		await wait();
+		// TypeScript closes the project of a closed file when it opens another one.
+		service.closeClientFile(index);
+		service.openClientFile(`${root}/async-closed-other/index.ts`);
+		expect(project.isClosed()).toBe(true);
+
+		expect(registries.get('asyncClosed')!.has(vfile)).toBe(false);
 	});
 });

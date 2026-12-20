@@ -32,7 +32,8 @@ import type { createPluginCallbackAsync } from './languageServicePluginCommon';
  * tsconfig changes): the callback and `setup` then run again, and once they succeed, their
  * language replaces the one the project had, unless a later create succeeded first. Once the
  * project has a program built with the new language, the code the previous language generated
- * is disposed. A create that fails is logged, and the project keeps the language it had. While
+ * is disposed, as is the code of its languages when TypeScript closes the project. A create
+ * that fails is logged, and the project keeps the language it had. While
  * no create succeeded, the host serves the project as during the first initialization as long
  * as a create is pending, and as without the plugin once none is.
  *
@@ -182,6 +183,7 @@ export function createAsyncLanguageServicePlugin(
 					info.languageService,
 					() => handed.latest,
 					host.disposeReplacedLanguages,
+					host.disposeLanguages,
 				);
 			},
 			getExternalFiles: makeGetExternalFiles(ts),
