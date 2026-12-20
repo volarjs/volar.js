@@ -52,7 +52,8 @@ const windowsPathReg = /\\/g;
  *
  * Once the `initialize` method is called, the proxy will begin intercepting requests and
  * enhancing the default behavior of the LanguageService with enhancements based on
- * the Volar `Language` that has been passed to `initialize`.
+ * the Volar `Language` that has been passed to `initialize`. Calling it again replaces
+ * that `Language`.
  */
 export function createProxyLanguageService(languageService: ts.LanguageService) {
 	const proxyCache = new Map<string | symbol, Function | undefined>();
@@ -60,6 +61,7 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 
 	return {
 		initialize(language: Language<string>) {
+			proxyCache.clear();
 			getProxyMethod = (target, p) => {
 				switch (p) {
 					case 'getNavigationTree':

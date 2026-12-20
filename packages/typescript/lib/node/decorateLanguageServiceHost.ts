@@ -3,23 +3,17 @@ import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
 import { fixupImpliedNodeFormatForFile } from './utils';
 
+/**
+ * Makes the language service host serve the generated code of `language` for its plugin files.
+ * The host is decorated once: `setLanguage` of the result makes it serve another language from
+ * then on, as a TS plugin does when TypeScript reloads its project. Without a language, the host
+ * serves its own scripts.
+ */
 export function decorateLanguageServiceHost(
 	ts: typeof import('typescript'),
-	language: Language<string>,
+	language: Language<string> | undefined,
 	languageServiceHost: ts.LanguageServiceHost,
 ) {
-	const pluginExtensions = language.plugins
-		.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
-		.flat();
-	const scripts = new Map<string, [
-		version: string,
-		virtualScript?: {
-			snapshot: ts.IScriptSnapshot;
-			version: string;
-			scriptKind: ts.ScriptKind;
-			extension: string;
-		},
-	]>();
 	const crashFileNames = new Set<string>();
 	const readDirectory = languageServiceHost.readDirectory?.bind(languageServiceHost);
 	const resolveModuleNameLiterals = languageServiceHost.resolveModuleNameLiterals?.bind(languageServiceHost);
@@ -27,12 +21,15 @@ export function decorateLanguageServiceHost(
 	const getScriptSnapshot = languageServiceHost.getScriptSnapshot.bind(languageServiceHost);
 	const getScriptVersion = languageServiceHost.getScriptVersion.bind(languageServiceHost);
 	const getScriptKind = languageServiceHost.getScriptKind?.bind(languageServiceHost);
+	const moduleResolutionCache = languageServiceHost.getModuleResolutionCache?.();
+
+	let current = language && createLanguageState(language);
 
 	// path completion
 	if (readDirectory) {
 		languageServiceHost.readDirectory = (path, extensions, exclude, include, depth) => {
 			if (extensions) {
-				for (const ext of pluginExtensions) {
+				for (const ext of current?.pluginExtensions ?? []) {
 					if (!extensions.includes(ext)) {
 						extensions = [...extensions, ext];
 					}
@@ -42,106 +39,118 @@ export function decorateLanguageServiceHost(
 		};
 	}
 
-	if (pluginExtensions.length) {
-		const resolveModuleName = createResolveModuleName(
-			ts,
-			ts.sys.getFileSize,
-			languageServiceHost,
-			language.plugins,
-			fileName => language.scripts.get(fileName),
-		);
-		const moduleResolutionCache = languageServiceHost.getModuleResolutionCache?.();
-		const hasPluginExtension = (moduleName: string) => pluginExtensions.some(ext => moduleName.endsWith(ext));
-
-		if (resolveModuleNameLiterals) {
-			languageServiceHost.resolveModuleNameLiterals = (
-				moduleLiterals,
-				containingFile,
-				redirectedReference,
-				options,
-				containingSourceFile,
-				...rest
-			) => {
-				const disposeFixup = fixupImpliedNodeFormatForFile(
-					ts,
-					pluginExtensions,
-					containingSourceFile,
-					moduleResolutionCache?.getPackageJsonInfoCache(),
-					languageServiceHost,
+	if (resolveModuleNameLiterals) {
+		languageServiceHost.resolveModuleNameLiterals = (
+			moduleLiterals,
+			containingFile,
+			redirectedReference,
+			options,
+			containingSourceFile,
+			...rest
+		) => {
+			const state = current;
+			if (!state?.resolveModuleName) {
+				return resolveModuleNameLiterals(
+					moduleLiterals,
+					containingFile,
+					redirectedReference,
 					options,
+					containingSourceFile,
+					...rest,
 				);
-				try {
-					// Literals without a plugin extension go to the host's resolver first, so resolvers
-					// patched in by other TypeScript plugins keep working; the ones it cannot resolve
-					// are retried with Volar's, which also handles `resolveHiddenExtensions`.
-					const hostLiterals = moduleLiterals.filter(literal => !hasPluginExtension(literal.text));
-					const hostResults = hostLiterals.length
-						? resolveModuleNameLiterals(
-							hostLiterals,
-							containingFile,
-							redirectedReference,
-							options,
-							containingSourceFile,
-							...rest,
-						)
-						: [];
-					const hostResultMap = new Map(hostLiterals.map((literal, i) => [literal, hostResults[i]]));
-					return moduleLiterals.map(moduleLiteral => {
-						const hostResult = hostResultMap.get(moduleLiteral);
-						if (hostResult?.resolvedModule) {
-							return hostResult;
-						}
-						const mode = ts.getModeForUsageLocation(containingSourceFile, moduleLiteral, options);
-						const result = resolveModuleName(
-							moduleLiteral.text,
-							containingFile,
-							options,
-							// The host's failed resolution may already be in the shared cache.
-							hostResult ? undefined : moduleResolutionCache,
-							redirectedReference,
-							mode,
-						);
-						return hostResult && !result.resolvedModule ? hostResult : result;
-					});
-				}
-				finally {
-					disposeFixup?.();
-				}
-			};
-		}
-		if (resolveModuleNames) {
-			languageServiceHost.resolveModuleNames = (
-				moduleNames,
-				containingFile,
-				reusedNames,
-				redirectedReference,
-				options,
+			}
+			const { pluginExtensions, resolveModuleName } = state;
+			const disposeFixup = fixupImpliedNodeFormatForFile(
+				ts,
+				pluginExtensions,
 				containingSourceFile,
-			) => {
-				const hostNames = moduleNames.filter(name => !hasPluginExtension(name));
-				const hostResults = hostNames.length
-					? resolveModuleNames(
-						hostNames,
+				moduleResolutionCache?.getPackageJsonInfoCache(),
+				languageServiceHost,
+				options,
+			);
+			try {
+				// Literals without a plugin extension go to the host's resolver first, so resolvers
+				// patched in by other TypeScript plugins keep working; the ones it cannot resolve
+				// are retried with Volar's, which also handles `resolveHiddenExtensions`.
+				const hostLiterals = moduleLiterals.filter(literal => !hasPluginExtension(pluginExtensions, literal.text));
+				const hostResults = hostLiterals.length
+					? resolveModuleNameLiterals(
+						hostLiterals,
 						containingFile,
-						reusedNames,
 						redirectedReference,
 						options,
 						containingSourceFile,
+						...rest,
 					)
 					: [];
-				const hostResultMap = new Map(hostNames.map((name, i) => [name, hostResults[i]]));
-				return moduleNames.map(moduleName => {
-					return hostResultMap.get(moduleName)
-						?? resolveModuleName(
-							moduleName,
-							containingFile,
-							options,
-							hostResultMap.has(moduleName) ? undefined : moduleResolutionCache,
-							redirectedReference,
-						).resolvedModule;
+				const hostResultMap = new Map(hostLiterals.map((literal, i) => [literal, hostResults[i]]));
+				return moduleLiterals.map(moduleLiteral => {
+					const hostResult = hostResultMap.get(moduleLiteral);
+					if (hostResult?.resolvedModule) {
+						return hostResult;
+					}
+					const mode = ts.getModeForUsageLocation(containingSourceFile, moduleLiteral, options);
+					const result = resolveModuleName(
+						moduleLiteral.text,
+						containingFile,
+						options,
+						// The host's failed resolution may already be in the shared cache.
+						hostResult ? undefined : moduleResolutionCache,
+						redirectedReference,
+						mode,
+					);
+					return hostResult && !result.resolvedModule ? hostResult : result;
 				});
-			};
-		}
+			}
+			finally {
+				disposeFixup?.();
+			}
+		};
+	}
+	if (resolveModuleNames) {
+		languageServiceHost.resolveModuleNames = (
+			moduleNames,
+			containingFile,
+			reusedNames,
+			redirectedReference,
+			options,
+			containingSourceFile,
+		) => {
+			const state = current;
+			if (!state?.resolveModuleName) {
+				return resolveModuleNames(
+					moduleNames,
+					containingFile,
+					reusedNames,
+					redirectedReference,
+					options,
+					containingSourceFile,
+				);
+			}
+			const { pluginExtensions, resolveModuleName } = state;
+			const hostNames = moduleNames.filter(name => !hasPluginExtension(pluginExtensions, name));
+			const hostResults = hostNames.length
+				? resolveModuleNames(
+					hostNames,
+					containingFile,
+					reusedNames,
+					redirectedReference,
+					options,
+					containingSourceFile,
+				)
+				: [];
+			const hostResultMap = new Map(hostNames.map((name, i) => [name, hostResults[i]]));
+			return moduleNames.map(moduleName => {
+				return hostResultMap.get(moduleName)
+					?? resolveModuleName(
+						moduleName,
+						containingFile,
+						options,
+						hostResultMap.has(moduleName) ? undefined : moduleResolutionCache,
+						redirectedReference,
+					).resolvedModule;
+			});
+		};
 	}
 
 	languageServiceHost.getScriptSnapshot = fileName => {
@@ -173,8 +182,43 @@ export function decorateLanguageServiceHost(
 		};
 	}
 
+	return {
+		setLanguage(language: Language<string> | undefined) {
+			current = language && createLanguageState(language);
+		},
+	};
+
+	function createLanguageState(language: Language<string>) {
+		const pluginExtensions = language.plugins
+			.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
+			.flat();
+		return {
+			language,
+			pluginExtensions,
+			resolveModuleName: pluginExtensions.length
+				? createResolveModuleName(
+					ts,
+					ts.sys.getFileSize,
+					languageServiceHost,
+					language.plugins,
+					fileName => language.scripts.get(fileName),
+				)
+				: undefined,
+			scripts: new Map<string, [
+				version: string,
+				virtualScript?: {
+					snapshot: ts.IScriptSnapshot;
+					version: string;
+					scriptKind: ts.ScriptKind;
+					extension: string;
+				},
+			]>(),
+		};
+	}
+
 	function updateVirtualScript(fileName: string, shouldRegister: boolean) {
-		if (crashFileNames.has(fileName)) {
+		const state = current;
+		if (!state || crashFileNames.has(fileName)) {
 			return;
 		}
 		let version: string | undefined;
@@ -189,6 +233,7 @@ export function decorateLanguageServiceHost(
 			// somehow getScriptVersion returns undefined
 			return;
 		}
+		const { language, scripts } = state;
 		let script = scripts.get(fileName);
 		if (!script || script[0] !== version) {
 			script = [version];
@@ -234,6 +279,10 @@ export function decorateLanguageServiceHost(
 function getTextVersion(ts: typeof import('typescript'), text: string) {
 	// `createHash` is optional in a system: without it, the text itself is the version.
 	return ts.sys?.createHash?.(text) ?? text;
+}
+
+function hasPluginExtension(pluginExtensions: string[], moduleName: string) {
+	return pluginExtensions.some(ext => moduleName.endsWith(ext));
 }
 
 export function searchExternalFiles(ts: typeof import('typescript'), project: ts.server.Project, exts: string[]) {
