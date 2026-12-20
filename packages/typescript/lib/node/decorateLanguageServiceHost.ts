@@ -211,6 +211,12 @@ export function decorateLanguageServiceHost(
 
 			scripts.set(fileName, script);
 		}
+		else if (shouldRegister && script[1]) {
+			// When TypeScript reloads a project, it detaches the files of the program from it, and
+			// attaches them again as it reads their snapshots: so does the language as it syncs a
+			// file, which here it did not need to.
+			getScriptSnapshot(fileName);
+		}
 		return script[1];
 	}
 }
