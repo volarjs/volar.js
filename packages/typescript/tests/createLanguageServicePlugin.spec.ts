@@ -95,6 +95,18 @@ afterAll(() => {
 	fs.rmSync(root, { recursive: true, force: true });
 });
 
+function writeTsconfig(dir: string, exportName: string) {
+	fs.mkdirSync(`${root}/${dir}`, { recursive: true });
+	fs.writeFileSync(
+		`${root}/${dir}/tsconfig.json`,
+		JSON.stringify({
+			compilerOptions: { strict: true, module: 'esnext', moduleResolution: 'bundler', noEmit: true },
+			files: ['index.ts'],
+			vfileOptions: { exportName },
+		}),
+	);
+}
+
 function writeIndex(dir: string, importName: string, vfile: string) {
 	fs.writeFileSync(`${root}/${dir}/index.ts`, `import { ${importName} } from '${vfile}';\n${importName};\n`);
 	return `${root}/${dir}/index.ts`;
@@ -120,6 +132,21 @@ function semanticErrors(service: ts.server.ProjectService, fileName: string) {
 }
 
 describe('createLanguageServicePlugin', () => {
+	it('gives each project the generated code of its own options', () => {
+		fs.mkdirSync(`${root}/shared`);
+		writeVfile('shared', '');
+		writeTsconfig('a', 'foo');
+		writeTsconfig('b', 'bar');
+		const a = writeIndex('a', 'foo', '../shared/comp.vfile');
+		const b = writeIndex('b', 'bar', '../shared/comp.vfile');
+		const service = createProjectService('vfile-plugin');
+		service.openClientFile(a);
+		service.openClientFile(b);
+
+		expect(semanticErrors(service, a)).toEqual([]);
+		expect(semanticErrors(service, b)).toEqual([]);
+	});
+
 	it('keeps the files of its language in a project that reloads without creating it again', () => {
 		// TypeScript reloads an inferred project without creating its plugins again.
 		fs.mkdirSync(`${root}/inferred`);

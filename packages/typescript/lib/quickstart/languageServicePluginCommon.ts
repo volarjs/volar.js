@@ -34,6 +34,7 @@ export function createLanguageCommon(
 	initializeProxiedLanguageService: (language: Language<string>) => void,
 ) {
 	const getScriptSnapshot = info.languageServiceHost.getScriptSnapshot.bind(info.languageServiceHost);
+	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
 	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
 
 	const language = createLanguage<string>(
@@ -52,7 +53,7 @@ export function createLanguageCommon(
 				snapshot = getScriptInfo(fileName)?.getSnapshot();
 				if (!snapshot) {
 					// trigger projectService.getOrCreateScriptInfoNotOpenedByClient
-					info.project.getScriptVersion(fileName);
+					getScriptVersion(fileName);
 					snapshot = getScriptInfo(fileName)?.getSnapshot();
 				}
 			}

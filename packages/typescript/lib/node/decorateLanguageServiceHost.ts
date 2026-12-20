@@ -15,6 +15,7 @@ export function decorateLanguageServiceHost(
 		version: string,
 		virtualScript?: {
 			snapshot: ts.IScriptSnapshot;
+			version: string;
 			scriptKind: ts.ScriptKind;
 			extension: string;
 		},
@@ -24,6 +25,7 @@ export function decorateLanguageServiceHost(
 	const resolveModuleNameLiterals = languageServiceHost.resolveModuleNameLiterals?.bind(languageServiceHost);
 	const resolveModuleNames = languageServiceHost.resolveModuleNames?.bind(languageServiceHost);
 	const getScriptSnapshot = languageServiceHost.getScriptSnapshot.bind(languageServiceHost);
+	const getScriptVersion = languageServiceHost.getScriptVersion.bind(languageServiceHost);
 	const getScriptKind = languageServiceHost.getScriptKind?.bind(languageServiceHost);
 
 	// path completion
@@ -150,6 +152,17 @@ export function decorateLanguageServiceHost(
 		return getScriptSnapshot(fileName);
 	};
 
+	// TypeScript reuses a source file, also one parsed in another project, while its version is
+	// the same. The generated text of a file depends on the project's language plugins, so its
+	// version is the hash of that text: equal text shares one source file, other text gets its own.
+	languageServiceHost.getScriptVersion = fileName => {
+		const virtualScript = updateVirtualScript(fileName, false);
+		if (virtualScript) {
+			return virtualScript.version;
+		}
+		return getScriptVersion(fileName);
+	};
+
 	if (getScriptKind) {
 		languageServiceHost.getScriptKind = fileName => {
 			const virtualScript = updateVirtualScript(fileName, false);
@@ -166,7 +179,7 @@ export function decorateLanguageServiceHost(
 		}
 		let version: string | undefined;
 		try {
-			version = languageServiceHost.getScriptVersion(fileName);
+			version = getScriptVersion(fileName);
 		}
 		catch {
 			// fix https://github.com/vuejs/language-tools/issues/4278
@@ -186,23 +199,20 @@ export function decorateLanguageServiceHost(
 					sourceScript.generated.root,
 				);
 				if (serviceScript) {
-					if (serviceScript.preventLeadingOffset) {
-						script[1] = {
-							extension: serviceScript.extension,
-							scriptKind: serviceScript.scriptKind,
-							snapshot: serviceScript.code.snapshot,
-						};
-					}
-					else {
+					let virtualContents = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
+					let snapshot = serviceScript.code.snapshot;
+					if (!serviceScript.preventLeadingOffset) {
 						const sourceContents = sourceScript.snapshot.getText(0, sourceScript.snapshot.getLength());
-						const virtualContents = sourceContents.split('\n').map(line => ' '.repeat(line.length)).join('\n')
-							+ serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
-						script[1] = {
-							extension: serviceScript.extension,
-							scriptKind: serviceScript.scriptKind,
-							snapshot: ts.ScriptSnapshot.fromString(virtualContents),
-						};
+						virtualContents = sourceContents.split('\n').map(line => ' '.repeat(line.length)).join('\n')
+							+ virtualContents;
+						snapshot = ts.ScriptSnapshot.fromString(virtualContents);
 					}
+					script[1] = {
+						extension: serviceScript.extension,
+						scriptKind: serviceScript.scriptKind,
+						snapshot,
+						version: getTextVersion(ts, virtualContents),
+					};
 				}
 				if (sourceScript.generated.languagePlugin.typescript?.getExtraServiceScripts) {
 					console.warn('getExtraServiceScripts() is not available in TS plugin.');
@@ -219,6 +229,11 @@ export function decorateLanguageServiceHost(
 		}
 		return script[1];
 	}
+}
+
+function getTextVersion(ts: typeof import('typescript'), text: string) {
+	// `createHash` is optional in a system: without it, the text itself is the version.
+	return ts.sys?.createHash?.(text) ?? text;
 }
 
 export function searchExternalFiles(ts: typeof import('typescript'), project: ts.server.Project, exts: string[]) {
