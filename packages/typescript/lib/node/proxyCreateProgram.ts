@@ -1,6 +1,6 @@
 import { createLanguage, FileMap, type Language, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import type * as ts from 'typescript';
-import { resolveFileLanguageId } from '../common';
+import { disposeGeneratedCode, resolveFileLanguageId } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
 import { transformEmittedFile } from './transformEmittedFile';
@@ -397,15 +397,6 @@ export function releaseRemovedProjects(
 	isActiveProject: (configFilePath: string) => boolean,
 ) {
 	projectStateReleasers.get(createProgram)?.(isActiveProject);
-}
-
-// Disposes the code generated for the scripts of a language that no program uses, as deleting the scripts from the
-// language would, without keeping the language itself: nothing reads it anymore.
-function disposeGeneratedCode(scripts: FileMap<SourceScript<string>>) {
-	for (const { id, generated } of scripts.values()) {
-		generated?.languagePlugin.disposeVirtualCode?.(id, generated.root);
-	}
-	scripts.clear();
 }
 
 // Snapshots are kept as long as the proxy, so they are created outside the scope of a program, with their text only.
