@@ -6,7 +6,7 @@ import type { LanguageServiceContext, LanguageServicePluginInstance } from '../t
 import { NoneCancellationToken } from '../utils/cancellation';
 import {
 	type DocumentsAndMap,
-	forEachEmbeddedDocument,
+	getEmbeddedDocuments,
 	getGeneratedPositions,
 	getSourceRange,
 } from '../utils/featureWorkers';
@@ -273,7 +273,7 @@ export function register(context: LanguageServiceContext) {
 			};
 
 			if (sourceScript?.generated) {
-				for (const docs of forEachEmbeddedDocument(context, sourceScript, sourceScript.generated.root)) {
+				for (const docs of getEmbeddedDocuments(context, sourceScript, sourceScript.generated.root)) {
 					for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
 						await worker(docs[1], mappedPosition, docs);
 					}
