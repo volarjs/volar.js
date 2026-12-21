@@ -27,6 +27,11 @@ export interface Language<T = unknown> {
 	plugins: LanguagePlugin<T>[];
 	scripts: {
 		get(id: T): SourceScript<T> | undefined;
+		/**
+		 * `plugins` are the plugins that may map this script, in order; all plugins of the language if omitted.
+		 * They are asked for the language ID if there is none, and for the virtual code when the script is created. A script
+		 * keeps the plugin that created its virtual code; `delete` it first to hand it to another one.
+		 */
 		set(
 			id: T,
 			snapshot: IScriptSnapshot,
@@ -66,15 +71,6 @@ export interface VirtualCode {
 }
 
 export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode> {
-	/**
-	 * The file extensions this plugin handles, including the leading dot (e.g. `['.vue', '.vue.md']`), filled in by the host.
-	 *
-	 * When set, a script is routed to this plugin only if its longest extension matched by any plugin of the language
-	 * is one of these; plugins that list the same extension keep their order. Script IDs are matched by `String(scriptId)`.
-	 *
-	 * When omitted, the plugin is offered every script and decides for itself in `getLanguageId` / `createVirtualCode`.
-	 */
-	extensions?: string[];
 	/**
 	 * For files that are not opened in the IDE, the language ID will not be synchronized to the language server, so a hook is needed to parse the language ID of files that are known extension but not opened in the IDE.
 	 */

@@ -55,7 +55,7 @@ export function createLanguage<T>(
 			},
 			set(id, snapshot, languageId, _plugins = plugins) {
 				if (!languageId) {
-					for (const plugin of filterPluginsByExtension(id, plugins)) {
+					for (const plugin of _plugins) {
 						languageId = plugin.getLanguageId?.(id);
 						if (languageId) {
 							break;
@@ -70,7 +70,7 @@ export function createLanguage<T>(
 					const sourceScript = scriptRegistry.get(id)!;
 					if (sourceScript.languageId !== languageId) {
 						this.delete(id);
-						return this.set(id, snapshot, languageId);
+						return this.set(id, snapshot, languageId, _plugins);
 					}
 					else if (sourceScript.snapshot !== snapshot) {
 						sourceScript.snapshot = snapshot;
@@ -107,7 +107,7 @@ export function createLanguage<T>(
 						snapshot,
 					};
 					scriptRegistry.set(id, sourceScript);
-					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
+					for (const languagePlugin of _plugins) {
 						const virtualCode = languagePlugin.createVirtualCode?.(id, languageId, snapshot);
 						if (virtualCode) {
 							sourceScript.generated = {
@@ -156,21 +156,6 @@ export function createLanguage<T>(
 	};
 
 	return language;
-}
-
-function filterPluginsByExtension<T>(id: T, plugins: LanguagePlugin<T>[]) {
-	const fileName = String(id);
-	let longestExtension: string | undefined;
-	for (const plugin of plugins) {
-		for (const extension of plugin.extensions ?? []) {
-			if (fileName.endsWith(extension) && extension.length > (longestExtension?.length ?? -1)) {
-				longestExtension = extension;
-			}
-		}
-	}
-	return plugins.filter(plugin =>
-		!plugin.extensions || (longestExtension !== undefined && plugin.extensions.includes(longestExtension))
-	);
 }
 
 export function* forEachEmbeddedCode(virtualCode: VirtualCode): Generator<VirtualCode> {

@@ -257,6 +257,23 @@ const map = language.maps.get(virtualCode);
 - `LanguagePlugin.isAssociatedFileOnly` and `SourceScript.associatedOnly` are removed. They kept such a file out of
   the TypeScript program of Volar's TypeScript plugin. Return `undefined` from `createVirtualCode` for a file that has
   no generated code of its own.
+- `LanguagePlugin.extensions` is removed. The host says which plugins may map a file, with the fourth argument of
+  `language.scripts.set`. That argument now counts for `getLanguageId` too, and stays in force when the language ID of the
+  file changes; before, all plugins were asked in both cases.
+
+  ```ts
+  // before
+  const language = createLanguage([{ ...vue, extensions: ['.vue'] }, { ...vitePress, extensions: ['.vue.md'] }], scripts, sync);
+  language.scripts.set(uri, snapshot, languageId);
+
+  // after
+  const language = createLanguage([vue, vitePress], scripts, sync);
+  const plugins = uri.path.endsWith('.vue.md') ? [vitePress] : uri.path.endsWith('.vue') ? [vue] : [];
+  language.scripts.set(uri, snapshot, languageId, plugins);
+  ```
+
+  Where Volar.js calls `scripts.set` for you (`createSimpleProject`, `createSimpleWorkerLanguageService`), all plugins are
+  asked: return `undefined` from `createVirtualCode` for a file that is not for the plugin.
 - `createVirtualCode` and `updateVirtualCode` no longer receive a `CodegenContext`; see
   [One source per virtual code](#one-source-per-virtual-code).
 
