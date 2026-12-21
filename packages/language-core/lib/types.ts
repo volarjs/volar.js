@@ -1,5 +1,4 @@
 import type { SpanMap, SpanMapSegment } from '@volar/source-map';
-import type { LinkedCodeMap } from './linkedCodeMap';
 
 export type { MappedPosition, MappedRange, NormalizedSpanMapSegment, SpanMapSegment } from '@volar/source-map';
 
@@ -32,9 +31,6 @@ export interface Language<T = unknown> {
 		get(virtualCode: VirtualCode, sourceScript: SourceScript<T>): Mapper;
 		forEach(virtualCode: VirtualCode): Generator<[sourceScript: SourceScript<T>, map: Mapper]>;
 	};
-	linkedCodeMaps: {
-		get(virtualCode: VirtualCode): LinkedCodeMap | undefined;
-	};
 }
 
 export interface SourceScript<T = unknown> {
@@ -58,7 +54,6 @@ export interface VirtualCode {
 	mappings: SpanMapSegment[];
 	associatedScriptMappings?: Map<unknown, SpanMapSegment[]>;
 	embeddedCodes?: VirtualCode[];
-	linkedCodeMappings?: SpanMapSegment[];
 }
 
 export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode> {
