@@ -274,6 +274,10 @@ const map = language.maps.get(virtualCode);
 
   Where Volar.js calls `scripts.set` for you (`createSimpleProject`, `createSimpleWorkerLanguageService`), all plugins are
   asked: return `undefined` from `createVirtualCode` for a file that is not for the plugin.
+- `language.scripts.set` returns `undefined` only if the file has no language ID. It also did so for changed content when the script
+  had no generated code, or when its plugin gave no virtual code for the new content. A changed script without generated code
+  is now handled as a new one: the plugins are asked again. If a plugin throws, nothing is stored, and the next call asks it again;
+  before, the script stayed without generated code, or with the one of the old content.
 - `createVirtualCode` and `updateVirtualCode` no longer receive a `CodegenContext`; see
   [One source per virtual code](#one-source-per-virtual-code).
 
@@ -307,6 +311,11 @@ const map = language.maps.get(virtualCode);
 
   Plugins that do not know each other share it as before with `provide` and `context.inject`: one plugin of the language service
   provides `myLang/project`, and the others inject it.
+- `getSourceRange`, `getSourcePosition`, `getGeneratedRanges`, `getGeneratedPositions`, `DocumentsAndMap` and `stringToSnapshot`
+  are exports of `@volar/language-service`. Import them from there, not from `@volar/language-service/lib/utils/…`.
+- A declaration, type definition or implementation in generated code that has no place in the source no longer gives a link
+  into the generated document, which an editor cannot open. As for a definition, the link goes to the start of the file, or is
+  left out if that is the file of the request.
 - `getDefinition` and its siblings, and `getReferences`, return `undefined` if no service plugin has an answer, as the other
   requests do. They returned an empty array.
 

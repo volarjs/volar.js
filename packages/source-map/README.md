@@ -27,6 +27,16 @@ can have several virtual ranges.
 - `SpanMapKind.Alias`: maps as `Atom`. It exists for parity with TS.
 - `features`: the `SpanMapFeature` bits of the language features that the segment takes part in.
 
+Some language features of `@volar/language-service` have no bit of their own and use another one:
+
+| Bit | Also for |
+|---|---|
+| `DocumentSymbols` | document colors, document links |
+| `Hover` | inline values |
+| `References` | monikers, file references |
+| `CallHierarchy` | type hierarchy |
+| `Definition` | declaration |
+
 ```ts
 const segment: SpanMapSegment = {
 	virtualStart: 30,

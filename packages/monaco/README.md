@@ -5,7 +5,6 @@
 - Support IntelliSense, Diagnosis, Formatting
 - Language behavior is consistent with regular IDEs
 - Optimized Performance
-- Missing package types are automatically fetched from CDN
 
 It should be noted that this package does not participate in syntax highlighting support and language configuration.
 
