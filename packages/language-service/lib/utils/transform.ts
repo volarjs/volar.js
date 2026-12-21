@@ -210,30 +210,22 @@ export function transformLocations<T extends { range: vscode.Range }>(
 		.filter(location => !!location);
 }
 
+/** `location` and its parents without those that have no other range; undefined if none has one. */
 export function transformSelectionRange<T extends vscode.SelectionRange>(
 	location: T,
 	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
 ): T | undefined {
 	const range = getOtherRange(location.range);
-	if (!range) {
-		return;
-	}
-
 	const parent = location.parent ? transformSelectionRange(location.parent as T, getOtherRange) : undefined;
-
-	return {
-		range,
-		parent,
-	} as T;
+	return range ? { range, parent } as T : parent;
 }
 
+/** One entry per location, as an editor assigns them to its cursors by their index. */
 export function transformSelectionRanges<T extends vscode.SelectionRange>(
 	locations: T[],
 	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
-): T[] {
-	return locations
-		.map(location => transformSelectionRange(location, getOtherRange))
-		.filter(location => !!location);
+): (T | undefined)[] {
+	return locations.map(location => transformSelectionRange(location, getOtherRange));
 }
 
 export function transformTextEdit<T extends vscode.TextEdit | vscode.InsertReplaceEdit>(
