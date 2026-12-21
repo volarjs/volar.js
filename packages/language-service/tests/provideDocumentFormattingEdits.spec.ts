@@ -86,4 +86,64 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		expect(root.snapshot.getText(0, root.snapshot.getLength())).toBe(text);
 		expect([...virtualCodes.keys()]).toEqual([uri.toString()]);
 	});
+
+	// the source, what the formatter sees of it, and where each part of that comes from
+	const text = 'a   b [code] c   d';
+	const data = { format: true };
+	it.each([
+		{
+			title: 'blanked and mapped with the rest',
+			generated: 'a   b        c   d',
+			mappings: [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [18], data }],
+		},
+		{
+			title: 'left out',
+			generated: 'a   b  c   d',
+			mappings: [{ sourceOffsets: [0, 12], generatedOffsets: [0, 6], lengths: [6, 6], data }],
+		},
+	])('makes no edit over source text that is $title', async ({ generated, mappings }) => {
+		const uri = URI.parse('file:///a.vfile');
+		const languagePlugin: LanguagePlugin<URI> = {
+			getLanguageId: () => 'vfile',
+			createVirtualCode: () => ({
+				id: 'root',
+				languageId: 'vfile',
+				snapshot: snapshotOf(text),
+				mappings: [],
+				embeddedCodes: [{ id: 'inner', languageId: 'inner', snapshot: snapshotOf(generated), mappings }],
+			}),
+		};
+		const format = async (edits: [start: number, end: number, newText: string][]) => {
+			const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
+			const service = createLanguageService(
+				language,
+				[{
+					capabilities: { documentFormattingProvider: true },
+					create: () => ({
+						provideDocumentFormattingEdits: document =>
+							edits.map(([start, end, newText]) => ({
+								range: { start: document.positionAt(start), end: document.positionAt(end) },
+								newText,
+							})),
+					}),
+				}],
+				{ workspaceFolders: [] },
+				{},
+			);
+			language.scripts.set(uri, snapshotOf(text), 'vfile');
+			const result = await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: true },
+				undefined,
+				undefined,
+			);
+			return TextDocument.applyEdits(TextDocument.create(uri.toString(), 'vfile', 0, text), result ?? []);
+		};
+
+		// one edit for the whole document, as js-beautify makes
+		expect(await format([[0, generated.length, 'a b c d']])).toBe(text);
+		// an edit on each side
+		const lastSpaces = generated.lastIndexOf('   ');
+		expect(await format([[1, 4, ' '], [lastSpaces, lastSpaces + 3, ' ']])).toBe('a b [code] c d');
+	});
 });
