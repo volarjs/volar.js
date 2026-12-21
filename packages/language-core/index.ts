@@ -1,11 +1,9 @@
 export { SpanMap, SpanMapFeature, SpanMapFidelity, SpanMapKind } from '@volar/source-map';
 export * from './lib/editor';
-export * from './lib/linkedCodeMap';
 export * from './lib/types';
 export * from './lib/utils';
 
 import { SpanMap } from '@volar/source-map';
-import { LinkedCodeMap } from './lib/linkedCodeMap';
 import type {
 	CodegenContext,
 	IScriptSnapshot,
@@ -26,7 +24,6 @@ export function createLanguage<T>(
 ) {
 	const virtualCodeToSourceScriptMap = new WeakMap<VirtualCode, SourceScript<T>>();
 	const virtualCodeToSourceMap = new WeakMap<IScriptSnapshot, WeakMap<IScriptSnapshot, Mapper>>();
-	const virtualCodeToLinkedCodeMap = new WeakMap<IScriptSnapshot, [IScriptSnapshot, LinkedCodeMap | undefined]>();
 	const language: Language<T> = {
 		mapperFactory: defaultMapperFactory,
 		plugins,
@@ -172,24 +169,6 @@ export function createLanguage<T>(
 						}
 					}
 				}
-			},
-		},
-		linkedCodeMaps: {
-			get(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
-				let mapCache = virtualCodeToLinkedCodeMap.get(virtualCode.snapshot);
-				if (mapCache?.[0] !== sourceScript.snapshot) {
-					virtualCodeToLinkedCodeMap.set(
-						virtualCode.snapshot,
-						mapCache = [
-							sourceScript.snapshot,
-							virtualCode.linkedCodeMappings
-								? new LinkedCodeMap(virtualCode.linkedCodeMappings)
-								: undefined,
-						],
-					);
-				}
-				return mapCache[1];
 			},
 		},
 	};

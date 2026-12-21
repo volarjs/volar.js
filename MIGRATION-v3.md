@@ -71,6 +71,35 @@ callback; see the [README of `@volar/source-map`](packages/source-map/README.md)
 What `fallbackToAnyMatch` allowed is now always returned, with the fidelity `Approximate`; skip those results if you
 do not want them. `translateOffset` and `binarySearch` are no longer exported.
 
+### Linked mappings
+
+`VirtualCode.linkedCodeMappings`, `Language.linkedCodeMaps` and `LinkedCodeMap` are removed. They told Volar.js that two
+places of the generated code are the same name. Say it with `mappings` instead: map the source name to each of its
+places in the generated code.
+
+```ts
+// source:    let count
+// generated: let count; ({ count: count })
+
+// before: the source name maps to the variable, and a link leads on to the property
+mappings: [segment(source.count, generated.variable)],
+linkedCodeMappings: [link(generated.variable, generated.property)],
+
+// after: the source name maps to the variable and to the property
+mappings: [
+	segment(source.count, generated.variable),
+	segment(source.count, generated.property),
+],
+```
+
+From the source name, definition, references, rename and highlights ask at every generated place and merge the answers.
+Definition from a usage of either place leads to the source name.
+
+A search that starts at a usage does not go on to the other name, which a link did: references from a usage of the
+property list the usages of the property and the declaration, not the usages of the variable. TypeScript 7.1 searches a
+content-mapped file in the same way. For a complete search from there, generate code in which both names are one symbol,
+or merge the results in the service plugin.
+
 ## Language plugins
 
 - `LanguagePlugin.typescript` is gone with `@volar/typescript`.

@@ -1,5 +1,4 @@
 import {
-	type LinkedCodeMap,
 	type Mapper,
 	type SourceScript,
 	SpanMapFeature,
@@ -278,11 +277,5 @@ export function* getGeneratedPositions(
 ) {
 	for (const mapped of map.originalToVirtualPositions(sourceDocument.offsetAt(position), feature)) {
 		yield embeddedDocument.positionAt(mapped.position);
-	}
-}
-
-export function* getLinkedCodePositions(document: TextDocument, linkedMap: LinkedCodeMap, posotion: vscode.Position) {
-	for (const linkedPosition of linkedMap.getLinkedOffsets(document.offsetAt(posotion))) {
-		yield document.positionAt(linkedPosition);
 	}
 }

@@ -1,6 +1,5 @@
 import type { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
@@ -8,7 +7,6 @@ import * as dedupe from '../utils/dedupe';
 import {
 	type DocumentsAndMap,
 	getGeneratedPositions,
-	getLinkedCodePositions,
 	getSourceRange,
 	getSourceRanges,
 	languageFeatureWorker,
@@ -25,87 +23,11 @@ export function register(
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, feature),
-			async (plugin, document, position) => {
+			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
 					return;
 				}
-
-				const recursiveChecker = dedupe.createLocationSet();
-				const result: vscode.LocationLink[] = [];
-
-				await withLinkedCode(document, position, undefined);
-
-				return result;
-
-				async function withLinkedCode(
-					document: TextDocument,
-					position: vscode.Position,
-					originDefinition: vscode.LocationLink | undefined,
-				) {
-					const api = plugin[1][apiName];
-					if (!api) {
-						return;
-					}
-
-					if (recursiveChecker.has({ uri: document.uri, range: { start: position, end: position } })) {
-						return;
-					}
-
-					recursiveChecker.add({ uri: document.uri, range: { start: position, end: position } });
-
-					const definitions = await api?.(document, position, token) ?? [];
-
-					for (const definition of definitions) {
-						let foundMirrorPosition = false;
-
-						recursiveChecker.add({
-							uri: definition.targetUri,
-							range: { start: definition.targetRange.start, end: definition.targetRange.start },
-						});
-
-						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(definition.targetUri));
-						const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
-						const linkedCodeMap = virtualCode && sourceScript
-							? context.language.linkedCodeMaps.get(virtualCode)
-							: undefined;
-
-						if (sourceScript && virtualCode && linkedCodeMap) {
-							const embeddedDocument = context.documents.get(
-								context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-								virtualCode.languageId,
-								virtualCode.snapshot,
-							);
-							for (
-								const linkedPos of getLinkedCodePositions(
-									embeddedDocument,
-									linkedCodeMap,
-									definition.targetSelectionRange.start,
-								)
-							) {
-								if (recursiveChecker.has({ uri: embeddedDocument.uri, range: { start: linkedPos, end: linkedPos } })) {
-									continue;
-								}
-
-								foundMirrorPosition = true;
-
-								await withLinkedCode(embeddedDocument, linkedPos, originDefinition ?? definition);
-							}
-						}
-
-						if (!foundMirrorPosition) {
-							if (originDefinition) {
-								result.push({
-									...definition,
-									originSelectionRange: originDefinition.originSelectionRange,
-								});
-							}
-							else {
-								result.push(definition);
-							}
-						}
-					}
-				}
+				return plugin[1][apiName]?.(document, position, token);
 			},
 			(data, map) =>
 				data.map(link => {

@@ -80,6 +80,15 @@ export function withLocations<T extends vscode.Location>(items: T[]): T[] {
 			item.range.end.character,
 		].join(':'));
 }
+export function withDocumentHighlights<T extends vscode.DocumentHighlight>(items: T[]): T[] {
+	return dedupe(items, item =>
+		[
+			item.range.start.line,
+			item.range.start.character,
+			item.range.end.line,
+			item.range.end.character,
+		].join(':'));
+}
 export function withLocationLinks<T extends vscode.LocationLink>(items: T[]): T[] {
 	return dedupe(items, item =>
 		[
