@@ -3,7 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
+import { setFlagsFromString } from 'v8';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runInNewContext } from 'vm';
 import { proxyCreateProgram } from '../lib/node/proxyCreateProgram';
 
 const generatedCode = 'export const transformed = true;\n';
@@ -238,10 +240,10 @@ describe('proxyCreateProgram in watch mode', () => {
 		}
 	});
 
-	// After its config file changes, a project is built with a new language. The program built before still maps
-	// through the old language until the new program is created; then the code of the old language is disposed.
-	it('disposes the code of the language of a changed config file once the new program is created', () => {
-		const dir = `${root}/dispose`;
+	// After its config file changes, a project is built with a new language. The old one is kept until then, as the
+	// program built before still maps through it.
+	it('keeps no language of a changed config file once the new program is created', async () => {
+		const dir = `${root}/released`;
 		fs.mkdirSync(dir);
 		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
 		fs.writeFileSync(`${dir}/index.ts`, `import { value } from './comp.vfile';\nexport const copy = value;\n`);
@@ -249,51 +251,42 @@ describe('proxyCreateProgram in watch mode', () => {
 		const config = (strict: boolean) =>
 			JSON.stringify({ compilerOptions: { noLib: true, noEmit: true, strict }, files: ['index.ts', 'lib.d.ts'] });
 		fs.writeFileSync(`${dir}/tsconfig.json`, config(false));
-		const events: string[] = [];
-		let languages = 0;
-		const watch = startWatch(() => {
-			const language = ++languages;
-			const disposed = new WeakSet<object>();
-			return [{
+		const languages: WeakRef<object>[] = [];
+		const watch = startWatch(() => ({
+			languagePlugins: [{
 				...plugin,
-				createVirtualCode: (_fileName, languageId, snapshot) => {
-					if (languageId !== 'vfile') {
-						return;
-					}
-					events.push(`create ${language}`);
-					const code = {
-						id: 'main',
-						languageId: 'typescript',
-						// A program reads the code when it is created, and maps through it when it reports.
-						get snapshot() {
-							if (disposed.has(code)) {
-								events.push(`read after dispose ${language}`);
-							}
-							return snapshot;
-						},
-						mappings: [{
-							sourceOffsets: [0],
-							generatedOffsets: [0],
-							lengths: [snapshot.getLength()],
-							data: { verification: true },
-						}],
-					};
-					return code;
-				},
-				disposeVirtualCode: (_fileName, code) => {
-					disposed.add(code);
-					events.push(`dispose ${language}`);
-				},
-			}];
-		}, `${dir}/tsconfig.json`);
+				createVirtualCode: (_fileName, languageId, snapshot) =>
+					languageId === 'vfile'
+						? {
+							id: 'main',
+							languageId: 'typescript',
+							snapshot,
+							mappings: [{
+								sourceOffsets: [0],
+								generatedOffsets: [0],
+								lengths: [snapshot.getLength()],
+								data: { verification: true },
+							}],
+						}
+						: undefined,
+			}],
+			setup: language => languages.push(new WeakRef(language)),
+		}), `${dir}/tsconfig.json`);
+		setFlagsFromString('--expose-gc');
+		const getUsedLanguages = async () => {
+			// A `WeakRef` keeps its target until the job that made or read it is over.
+			await new Promise(resolve => setTimeout(resolve));
+			runInNewContext('gc')();
+			return languages.map(language => !!language.deref());
+		};
 		try {
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(events).toEqual(['create 1']);
+			expect(await getUsedLanguages()).toEqual([true]);
 
-			watch.edit('dispose/tsconfig.json', config(true));
+			watch.edit('released/tsconfig.json', config(true));
 
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(events).toEqual(['create 1', 'create 2', 'dispose 1']);
+			expect(await getUsedLanguages()).toEqual([false, true]);
 		}
 		finally {
 			watch.close();

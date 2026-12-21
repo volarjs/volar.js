@@ -146,17 +146,22 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 	 */
 	getLanguageId(scriptId: T): string | undefined;
 	/**
-	 * Generate a virtual code.
+	 * Generates the virtual code of a script, a pure function of the arguments before `old`.
+	 *
+	 * The result is never changed after it is returned: another version of the script is another result.
+	 *
+	 * `old` is a result of this plugin for an earlier version of the same script, passed by a host that kept it. It only
+	 * saves time: the result equals the one without it. The plugin leaves `old` as it is, since a request may still
+	 * read it, and does not refer to it from the result. Parts that did not change may be the same objects; a host sees
+	 * by a `snapshot` that is the same object that the text of a code did not change.
 	 */
-	createVirtualCode?(scriptId: T, languageId: string, snapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
-	/**
-	 * Incremental update a virtual code. If not provide, call createVirtualCode again.
-	 */
-	updateVirtualCode?(scriptId: T, virtualCode: K, newSnapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
-	/**
-	 * Cleanup a virtual code.
-	 */
-	disposeVirtualCode?(scriptId: T, virtualCode: K): void;
+	createVirtualCode?(
+		scriptId: T,
+		languageId: string,
+		snapshot: IScriptSnapshot,
+		ctx: CodegenContext<T>,
+		old?: K,
+	): K | undefined;
 	/**
 	 * Some file types should not be parsed or processed as TypeScript files,
 	 * as they are used only as sources for generated files.

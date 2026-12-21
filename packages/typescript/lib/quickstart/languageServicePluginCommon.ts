@@ -1,7 +1,7 @@
 import { createLanguage, FileMap } from '@volar/language-core';
-import { type Language, type LanguagePlugin, type SourceScript } from '@volar/language-core/lib/types';
+import type { Language, LanguagePlugin } from '@volar/language-core/lib/types';
 import type * as ts from 'typescript';
-import { disposeGeneratedCode, resolveFileLanguageId } from '../common';
+import { resolveFileLanguageId } from '../common';
 import { decorateLanguageServiceHost, searchExternalFiles } from '../node/decorateLanguageServiceHost';
 
 export const externalFiles = new WeakMap<ts.server.Project, string[]>();
@@ -37,41 +37,13 @@ export function createProjectHost(
 	info: ts.server.PluginCreateInfo,
 ) {
 	let decoratedHost: ReturnType<typeof decorateLanguageServiceHost> | undefined;
-	let current: ProjectLanguage | undefined;
-	// The languages `setLanguage` replaced since the project last got a program.
-	const replaced: ProjectLanguage[] = [];
 	return {
 		// The host's own methods, from before the decoration.
 		getScriptSnapshot: info.languageServiceHost.getScriptSnapshot.bind(info.languageServiceHost),
 		getScriptVersion: info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost),
 		decorate,
-		setLanguage(language: ProjectLanguage) {
-			decorate().setLanguage(language.language);
-			if (current) {
-				replaced.push(current);
-			}
-			current = language;
-		},
-		/**
-		 * For when the project got a program: it was built with the language given to
-		 * `setLanguage` last, so no program uses the languages that one replaced. Their generated
-		 * code is disposed only now, after the new language could take over the code a plugin
-		 * shares between languages.
-		 */
-		disposeReplacedLanguages() {
-			for (const language of replaced.splice(0)) {
-				language.dispose();
-			}
-		},
-		/**
-		 * For when TypeScript closes the project: no program uses any of its languages anymore.
-		 */
-		disposeLanguages() {
-			for (const language of replaced.splice(0)) {
-				language.dispose();
-			}
-			current?.dispose();
-			current = undefined;
+		setLanguage(language: Language<string>) {
+			decorate().setLanguage(language);
 		},
 	};
 
@@ -83,31 +55,21 @@ export function createProjectHost(
 	}
 }
 
-/**
- * The language of a plugin in a project, built from the language plugins of one create.
- */
-export interface ProjectLanguage {
-	language: Language<string>;
-	// For when no program uses the language.
-	dispose(): void;
-}
-
 export function createProjectLanguage(
 	ts: typeof import('typescript'),
 	info: ts.server.PluginCreateInfo,
 	projectHost: ReturnType<typeof createProjectHost>,
 	languagePlugins: LanguagePlugin<string>[],
-): ProjectLanguage {
+): Language<string> {
 	const { getScriptSnapshot, getScriptVersion } = projectHost;
 	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
-	const scripts = new FileMap<SourceScript<string>>(ts.sys.useCaseSensitiveFileNames);
 
 	const language = createLanguage<string>(
 		[
 			...languagePlugins,
 			{ getLanguageId: resolveFileLanguageId },
 		],
-		scripts,
+		new FileMap(ts.sys.useCaseSensitiveFileNames),
 		(fileName, _, shouldRegister) => {
 			let snapshot: ts.IScriptSnapshot | undefined;
 			if (shouldRegister) {
@@ -141,10 +103,7 @@ export function createProjectLanguage(
 			});
 		},
 	);
-	return {
-		language,
-		dispose: () => disposeGeneratedCode(scripts),
-	};
+	return language;
 }
 
 export function createLanguageCommon(
@@ -154,10 +113,10 @@ export function createLanguageCommon(
 	initializeProxiedLanguageService: (language: Language<string>) => void,
 ) {
 	const projectHost = createProjectHost(ts, info);
-	const projectLanguage = createProjectLanguage(ts, info, projectHost, createPluginResult.languagePlugins);
-	initializeProxiedLanguageService(projectLanguage.language);
-	projectHost.setLanguage(projectLanguage);
-	createPluginResult.setup?.(projectLanguage.language);
+	const language = createProjectLanguage(ts, info, projectHost, createPluginResult.languagePlugins);
+	initializeProxiedLanguageService(language);
+	projectHost.setLanguage(language);
+	createPluginResult.setup?.(language);
 }
 
 /**
@@ -165,14 +124,10 @@ export function createLanguageCommon(
  * so may the plugins created after this one, also as single methods taken from it once: each of
  * its methods calls the method of `getLanguageService()` at the time of the call, so they follow
  * the language service of the latest create. A method another plugin assigns to it stays on it.
- * TypeScript gets each program of the project from its `getProgram`, which then calls `onProgram`,
- * and calls its `dispose` only when it closes the project, which then calls `onDispose`.
  */
 export function createForwardingLanguageService(
 	languageService: ts.LanguageService,
 	getLanguageService: () => ts.LanguageService,
-	onProgram: () => void,
-	onDispose: () => void,
 ): ts.LanguageService {
 	const methods = new Map<string | symbol, (...args: unknown[]) => unknown>();
 	const assigned = new Map<string | symbol, unknown>();
@@ -189,14 +144,7 @@ export function createForwardingLanguageService(
 			if (!method) {
 				method = (...args) => {
 					const target = getLanguageService();
-					const result = Reflect.get(target, p).apply(target, args);
-					if (p === 'getProgram') {
-						onProgram();
-					}
-					else if (p === 'dispose') {
-						onDispose();
-					}
-					return result;
+					return Reflect.get(target, p).apply(target, args);
 				};
 				methods.set(p, method);
 			}

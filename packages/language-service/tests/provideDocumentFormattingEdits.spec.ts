@@ -12,57 +12,53 @@ function snapshotOf(text: string): IScriptSnapshot {
 	};
 }
 
-function setText(code: VirtualCode, snapshot: IScriptSnapshot) {
-	const mappings = [{
+// Its embedded code is the text without the last character.
+function createCode(snapshot: IScriptSnapshot): VirtualCode {
+	const text = snapshot.getText(0, snapshot.getLength());
+	const createMappings = (length: number) => [{
 		sourceOffsets: [0],
 		generatedOffsets: [0],
-		lengths: [snapshot.getLength()],
+		lengths: [length],
 		data: { format: true },
 	}];
-	code.snapshot = snapshot;
-	code.mappings = mappings;
-	code.embeddedCodes = [{ id: 'inner', languageId: 'inner', snapshot, mappings }];
+	return {
+		id: 'root',
+		languageId: 'vfile',
+		snapshot,
+		mappings: createMappings(text.length),
+		embeddedCodes: [{
+			id: 'inner',
+			languageId: 'inner',
+			snapshot: snapshotOf(text.slice(0, -1)),
+			mappings: createMappings(text.length - 1),
+		}],
+	};
 }
 
 describe(`Test provideDocumentFormattingEdits()`, () => {
-	it(`formats embedded code with a plugin that only accepts the document's own file name`, async () => {
+	it(`generates each formatted text with the document's own file name, from the copy generated before it`, async () => {
 		const uri = URI.parse('file:///a.vfile');
-		const text = 'let  a   =  1;';
+		const text = 'let   a   =  1;';
 
-		// Like a host that hands the plugin only the files with its extensions, and a plugin that caches its
-		// virtual codes by script ID and updates them in place.
-		const virtualCodes = new Map<string, VirtualCode>();
+		const generated: { id: string; text: string; old: string | undefined }[] = [];
+		const getText = ({ snapshot }: VirtualCode) => snapshot.getText(0, snapshot.getLength());
 		const languagePlugin: LanguagePlugin<URI> = {
 			getLanguageId: id => id.path.endsWith('.vfile') ? 'vfile' : undefined,
-			createVirtualCode(id, _languageId, snapshot) {
-				if (!id.path.endsWith('.vfile')) {
-					return;
-				}
-				let code = virtualCodes.get(id.toString());
-				if (!code) {
-					code = { id: 'root', languageId: 'vfile', snapshot, mappings: [] };
-					virtualCodes.set(id.toString(), code);
-				}
-				setText(code, snapshot);
+			createVirtualCode(id, _languageId, snapshot, _ctx, old) {
+				const code = createCode(snapshot);
+				generated.push({ id: id.toString(), text: getText(code), old: old && getText(old) });
 				return code;
-			},
-			disposeVirtualCode(id) {
-				virtualCodes.delete(id.toString());
 			},
 		};
 		const servicePlugin: LanguageServicePlugin = {
 			capabilities: { documentFormattingProvider: true },
 			create() {
 				return {
-					provideDocumentFormattingEdits(document) {
-						if (document.languageId !== 'inner') {
-							return;
-						}
-						return [{
-							range: { start: document.positionAt(0), end: document.positionAt(document.getText().length) },
-							newText: document.getText().replace(/ +/g, ' '),
-						}];
-					},
+					// one space less at each level
+					provideDocumentFormattingEdits: document => [{
+						range: { start: document.positionAt(0), end: document.positionAt(document.getText().length) },
+						newText: document.getText().replace(/ ( +)/g, '$1'),
+					}],
 				};
 			},
 		};
@@ -81,10 +77,13 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 
 		expect(TextDocument.applyEdits(TextDocument.create(uri.toString(), 'vfile', 0, text), edits ?? []))
 			.toBe('let a = 1;');
-		// the document's own virtual code is left as it was
 		expect(sourceScript.generated!.root).toBe(root);
-		expect(root.snapshot.getText(0, root.snapshot.getLength())).toBe(text);
-		expect([...virtualCodes.keys()]).toEqual([uri.toString()]);
+		// The document's own code is not given as the old one: it is that of the document's next version.
+		expect(generated).toEqual([
+			{ id: uri.toString(), text, old: undefined },
+			{ id: uri.toString(), text: 'let  a  = 1;', old: undefined },
+			{ id: uri.toString(), text: 'let a = 1;', old: 'let  a  = 1;' },
+		]);
 	});
 
 	// formats `text` with `edits` of the document that the formatter sees

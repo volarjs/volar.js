@@ -83,12 +83,12 @@ export function createLanguage<T>(
 							sourceScript.snapshot = snapshot;
 							triggerTargetsDirty(sourceScript);
 						}
-						const codegenCtx = prepareCreateVirtualCode(sourceScript);
 						if (sourceScript.generated) {
-							const { updateVirtualCode, createVirtualCode } = sourceScript.generated.languagePlugin;
-							const newVirtualCode = updateVirtualCode
-								? updateVirtualCode(id, sourceScript.generated.root, snapshot, codegenCtx)
-								: createVirtualCode?.(id, languageId, snapshot, codegenCtx);
+							const newVirtualCode = generate(
+								sourceScript.generated.languagePlugin,
+								sourceScript,
+								sourceScript.generated.root,
+							);
 							if (newVirtualCode) {
 								sourceScript.generated.root = newVirtualCode;
 								sourceScript.generated.embeddedCodes.clear();
@@ -124,12 +124,7 @@ export function createLanguage<T>(
 						return sourceScript;
 					}
 					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
-						const virtualCode = languagePlugin.createVirtualCode?.(
-							id,
-							languageId,
-							snapshot,
-							prepareCreateVirtualCode(sourceScript),
-						);
+						const virtualCode = generate(languagePlugin, sourceScript);
 						if (virtualCode) {
 							sourceScript.generated = {
 								root: virtualCode,
@@ -150,7 +145,6 @@ export function createLanguage<T>(
 			delete(id) {
 				const sourceScript = scriptRegistry.get(id);
 				if (sourceScript) {
-					sourceScript.generated?.languagePlugin.disposeVirtualCode?.(id, sourceScript.generated.root);
 					scriptRegistry.delete(id);
 					triggerTargetsDirty(sourceScript);
 				}
@@ -214,6 +208,16 @@ export function createLanguage<T>(
 	};
 
 	return language;
+
+	function generate(languagePlugin: LanguagePlugin<T>, sourceScript: SourceScript<T>, old?: VirtualCode) {
+		return languagePlugin.createVirtualCode?.(
+			sourceScript.id,
+			sourceScript.languageId,
+			sourceScript.snapshot,
+			prepareCreateVirtualCode(sourceScript),
+			old,
+		);
+	}
 
 	function triggerTargetsDirty(sourceScript: SourceScript<T>) {
 		sourceScript.targetIds.forEach(id => {

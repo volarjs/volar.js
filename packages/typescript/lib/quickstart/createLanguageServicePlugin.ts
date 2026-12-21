@@ -16,9 +16,7 @@ import type { createPluginCallbackSync } from './languageServicePluginCommon';
  *
  * TypeScript creates the plugin again each time it reloads a project (for example when its
  * tsconfig changes): the callback and `setup` then run again, and the language service they
- * build replaces the one of the previous create. Once the project has a program built with the
- * new language, the code the previous language generated is disposed, as is the code of its
- * languages when TypeScript closes the project. A create that fails after an earlier one
+ * build replaces the one of the previous create. A create that fails after an earlier one
  * succeeded is logged, and the project keeps the earlier one.
  *
  * See https://github.com/microsoft/TypeScript/wiki/Writing-a-Language-Service-Plugin for
@@ -80,8 +78,6 @@ export function createLanguageServicePlugin(
 				return createForwardingLanguageService(
 					info.languageService,
 					() => handed.latest,
-					host.disposeReplacedLanguages,
-					host.disposeLanguages,
 				);
 
 				function createPlugin(languageService: ts.LanguageService) {
@@ -95,17 +91,10 @@ export function createLanguageServicePlugin(
 					pluginInfo.languageService = proxy;
 
 					const language = createProjectLanguage(ts, info, host, createPluginResult.languagePlugins);
-					try {
-						initialize(language.language);
-						// So the host methods `setup` wraps are outside the decoration, as on the first create.
-						host.decorate();
-						createPluginResult.setup?.(language.language);
-					}
-					catch (error) {
-						// No program used the language.
-						language.dispose();
-						throw error;
-					}
+					initialize(language);
+					// So the host methods `setup` wraps are outside the decoration, as on the first create.
+					host.decorate();
+					createPluginResult.setup?.(language);
 
 					return { extensions, language, languageService: pluginInfo.languageService };
 				}

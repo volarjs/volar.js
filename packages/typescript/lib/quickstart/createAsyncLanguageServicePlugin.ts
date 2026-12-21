@@ -30,12 +30,10 @@ import type { createPluginCallbackAsync } from './languageServicePluginCommon';
  *
  * TypeScript creates the plugin again each time it reloads a project (for example when its
  * tsconfig changes): the callback and `setup` then run again, and once they succeed, their
- * language replaces the one the project had, unless a later create succeeded first. Once the
- * project has a program built with the new language, the code the previous language generated
- * is disposed, as is the code of its languages when TypeScript closes the project. A create
- * that fails is logged, and the project keeps the language it had. While
- * no create succeeded, the host serves the project as during the first initialization as long
- * as a create is pending, and as without the plugin once none is.
+ * language replaces the one the project had, unless a later create succeeded first. A create
+ * that fails is logged, and the project keeps the language it had. While no create succeeded,
+ * the host serves the project as during the first initialization as long as a create is
+ * pending, and as without the plugin once none is.
  *
  * See https://github.com/microsoft/TypeScript/wiki/Writing-a-Language-Service-Plugin for
  * more information.
@@ -154,21 +152,14 @@ export function createAsyncLanguageServicePlugin(
 					}
 
 					const language = createProjectLanguage(ts, info, host, createPluginResult.languagePlugins);
-					try {
-						// So the host methods `setup` wraps are outside the decoration, as on the first create.
-						host.decorate();
-						createPluginResult.setup?.(language.language);
-					}
-					catch (error) {
-						// No program used the language.
-						language.dispose();
-						throw error;
-					}
+					// So the host methods `setup` wraps are outside the decoration, as on the first create.
+					host.decorate();
+					createPluginResult.setup?.(language);
 
 					// All of the create is built: from now on, it serves the project.
 					project.pending.delete(create);
 					project.succeeded = create;
-					initialize(language.language);
+					initialize(language);
 					host.setLanguage(language);
 					handed.latest = languageService;
 					state.initializing = false;
@@ -182,8 +173,6 @@ export function createAsyncLanguageServicePlugin(
 				return createForwardingLanguageService(
 					info.languageService,
 					() => handed.latest,
-					host.disposeReplacedLanguages,
-					host.disposeLanguages,
 				);
 			},
 			getExternalFiles: makeGetExternalFiles(ts),
