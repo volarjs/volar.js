@@ -74,7 +74,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 			// as tsserver sets for a project with plugin files
 			allowNonTsExtensions: true,
 		};
-		const { getScript, getServiceScript } = createServiceScripts(
+		const { getTargetScript, getServiceScript } = createServiceScripts(
 			[languagePlugin],
 			fileName =>
 				fs.existsSync(fileName)
@@ -111,7 +111,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 					)
 				),
 		};
-		decorateLanguageServiceHost(ts, [languagePlugin], getScript, host);
+		decorateLanguageServiceHost(ts, [languagePlugin], getTargetScript, host);
 		const resolved = new Map<string, TS.ResolvedModuleWithFailedLookupLocations>();
 		const resolveModuleNameLiterals = host.resolveModuleNameLiterals!;
 		host.resolveModuleNameLiterals = (literals, ...rest) => {

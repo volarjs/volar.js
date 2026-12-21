@@ -46,6 +46,11 @@ What `createVirtualCode` returns:
 - It does not refer to `old`, or every version of the file stays in memory.
 - It may use parts of `old` that did not change as they are. When the text of an embedded code did not change, return the
   same `snapshot` object: what was computed for it is then kept.
+- It is the same each time for the same snapshots. In an editor, TypeScript's side keeps the whole code of open files
+  only, and generates that of another file again when something reads it.
+
+In tsserver, projects that are given the same plugin objects share the code of the files they have in common. Give the
+projects with the same options one plugin object instead of keeping codes in the plugin.
 
 ## Language servers and service plugins
 
@@ -112,13 +117,17 @@ given is made for the request, and plugins still get the one of the language ser
 | `transformDiagnostic(language, …)`, `transformSpan(language, …)` and the like | `transformDiagnostic(getServiceScript, …)` |
 | `toGeneratedOffset(language, serviceScript, sourceScript, …)` | `toGeneratedOffset(serviceScript, targetScript, sourceScript, …)` |
 | `toSourceRanges(sourceScript, language, serviceScript, …)` | `toSourceRanges(sourceScript, serviceScript, targetScript, …)` |
-| `decorateLanguageServiceHost(ts, language, host)` | `decorateLanguageServiceHost(ts, plugins, getScript, host)` |
+| `decorateLanguageServiceHost(ts, language, host)` | `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)` |
 | `createProxyLanguageService(…).initialize(language)` | `.initialize(getServiceScript)` |
 | `decorateProgram(language, program)` | `decorateProgram(getServiceScript, program)` |
 
 ```ts
 const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
 ```
+
+Only the service script and its mappings are kept for files that are not open in the editor, and for all files of `runTsc`.
+`getServiceScript` reads those. `getScript(fileName).generated.root` generates the rest again, so do not read it in a loop
+over the files of a project when the service script is enough.
 
 ## Known plugins
 

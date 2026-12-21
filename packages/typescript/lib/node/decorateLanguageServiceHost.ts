@@ -1,19 +1,20 @@
-import type { LanguagePlugin, SourceScript } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
+import type { TargetScript } from './serviceScripts';
 import { fixupImpliedNodeFormatForFile } from './utils';
 
 /**
- * Makes the language service host serve the code that `languagePlugins` generated, as `getScript`
- * gives it, for their files. `getScript` reads the scripts from the host as it was before.
+ * Makes the language service host serve the code that `languagePlugins` generated, as `getTargetScript`
+ * gives it, for their files. `getTargetScript` reads the scripts from the host as it was before.
  */
 export function decorateLanguageServiceHost(
 	ts: typeof import('typescript'),
 	languagePlugins: LanguagePlugin<string>[],
-	getScript: (fileName: string) => SourceScript<string> | undefined,
+	getTargetScript: (fileName: string) => TargetScript | undefined,
 	languageServiceHost: ts.LanguageServiceHost,
 ) {
-	createDecoratedHost(ts, languageServiceHost).setScripts(languagePlugins, getScript);
+	createDecoratedHost(ts, languageServiceHost).setScripts(languagePlugins, getTargetScript);
 }
 
 /**
@@ -196,21 +197,21 @@ export function createDecoratedHost(
 	return {
 		setScripts(
 			languagePlugins: LanguagePlugin<string>[],
-			getScript: (fileName: string) => SourceScript<string> | undefined,
+			getTargetScript: (fileName: string) => TargetScript | undefined,
 		) {
-			current = createState(languagePlugins, getScript);
+			current = createState(languagePlugins, getTargetScript);
 		},
 	};
 
 	function createState(
 		languagePlugins: LanguagePlugin<string>[],
-		getScript: (fileName: string) => SourceScript<string> | undefined,
+		getTargetScript: (fileName: string) => TargetScript | undefined,
 	) {
 		const pluginExtensions = languagePlugins
 			.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
 			.flat();
 		return {
-			getScript,
+			getTargetScript,
 			pluginExtensions,
 			resolveModuleName: pluginExtensions.length
 				? createResolveModuleName(
@@ -218,12 +219,12 @@ export function createDecoratedHost(
 					ts.sys.getFileSize,
 					languageServiceHost,
 					languagePlugins,
-					getScript,
+					fileName => getTargetScript(fileName)?.generated?.serviceScript?.extension,
 				)
 				: undefined,
 			virtualScripts: new Map<string, {
 				version: string;
-				script: SourceScript<string> | undefined;
+				script: TargetScript | undefined;
 				virtualScript: ReturnType<typeof createVirtualScript> | undefined;
 			}>(),
 		};
@@ -246,14 +247,14 @@ export function createDecoratedHost(
 			// somehow getScriptVersion returns undefined
 			return;
 		}
-		const { getScript, virtualScripts } = state;
+		const { getTargetScript, virtualScripts } = state;
 		const cached = virtualScripts.get(fileName);
 		// The version says whether the file itself changed. What its code is generated from too may have, which only
-		// `getScript` finds; it is not asked for the other files, since TypeScript gets all versions after each edit.
+		// `getTargetScript` finds; it is not asked for the other files, since TypeScript gets all versions after each edit.
 		if (cached?.version === version && !cached.script?.associatedScripts.length) {
 			return cached.virtualScript;
 		}
-		const script = getScript(fileName);
+		const script = getTargetScript(fileName);
 		const virtualScript = cached && cached.script === script
 			? cached.virtualScript
 			: script && createVirtualScript(script);
@@ -261,15 +262,14 @@ export function createDecoratedHost(
 		return virtualScript;
 	}
 
-	function createVirtualScript({ snapshot: sourceSnapshot, associatedScripts, generated }: SourceScript<string>) {
+	function createVirtualScript({ snapshot: sourceSnapshot, associatedScripts, generated }: TargetScript) {
 		if (!generated) {
 			return;
 		}
-		const { root, languagePlugin } = generated;
+		const { languagePlugin, serviceScript } = generated;
 		if (languagePlugin.typescript?.getExtraServiceScripts) {
 			console.warn('getExtraServiceScripts() is not available in TS plugin.');
 		}
-		const serviceScript = languagePlugin.typescript?.getServiceScript(root);
 		if (!serviceScript) {
 			return;
 		}

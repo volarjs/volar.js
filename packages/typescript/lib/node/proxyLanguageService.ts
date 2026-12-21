@@ -19,12 +19,11 @@ import {
 	isSemanticTokensEnabled,
 	isSignatureHelpEnabled,
 	isTypeDefinitionEnabled,
-	type SourceScript,
 } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
 import { dedupeDocumentSpans } from './dedupe';
-import type { ServiceScriptReader } from './serviceScripts';
+import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 import {
 	getMappingOffset,
 	toGeneratedOffset,
@@ -1517,7 +1516,7 @@ function linkedCodeFeatureWorker<T>(
 function isNameInMappedCode(
 	languageService: ts.LanguageService,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	fileName: string,
 	generatedOffset: number,
 	mapping: CodeMapping,

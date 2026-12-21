@@ -62,7 +62,7 @@ export function createLanguageServicePlugin(
 				}
 
 				// All of the create is built: from now on, it serves the project.
-				host.decorate().setScripts(created.languagePlugins, created.getScript);
+				host.setScripts(created.languagePlugins, created.serviceScripts);
 				// TODO: this logic does not seem to appear in the async variant
 				// (createAsyncLanguageServicePlugin)... bug?
 				projectExternalFileExtensions.set(info.project, created.extensions);
@@ -89,13 +89,14 @@ export function createLanguageServicePlugin(
 					const { proxy, initialize } = createProxyLanguageService(pluginInfo.languageService);
 					pluginInfo.languageService = proxy;
 
-					const { getScript, getServiceScript } = host.createScripts(languagePlugins);
+					const serviceScripts = host.createScripts(languagePlugins);
+					const { getScript, getServiceScript } = serviceScripts;
 					initialize(getServiceScript);
 					// So the host methods `setup` wraps are outside the decoration, as on the first create.
 					host.decorate();
 					setup?.({ getScript, getServiceScript });
 
-					return { extensions, languagePlugins, getScript, languageService: pluginInfo.languageService };
+					return { extensions, languagePlugins, serviceScripts, languageService: pluginInfo.languageService };
 				}
 			},
 			getExternalFiles: makeGetExternalFiles(ts),

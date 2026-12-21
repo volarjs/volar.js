@@ -30,3 +30,30 @@ export function fixupImpliedNodeFormatForFile(
 	sourceFile.impliedNodeFormat = impliedNodeFormat;
 	return () => sourceFile.impliedNodeFormat = undefined;
 }
+
+/**
+ * A snapshot that keeps its text only: made here, it keeps no scope of what generated the text.
+ */
+export function createTextSnapshot(text: string): ts.IScriptSnapshot {
+	return {
+		getText: (start, end) => text.substring(start, end),
+		getLength: () => text.length,
+		getChangeRange: oldSnapshot => getChangeRange(oldSnapshot.getText(0, oldSnapshot.getLength()), text),
+	};
+}
+
+function getChangeRange(oldText: string, newText: string): ts.TextChangeRange {
+	const length = Math.min(oldText.length, newText.length);
+	let start = 0;
+	while (start < length && oldText[start] === newText[start]) {
+		start++;
+	}
+	let end = 0;
+	while (end < length - start && oldText[oldText.length - end - 1] === newText[newText.length - end - 1]) {
+		end++;
+	}
+	return {
+		span: { start, length: oldText.length - end - start },
+		newLength: newText.length - end - start,
+	};
+}

@@ -1,8 +1,7 @@
 import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
-import { resolveFileLanguageId } from '../common';
 import { createDecoratedHost, searchExternalFiles } from '../node/decorateLanguageServiceHost';
-import { createServiceScripts, type SetupContext } from '../node/serviceScripts';
+import { createServiceScripts, type ServiceScripts, type SetupContext } from '../node/serviceScripts';
 
 export const externalFiles = new WeakMap<ts.server.Project, string[]>();
 export const projectExternalFileExtensions = new WeakMap<ts.server.Project, string[]>();
@@ -38,7 +37,17 @@ export function createProjectHost(
 ) {
 	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
 	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
+	const getProjectVersion = info.languageServiceHost.getProjectVersion?.bind(info.languageServiceHost);
 	let decoratedHost: ReturnType<typeof createDecoratedHost> | undefined;
+	let releaseClosedFiles: (() => void) | undefined;
+
+	if (getProjectVersion) {
+		// The first thing that the language service does for each request.
+		info.languageServiceHost.getProjectVersion = () => {
+			releaseClosedFiles?.();
+			return getProjectVersion();
+		};
+	}
 
 	return {
 		/**
@@ -47,9 +56,16 @@ export function createProjectHost(
 		decorate() {
 			return decoratedHost ??= createDecoratedHost(ts, info.languageServiceHost);
 		},
+		/**
+		 * Makes the project serve these scripts from now on.
+		 */
+		setScripts(languagePlugins: LanguagePlugin<string>[], serviceScripts: ServiceScripts) {
+			this.decorate().setScripts(languagePlugins, serviceScripts.getTargetScript);
+			releaseClosedFiles = serviceScripts.releaseClosedFiles;
+		},
 		createScripts(languagePlugins: LanguagePlugin<string>[]) {
 			return createServiceScripts(
-				[...languagePlugins, { getLanguageId: resolveFileLanguageId }],
+				languagePlugins,
 				id => {
 					let snapshot = getScriptInfo(id)?.getSnapshot();
 					if (!snapshot) {
@@ -60,6 +76,7 @@ export function createProjectHost(
 					return snapshot && { id, snapshot };
 				},
 				ts.sys.useCaseSensitiveFileNames,
+				fileName => !!getScriptInfo(fileName)?.isScriptOpen(),
 			);
 		},
 	};

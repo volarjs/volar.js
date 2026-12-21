@@ -60,7 +60,7 @@ describe('decorateLanguageServiceHost', () => {
 		);
 
 		const languagePlugins = [createLanguagePlugin(resolveHiddenExtensions)];
-		const { getScript } = createServiceScripts(
+		const { getTargetScript } = createServiceScripts(
 			languagePlugins,
 			fileName =>
 				fs.existsSync(fileName)
@@ -106,7 +106,7 @@ describe('decorateLanguageServiceHost', () => {
 					: result
 			);
 
-		decorateLanguageServiceHost(ts, languagePlugins, getScript, host);
+		decorateLanguageServiceHost(ts, languagePlugins, getTargetScript, host);
 
 		return host.resolveModuleNameLiterals!(
 			moduleLiterals,

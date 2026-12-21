@@ -150,16 +150,17 @@ export function createAsyncLanguageServicePlugin(
 						return;
 					}
 
-					const { getScript, getServiceScript } = host.createScripts(languagePlugins);
+					const serviceScripts = host.createScripts(languagePlugins);
+					const { getScript, getServiceScript } = serviceScripts;
 					// So the host methods `setup` wraps are outside the decoration, as on the first create.
-					const decoratedHost = host.decorate();
+					host.decorate();
 					setup?.({ getScript, getServiceScript });
 
 					// All of the create is built: from now on, it serves the project.
 					project.pending.delete(create);
 					project.succeeded = create;
 					initialize(getServiceScript);
-					decoratedHost.setScripts(languagePlugins, getScript);
+					host.setScripts(languagePlugins, serviceScripts);
 					handed.latest = languageService;
 					state.initializing = false;
 					markAsDirty();

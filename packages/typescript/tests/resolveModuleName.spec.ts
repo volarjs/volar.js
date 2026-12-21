@@ -1,4 +1,4 @@
-import type { LanguagePlugin, SourceScript } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -43,10 +43,7 @@ describe('createResolveModuleName', () => {
 			undefined,
 			ts.sys,
 			[languagePlugin],
-			fileName =>
-				fileName.endsWith('.vue')
-					? { generated: { root: {}, languagePlugin } } as unknown as SourceScript<string>
-					: undefined,
+			fileName => fileName.endsWith('.vue') ? '.ts' : undefined,
 		);
 		return resolveModuleName(moduleName, containingFile, {
 			moduleResolution: ts.ModuleResolutionKind.Bundler,

@@ -1,9 +1,9 @@
-import type { CodeInformation, ScriptVersion, SourceScript } from '@volar/language-core';
+import type { CodeInformation, ScriptVersion } from '@volar/language-core';
 import { getMapper, getMappers, shouldReportDiagnostics } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TextChange } from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
-import type { ServiceScriptReader } from './serviceScripts';
+import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 
 const transformedDiagnostics = new WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>();
 const transformedSourceFile = new WeakSet<ts.SourceFile>();
@@ -257,7 +257,7 @@ export function transformSpan(
 export function transformTextChange(
 	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	textChange: ts.TextChange,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
@@ -277,7 +277,7 @@ export function transformTextChange(
 export function transformTextSpan(
 	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	textSpan: ts.TextSpan,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
@@ -305,7 +305,7 @@ export function transformTextSpan(
 export function toSourceOffset(
 	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
@@ -317,7 +317,7 @@ export function toSourceOffset(
 export function* toSourceRanges(
 	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	start: number,
 	end: number,
 	fallbackToAnyMatch: boolean,
@@ -355,7 +355,7 @@ export function* toSourceRanges(
 export function* toSourceOffsets(
 	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, offset: number]> {
@@ -384,7 +384,7 @@ export function* toSourceOffsets(
 
 export function toGeneratedRange(
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	sourceScript: ScriptVersion<string>,
 	start: number,
 	end: number,
@@ -397,7 +397,7 @@ export function toGeneratedRange(
 
 export function* toGeneratedRanges(
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	sourceScript: ScriptVersion<string>,
 	start: number,
 	end: number,
@@ -414,7 +414,7 @@ export function* toGeneratedRanges(
 
 export function toGeneratedOffset(
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	sourceScript: ScriptVersion<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
@@ -428,7 +428,7 @@ export function toGeneratedOffset(
 
 export function* toGeneratedOffsets(
 	serviceScript: TypeScriptServiceScript,
-	targetScript: SourceScript<string>,
+	targetScript: TargetScript,
 	sourceScript: ScriptVersion<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
@@ -442,7 +442,7 @@ export function* toGeneratedOffsets(
 }
 
 /** `targetScript` is the script that `serviceScript` was read from. */
-export function getMappingOffset(serviceScript: TypeScriptServiceScript, targetScript: SourceScript<string>) {
+export function getMappingOffset(serviceScript: TypeScriptServiceScript, targetScript: TargetScript) {
 	if (serviceScript.preventLeadingOffset) {
 		return 0;
 	}

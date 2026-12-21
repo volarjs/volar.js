@@ -130,9 +130,7 @@ export function createLanguageServiceHost(
 
 			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
-				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-					sourceScript.generated.root,
-				);
+				const serviceScript = getServiceScript(sourceScript);
 				if (serviceScript) {
 					return serviceScript.scriptKind;
 				}
@@ -178,7 +176,7 @@ export function createLanguageServiceHost(
 			sys.getFileSize,
 			languageServiceHost,
 			languagePlugins,
-			getScript,
+			fileName => getServiceScript(getScript(fileName))?.extension,
 		);
 
 		let lastSysVersion = 'version' in sys ? sys.version : undefined;
@@ -266,9 +264,7 @@ export function createLanguageServiceHost(
 		for (const fileName of projectHost.getScriptFileNames()) {
 			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
-				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-					sourceScript.generated.root,
-				);
+				const serviceScript = getServiceScript(sourceScript);
 				if (serviceScript) {
 					newTsVirtualFileSnapshots.add(serviceScript.code.snapshot);
 					tsFileNamesSet.add(fileName);
@@ -325,9 +321,7 @@ export function createLanguageServiceHost(
 		const sourceScript = getScript(fileName);
 
 		if (sourceScript?.generated) {
-			const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-				sourceScript.generated.root,
-			);
+			const serviceScript = getServiceScript(sourceScript);
 			if (serviceScript) {
 				return serviceScript.code.snapshot;
 			}
@@ -351,6 +345,10 @@ export function createLanguageServiceHost(
 		}
 		return '';
 	}
+}
+
+function getServiceScript(script: SourceScript | undefined) {
+	return script?.generated?.languagePlugin.typescript?.getServiceScript(script.generated.root);
 }
 
 function setEquals<T>(a: Set<T>, b: Set<T>) {
