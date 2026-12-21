@@ -1,19 +1,19 @@
 import {
 	type CodeActionTriggerKind,
-	createLanguage,
 	createLanguageService,
+	createScriptReader,
 	createUriMap,
 	type Diagnostic,
 	type DiagnosticSeverity,
 	type DidChangeWatchedFilesParams,
 	type FileChangeType,
-	type Language,
 	type LanguagePlugin,
 	type LanguageServiceEnvironment,
 	type LanguageServicePlugin,
 	mergeWorkspaceEdits,
 	type NotificationHandler,
 	type ProjectContext,
+	type SourceScript,
 } from '@volar/language-service';
 import { createLanguageServiceHost, resolveFileLanguageId, type TypeScriptProjectHost } from '@volar/typescript';
 import * as path from 'typesafe-path/posix';
@@ -28,10 +28,7 @@ export function createTypeScriptChecker(
 	languageServicePlugins: LanguageServicePlugin[],
 	tsconfig: string,
 	includeProjectReference = false,
-	setup?: (options: {
-		language: Language;
-		project: ProjectContext;
-	}) => void,
+	setup?: (options: { project: ProjectContext }) => void,
 ) {
 	const tsconfigPath = asPosix(tsconfig);
 	return createTypeScriptCheckerWorker(
@@ -59,10 +56,7 @@ export function createTypeScriptInferredChecker(
 	languageServicePlugins: LanguageServicePlugin[],
 	getScriptFileNames: () => string[],
 	compilerOptions = defaultCompilerOptions,
-	setup?: (options: {
-		language: Language;
-		project: ProjectContext;
-	}) => void,
+	setup?: (options: { project: ProjectContext }) => void,
 ) {
 	return createTypeScriptCheckerWorker(
 		languagePlugins,
@@ -89,10 +83,7 @@ function createTypeScriptCheckerWorker(
 	getCommandLine: () => ts.ParsedCommandLine,
 	includeProjectReference: boolean,
 	setup:
-		| ((options: {
-			language: Language;
-			project: ProjectContext;
-		}) => void)
+		| ((options: { project: ProjectContext }) => void)
 		| undefined,
 ) {
 	let settings = {};
@@ -107,41 +98,26 @@ function createTypeScriptCheckerWorker(
 			},
 		};
 	};
-	const language = createLanguage(
-		[
-			...languagePlugins,
-			{ getLanguageId: uri => resolveFileLanguageId(uri.path) },
-		],
-		createUriMap(ts.sys.useCaseSensitiveFileNames),
-		(uri, includeFsFiles) => {
-			if (!includeFsFiles) {
-				return;
-			}
+	// All projects of the checker read the same versions.
+	const getScript = createScriptReader<URI>(
+		[...languagePlugins, { getLanguageId: uri => resolveFileLanguageId(uri.path) }],
+		uri => {
 			const cache = fsFileSnapshots.get(uri);
 			const fileName = asFileName(uri);
 			const modifiedTime = ts.sys.getModifiedTime?.(fileName)?.valueOf();
 			if (!cache || cache[0] !== modifiedTime) {
-				if (ts.sys.fileExists(fileName)) {
-					const text = ts.sys.readFile(fileName);
-					const snapshot = text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined;
-					fsFileSnapshots.set(uri, [modifiedTime, snapshot]);
-				}
-				else {
-					fsFileSnapshots.set(uri, [modifiedTime, undefined]);
-				}
+				const text = ts.sys.fileExists(fileName) ? ts.sys.readFile(fileName) : undefined;
+				fsFileSnapshots.set(uri, [modifiedTime, text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined]);
 			}
 			const snapshot = fsFileSnapshots.get(uri)?.[1];
-			if (snapshot) {
-				language.scripts.set(uri, snapshot);
-			}
-			else {
-				language.scripts.delete(uri);
-			}
+			return snapshot && { id: uri, snapshot };
 		},
+		createUriMap(ts.sys.useCaseSensitiveFileNames),
 	);
 	const [projectHost, languageService] = createTypeScriptCheckerLanguageService(
 		env,
-		language,
+		languagePlugins,
+		getScript,
 		languageServicePlugins,
 		configFileName,
 		getCommandLine,
@@ -164,7 +140,8 @@ function createTypeScriptCheckerWorker(
 				tsconfigs.add(ref.sourceFile.fileName);
 				const projectReferenceLanguageService = createTypeScriptCheckerLanguageService(
 					env,
-					language,
+					languagePlugins,
+					getScript,
 					languageServicePlugins,
 					ref.sourceFile.fileName,
 					() => {
@@ -201,7 +178,7 @@ function createTypeScriptCheckerWorker(
 			}
 			return [...new Set(fileNames)];
 		},
-		language,
+		getScript,
 
 		// settings
 		get settings() {
@@ -246,7 +223,7 @@ function createTypeScriptCheckerWorker(
 		fileName = asPosix(fileName);
 		const uri = asUri(fileName);
 		const languageService = getLanguageServiceForFile(fileName);
-		const sourceScript = languageService.context.language.scripts.get(uri);
+		const sourceScript = languageService.context.getScript(uri);
 		if (sourceScript) {
 			const document = languageService.context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot);
 			const range = { start: document.positionAt(0), end: document.positionAt(document.getText().length) };
@@ -269,7 +246,7 @@ function createTypeScriptCheckerWorker(
 						const edits = rootEdit.changes![uri];
 						if (edits.length) {
 							const parsedUri = URI.parse(uri);
-							const editFile = languageService.context.language.scripts.get(parsedUri);
+							const editFile = languageService.context.getScript(parsedUri);
 							if (editFile) {
 								const editDocument = languageService.context.documents.get(
 									parsedUri,
@@ -284,7 +261,7 @@ function createTypeScriptCheckerWorker(
 					for (const change of rootEdit.documentChanges ?? []) {
 						if ('textDocument' in change) {
 							const changeUri = URI.parse(change.textDocument.uri);
-							const editFile = languageService.context.language.scripts.get(changeUri);
+							const editFile = languageService.context.getScript(changeUri);
 							if (editFile) {
 								const editDocument = languageService.context.documents.get(
 									changeUri,
@@ -317,7 +294,7 @@ function createTypeScriptCheckerWorker(
 		fileName = asPosix(fileName);
 		const uri = asUri(fileName);
 		const languageService = getLanguageServiceForFile(fileName);
-		const sourceScript = languageService.context.language.scripts.get(uri)!;
+		const sourceScript = languageService.context.getScript(uri)!;
 		const document = languageService.context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot);
 		const file = diagnostics.length
 			? ts.createSourceFile(fileName, document.getText(), ts.ScriptTarget.JSON)
@@ -357,15 +334,13 @@ function createTypeScriptCheckerWorker(
 
 function createTypeScriptCheckerLanguageService(
 	env: LanguageServiceEnvironment,
-	language: Language<URI>,
+	languagePlugins: LanguagePlugin<URI>[],
+	getScript: (uri: URI) => SourceScript<URI> | undefined,
 	languageServicePlugins: LanguageServicePlugin[],
 	configFileName: string | undefined,
 	getCommandLine: () => ts.ParsedCommandLine,
 	setup:
-		| ((options: {
-			language: Language;
-			project: ProjectContext;
-		}) => void)
+		| ((options: { project: ProjectContext }) => void)
 		| undefined,
 ) {
 	let commandLine = getCommandLine();
@@ -409,15 +384,15 @@ function createTypeScriptCheckerLanguageService(
 			...createLanguageServiceHost(
 				ts,
 				ts.sys,
-				language,
-				asUri,
+				languagePlugins,
+				fileName => getScript(asUri(fileName)),
 				projectHost,
 			),
 		},
 	};
-	setup?.({ language, project });
+	setup?.({ project });
 	const languageService = createLanguageService(
-		language,
+		getScript,
 		languageServicePlugins,
 		env,
 		project,

@@ -1,8 +1,9 @@
-import { createLanguage, FileMap, type Language, type LanguagePlugin } from '@volar/language-core';
+import { FileMap, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { resolveFileLanguageId } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
+import { createServiceScripts, type ServiceScriptReader, type SetupContext } from './serviceScripts';
 import { transformEmittedFile } from './transformEmittedFile';
 import { fixupImpliedNodeFormatForFile } from './utils';
 
@@ -22,7 +23,8 @@ interface ProgramState {
 	rootNames: readonly string[];
 	options: ts.CompilerOptions;
 	languagePlugins: LanguagePlugin<string>[];
-	language: Language<string>;
+	getScript: (fileName: string) => SourceScript<string> | undefined;
+	getServiceScript: ServiceScriptReader;
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
 	id: number;
@@ -38,7 +40,7 @@ export function proxyCreateProgram(
 	original: typeof ts['createProgram'],
 	create: (ts: typeof import('typescript'), options: ts.CreateProgramOptions) => LanguagePlugin<string>[] | {
 		languagePlugins: LanguagePlugin<string>[];
-		setup?(language: Language<string>): void;
+		setup?(context: SetupContext): void;
 	},
 ) {
 	// The snapshot of the text of each file that a program or a language has read, kept as long as the text is the
@@ -89,7 +91,7 @@ export function proxyCreateProgram(
 				state.fileSetVersion = fileSetVersion;
 			}
 
-			const { languagePlugins, language, moduleResolutionCache, id: stateId, versionSuffix } = state;
+			const { languagePlugins, getScript, getServiceScript, moduleResolutionCache, id: stateId, versionSuffix } = state;
 			const originalHost = options.host;
 			const pluginExtensions = languagePlugins
 				.map(plugin => plugin.typescript?.extraFileExtensions.map(({ extension }) => `.${extension}`) ?? [])
@@ -120,7 +122,7 @@ export function proxyCreateProgram(
 				}
 				let parsed = parsedSourceFiles.get(originalSourceFile);
 				if (parsed?.stateId !== stateId) {
-					const sourceScript = language.scripts.get(fileName);
+					const sourceScript = getScript(fileName);
 					assert(!!sourceScript, '!!sourceScript');
 					let sourceFile: ts.SourceFile | undefined;
 					if (sourceScript.generated?.languagePlugin.typescript) {
@@ -178,8 +180,8 @@ export function proxyCreateProgram(
 					ts,
 					ts.sys.getFileSize,
 					originalHost,
-					language.plugins,
-					fileName => language.scripts.get(fileName),
+					languagePlugins,
+					getScript,
 				);
 				const resolveModuleNameLiterals = originalHost.resolveModuleNameLiterals;
 				const resolveModuleNames = originalHost.resolveModuleNames;
@@ -279,7 +281,7 @@ export function proxyCreateProgram(
 
 			const program = Reflect.apply(target, thisArg, args) as ts.Program;
 
-			decorateProgram(language, program);
+			decorateProgram(getServiceScript, program);
 
 			// Every emitted file is written through the callback given to `emit` or, without one, the host's
 			// `writeFile`; the source maps of plugin files are mapped back to them on the way.
@@ -289,7 +291,7 @@ export function proxyCreateProgram(
 				emit(
 					targetSourceFile,
 					(fileName, text, writeByteOrderMark, onError, sourceFiles, data) => {
-						text = transformEmittedFile(ts, language, fileName, text, sourceFiles);
+						text = transformEmittedFile(ts, getServiceScript, fileName, text, sourceFiles);
 						if (writeFile) {
 							writeFile(fileName, text, writeByteOrderMark, onError, sourceFiles, data);
 						}
@@ -315,37 +317,27 @@ export function proxyCreateProgram(
 		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
 		const created = create(ts, options);
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
-		const language = createLanguage<string>(
-			[
-				...languagePlugins,
-				{ getLanguageId: resolveFileLanguageId },
-			],
-			new FileMap(ts.sys.useCaseSensitiveFileNames),
-			(fileName, includeFsFiles) => {
-				if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
-					const sourceFileText = host.readFile(fileName);
-					sourceFileSnapshots.set(
-						fileName,
-						sourceFileText !== undefined ? createSnapshot(sourceFileText) : undefined,
-					);
+		const { getScript, getServiceScript } = createServiceScripts(
+			[...languagePlugins, { getLanguageId: resolveFileLanguageId }],
+			id => {
+				if (!sourceFileSnapshots.has(id)) {
+					const sourceFileText = host.readFile(id);
+					sourceFileSnapshots.set(id, sourceFileText !== undefined ? createSnapshot(sourceFileText) : undefined);
 				}
-				const snapshot = sourceFileSnapshots.get(fileName);
-				if (snapshot) {
-					language.scripts.set(fileName, snapshot);
-				}
-				else {
-					language.scripts.delete(fileName);
-				}
+				const snapshot = sourceFileSnapshots.get(id);
+				return snapshot && { id, snapshot };
 			},
+			ts.sys.useCaseSensitiveFileNames,
 		);
 		if ('setup' in created) {
-			created.setup?.(language);
+			created.setup?.({ getScript, getServiceScript });
 		}
 		return {
 			rootNames: options.rootNames,
 			options: options.options,
 			languagePlugins,
-			language,
+			getScript,
+			getServiceScript,
 			moduleResolutionCache,
 			fileSetVersion,
 			id,

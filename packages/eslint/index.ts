@@ -1,7 +1,8 @@
 import {
-	createLanguage,
+	createSourceScript,
 	FileMap,
 	forEachEmbeddedCode,
+	getMapper,
 	isDiagnosticsEnabled,
 	type LanguagePlugin,
 	type SourceScript,
@@ -35,7 +36,6 @@ export function createProcessor(
 	},
 	supportsAutofix = true,
 ): Linter.Processor {
-	const language = createLanguage<string>(languagePlugins, new FileMap(caseSensitive), () => {});
 	const documents = new FileMap<{
 		sourceScript: SourceScript<string>;
 		sourceDocument: TextDocument;
@@ -47,15 +47,18 @@ export function createProcessor(
 		preprocess(text, filename) {
 			filename = filename.replace(windowsPath, '/');
 			const files: Linter.ProcessorFile[] = [];
-			const sourceScript = language.scripts.set(filename, {
-				getLength() {
-					return text.length;
-				},
-				getText(start, end) {
-					return text.substring(start, end);
-				},
-				getChangeRange() {
-					return undefined;
+			const sourceScript = createSourceScript(languagePlugins, {
+				id: filename,
+				snapshot: {
+					getLength() {
+						return text.length;
+					},
+					getText(start, end) {
+						return text.substring(start, end);
+					},
+					getChangeRange() {
+						return undefined;
+					},
 				},
 			});
 			if (sourceScript?.generated) {
@@ -98,7 +101,7 @@ export function createProcessor(
 				const { sourceScript, codes, sourceDocument, embeddedDocuments } = docs;
 				for (let i = 0; i < messagesArr.length; i++) {
 					const code = codes[i];
-					const map = language.maps.get(code, sourceScript);
+					const map = getMapper(sourceScript, code);
 					if (!map) {
 						messagesArr[i].length = 0;
 						continue;

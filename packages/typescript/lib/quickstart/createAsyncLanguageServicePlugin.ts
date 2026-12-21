@@ -1,10 +1,9 @@
-import type { Language } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createProxyLanguageService } from '../node/proxyLanguageService';
+import type { ServiceScriptReader } from '../node/serviceScripts';
 import {
 	createForwardingLanguageService,
 	createProjectHost,
-	createProjectLanguage,
 	isHasAlreadyDecoratedLanguageService,
 	logFailedCreate,
 	makeGetExternalFiles,
@@ -30,8 +29,8 @@ import type { createPluginCallbackAsync } from './languageServicePluginCommon';
  *
  * TypeScript creates the plugin again each time it reloads a project (for example when its
  * tsconfig changes): the callback and `setup` then run again, and once they succeed, their
- * language replaces the one the project had, unless a later create succeeded first. A create
- * that fails is logged, and the project keeps the language it had. While no create succeeded,
+ * scripts replace the ones the project had, unless a later create succeeded first. A create
+ * that fails is logged, and the project keeps the scripts it had. While no create succeeded,
  * the host serves the project as during the first initialization as long as a create is
  * pending, and as without the plugin once none is.
  *
@@ -48,10 +47,10 @@ export function createAsyncLanguageServicePlugin(
 		state: { initializing: boolean };
 		// The language service the first create was given.
 		base: ts.LanguageService;
-		// Made by the first create: each create gives its callback this proxy, and the language
-		// of each create that succeeds replaces the previous one in it.
+		// Made by the first create: each create gives its callback this proxy, and the scripts
+		// of each create that succeeds replace the previous ones in it.
 		proxy: ts.LanguageService;
-		initialize: (language: Language<string>) => void;
+		initialize: (getServiceScript: ServiceScriptReader) => void;
 		creates: number;
 		// The creates whose callback did not settle yet.
 		pending: Set<number>;
@@ -120,7 +119,7 @@ export function createAsyncLanguageServicePlugin(
 					logFailedCreate(
 						info,
 						error,
-						project.succeeded ? 'language' : project.pending.size ? 'pending' : 'inactive',
+						project.succeeded ? 'scripts' : project.pending.size ? 'pending' : 'inactive',
 					);
 				};
 
@@ -144,23 +143,23 @@ export function createAsyncLanguageServicePlugin(
 				// TypeScript keeps what the first create that returns returned.
 				const handed = returned ?? (project.returned = { latest: languageService });
 
-				createPluginResultPromise.then(createPluginResult => {
+				createPluginResultPromise.then(({ languagePlugins, setup }) => {
 					if (create < project.succeeded) {
 						// A later create of the project succeeded first.
 						onUnsucceeded(handed);
 						return;
 					}
 
-					const language = createProjectLanguage(ts, info, host, createPluginResult.languagePlugins);
+					const { getScript, getServiceScript } = host.createScripts(languagePlugins);
 					// So the host methods `setup` wraps are outside the decoration, as on the first create.
-					host.decorate();
-					createPluginResult.setup?.(language);
+					const decoratedHost = host.decorate();
+					setup?.({ getScript, getServiceScript });
 
 					// All of the create is built: from now on, it serves the project.
 					project.pending.delete(create);
 					project.succeeded = create;
-					initialize(language);
-					host.setLanguage(language);
+					initialize(getServiceScript);
+					decoratedHost.setScripts(languagePlugins, getScript);
 					handed.latest = languageService;
 					state.initializing = false;
 					markAsDirty();

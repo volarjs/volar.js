@@ -7,6 +7,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import {
 	type DocumentsAndMap,
 	forEachEmbeddedDocument,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getSourceRange,
 } from '../utils/featureWorkers';
@@ -59,10 +60,10 @@ export function register(context: LanguageServiceContext, state = createState())
 
 		const decoded = context.decodeEmbeddedDocumentUri(uri);
 		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
+			langaugeIdAndSnapshot = context.getScript(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
 		}
 		else {
-			sourceScript = context.language.scripts.get(uri);
+			sourceScript = context.getScript(uri);
 			langaugeIdAndSnapshot = sourceScript;
 		}
 		if (!langaugeIdAndSnapshot) {
@@ -89,7 +90,7 @@ export function register(context: LanguageServiceContext, state = createState())
 
 				if (cacheData.embeddedDocumentUri) {
 					const decoded = context.decodeEmbeddedDocumentUri(cacheData.embeddedDocumentUri);
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+					const sourceScript = decoded && context.getScript(decoded[0]);
 					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 					if (!sourceScript || !virtualCode) {
@@ -101,7 +102,7 @@ export function register(context: LanguageServiceContext, state = createState())
 						virtualCode.languageId,
 						virtualCode.snapshot,
 					);
-					for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+					for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
 						const sourceDocument = context.documents.get(
 							mappedScript.id,
 							mappedScript.languageId,

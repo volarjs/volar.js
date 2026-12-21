@@ -1,4 +1,4 @@
-import { isReferencesEnabled } from '@volar/language-core';
+import { getLinkedCodeMap, isReferencesEnabled } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -7,6 +7,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
 import {
 	type DocumentsAndMap,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getLinkedCodePositions,
 	getSourceRange,
@@ -59,10 +60,10 @@ export function register(context: LanguageServiceContext) {
 						});
 
 						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-						const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+						const sourceScript = decoded && context.getScript(decoded[0]);
 						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 						const linkedCodeMap = virtualCode && sourceScript
-							? context.language.linkedCodeMaps.get(virtualCode)
+							? getLinkedCodeMap(virtualCode)
 							: undefined;
 
 						if (sourceScript && virtualCode && linkedCodeMap) {
@@ -93,7 +94,7 @@ export function register(context: LanguageServiceContext) {
 
 				for (const reference of data) {
 					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+					const sourceScript = decoded && context.getScript(decoded[0]);
 					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 					if (sourceScript && virtualCode) {
@@ -102,7 +103,7 @@ export function register(context: LanguageServiceContext) {
 							virtualCode.languageId,
 							virtualCode.snapshot,
 						);
-						for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+						for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
 							const sourceDocument = context.documents.get(
 								mappedScript.id,
 								mappedScript.languageId,

@@ -3,7 +3,7 @@ import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap } from '../index';
+import { createLanguageService, createSourceScript } from '../index';
 import { transformWorkspaceEdit } from '../lib/utils/transform';
 
 const features = {
@@ -45,9 +45,8 @@ const languagePlugin: LanguagePlugin<URI> = {
 	getLanguageId: () => 'test',
 	createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
 };
-const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-language.scripts.set(uri, snapshotOf('source'), 'test');
-const { context } = createLanguageService(language, [], { workspaceFolders: [] }, {});
+const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf('source') });
+const { context } = createLanguageService(() => script, [], { workspaceFolders: [] }, {});
 const embeddedUri = context.encodeEmbeddedDocumentUri(uri, 'inner').toString();
 
 const mappedEdit: vscode.TextEdit = {

@@ -1,4 +1,12 @@
-import type { CodeInformation, LinkedCodeMap, Mapper, SourceScript, VirtualCode } from '@volar/language-core';
+import type {
+	CodeInformation,
+	LinkedCodeMap,
+	Mapper,
+	ScriptVersion,
+	SourceScript,
+	VirtualCode,
+} from '@volar/language-core';
+import { getMapper, getMappers } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
@@ -53,10 +61,10 @@ export async function languageFeatureWorker<T, K>(
 	let sourceScript: SourceScript<URI> | undefined;
 	const decoded = context.decodeEmbeddedDocumentUri(uri);
 	if (decoded) {
-		sourceScript = context.language.scripts.get(decoded[0]);
+		sourceScript = context.getScript(decoded[0]);
 	}
 	else {
-		sourceScript = context.language.scripts.get(uri);
+		sourceScript = context.getScript(uri);
 	}
 	if (!sourceScript) {
 		return;
@@ -70,7 +78,7 @@ export async function languageFeatureWorker<T, K>(
 			const docs: DocumentsAndMap = [
 				context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 				context.documents.get(uri, virtualCode.languageId, virtualCode.snapshot),
-				context.language.maps.get(virtualCode, sourceScript),
+				getMapper(sourceScript, virtualCode),
 			];
 			await docsWorker(docs, false);
 		}
@@ -185,8 +193,25 @@ export function* forEachEmbeddedDocument(
 		yield [
 			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
-			context.language.maps.get(current, sourceScript),
+			getMapper(sourceScript, current),
 		];
+	}
+}
+
+/**
+ * The scripts that `code` has mappings for, in the versions that it was generated from.
+ */
+export function* forEachMappedScript(
+	script: SourceScript<URI>,
+	code: VirtualCode,
+): Generator<[ScriptVersion<URI>, Mapper]> {
+	for (const [id, map] of getMappers(script, code)) {
+		const mappedScript = id === script.id
+			? script
+			: script.associatedScripts.find(associated => associated.id.toString() === id.toString());
+		if (mappedScript) {
+			yield [mappedScript, map];
+		}
 	}
 }
 

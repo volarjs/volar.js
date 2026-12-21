@@ -251,9 +251,9 @@ describe('proxyCreateProgram in watch mode', () => {
 		const config = (strict: boolean) =>
 			JSON.stringify({ compilerOptions: { noLib: true, noEmit: true, strict }, files: ['index.ts', 'lib.d.ts'] });
 		fs.writeFileSync(`${dir}/tsconfig.json`, config(false));
-		const languages: WeakRef<object>[] = [];
-		const watch = startWatch(() => ({
-			languagePlugins: [{
+		const languagePlugins: WeakRef<LanguagePlugin<string>>[] = [];
+		const watch = startWatch(() => {
+			const languagePlugin: LanguagePlugin<string> = {
 				...plugin,
 				createVirtualCode: (_fileName, languageId, snapshot) =>
 					languageId === 'vfile'
@@ -269,24 +269,25 @@ describe('proxyCreateProgram in watch mode', () => {
 							}],
 						}
 						: undefined,
-			}],
-			setup: language => languages.push(new WeakRef(language)),
-		}), `${dir}/tsconfig.json`);
+			};
+			languagePlugins.push(new WeakRef(languagePlugin));
+			return [languagePlugin];
+		}, `${dir}/tsconfig.json`);
 		setFlagsFromString('--expose-gc');
-		const getUsedLanguages = async () => {
+		const getUsedPlugins = async () => {
 			// A `WeakRef` keeps its target until the job that made or read it is over.
 			await new Promise(resolve => setTimeout(resolve));
 			runInNewContext('gc')();
-			return languages.map(language => !!language.deref());
+			return languagePlugins.map(plugin => !!plugin.deref());
 		};
 		try {
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(await getUsedLanguages()).toEqual([true]);
+			expect(await getUsedPlugins()).toEqual([true]);
 
 			watch.edit('released/tsconfig.json', config(true));
 
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(await getUsedLanguages()).toEqual([false, true]);
+			expect(await getUsedPlugins()).toEqual([false, true]);
 		}
 		finally {
 			watch.close();

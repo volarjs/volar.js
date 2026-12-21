@@ -3,10 +3,11 @@ export * from './lib/node/decorateLanguageServiceHost';
 export * from './lib/node/decorateProgram';
 export * from './lib/node/proxyCreateProgram';
 export * from './lib/node/proxyLanguageService';
+export * from './lib/node/serviceScripts';
 export * from './lib/protocol/createProject';
 export * from './lib/protocol/createSys';
 
-import type { VirtualCode } from '@volar/language-core';
+import type { SourceScript, VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { type URI } from 'vscode-uri';
 
@@ -19,7 +20,10 @@ declare module '@volar/language-service' {
 				sync?(): Promise<number>;
 			};
 			languageServiceHost: ts.LanguageServiceHost;
-			getExtraServiceScript(fileName: string): TypeScriptExtraServiceScript | undefined;
+			/** One of the scripts that `getExtraServiceScripts` returned, and the script it was made from. */
+			getExtraServiceScript(
+				fileName: string,
+			): TypeScriptExtraServiceScript & { sourceScript: SourceScript } | undefined;
 			uriConverter: {
 				asUri(fileName: string): URI;
 				asFileName(uri: URI): string;

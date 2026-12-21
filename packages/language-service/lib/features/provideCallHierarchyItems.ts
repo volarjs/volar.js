@@ -6,6 +6,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
 import {
 	type DocumentsAndMap,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getSourceRange,
 	languageFeatureWorker,
@@ -278,7 +279,7 @@ export function register(context: LanguageServiceContext) {
 		tsRanges: vscode.Range[],
 	): [T, vscode.Range[]] | undefined {
 		const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsItem.uri));
-		const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+		const sourceScript = decoded && context.getScript(decoded[0]);
 		const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 		if (!sourceScript || !virtualCode) {
 			return [tsItem, tsRanges];
@@ -289,7 +290,7 @@ export function register(context: LanguageServiceContext) {
 			virtualCode.languageId,
 			virtualCode.snapshot,
 		);
-		for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+		for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
 			const sourceDocument = context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot);
 			const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 

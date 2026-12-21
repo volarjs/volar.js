@@ -1,4 +1,4 @@
-import { createLanguage, type IScriptSnapshot, type LanguagePlugin, type SourceScript } from '@volar/language-core';
+import { createScriptReader, type IScriptSnapshot, type LanguagePlugin } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -49,13 +49,13 @@ function findWord(document: TextDocument, word: string) {
 // The file changes from `before` to `after` while the plugin that calls `edit` is waited for.
 function setup(servicePlugins: (edit: () => Promise<void>) => LanguageServicePlugin[], after = 'aa bb cc') {
 	const uri = URI.parse('file:///a.words');
-	const language = createLanguage<URI>([languagePlugin], createUriMap<SourceScript<URI>>(), () => {});
-	language.scripts.set(uri, snapshotOf(before));
+	let snapshot = snapshotOf(before);
+	const getScript = createScriptReader([languagePlugin], () => ({ id: uri, snapshot }), createUriMap());
 	const edit = async () => {
 		await Promise.resolve();
-		language.scripts.set(uri, snapshotOf(after));
+		snapshot = snapshotOf(after);
 	};
-	const service = createLanguageService(language, servicePlugins(edit), { workspaceFolders: [] }, {});
+	const service = createLanguageService(getScript, servicePlugins(edit), { workspaceFolders: [] }, {});
 	return { uri, service };
 }
 

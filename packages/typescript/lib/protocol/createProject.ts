@@ -1,4 +1,4 @@
-import { FileMap, forEachEmbeddedCode, type Language } from '@volar/language-core';
+import { FileMap, forEachEmbeddedCode, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import * as path from 'path-browserify';
 import type * as ts from 'typescript';
 import type { TypeScriptExtraServiceScript } from '../..';
@@ -27,25 +27,28 @@ declare module 'typescript' {
 	}
 }
 
-export function createLanguageServiceHost<T>(
+// The version of a snapshot, for all projects: TypeScript shares a source file between them while its version is the same.
+const snapshotVersions = new WeakMap<ts.IScriptSnapshot, string>();
+let lastSnapshotVersion = 0;
+
+export function createLanguageServiceHost(
 	ts: typeof import('typescript'),
 	sys: ReturnType<typeof createSys> | ts.System,
-	language: Language<T>,
-	asScriptId: (fileName: string) => T,
+	languagePlugins: LanguagePlugin<any>[],
+	getScript: (fileName: string) => SourceScript | undefined,
 	projectHost: TypeScriptProjectHost,
 ) {
-	const pluginExtensions = language.plugins
+	const pluginExtensions = languagePlugins
 		.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
 		.flat();
-	const scriptVersions = new FileMap<{ lastVersion: number; map: WeakMap<ts.IScriptSnapshot, number> }>(
-		sys.useCaseSensitiveFileNames,
-	);
 
 	let lastProjectVersion: number | string | undefined;
 	let tsProjectVersion = 0;
 	let tsFileRegistry = new FileMap<boolean>(sys.useCaseSensitiveFileNames);
 	let tsFileDirRegistry = new FileMap<boolean>(sys.useCaseSensitiveFileNames);
-	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript>(sys.useCaseSensitiveFileNames);
+	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript & { sourceScript: SourceScript }>(
+		sys.useCaseSensitiveFileNames,
+	);
 	let lastTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 	let lastOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 	let languageServiceHost: ts.LanguageServiceHost = {
@@ -125,7 +128,7 @@ export function createLanguageServiceHost<T>(
 				return extraScriptRegistry.get(fileName)!.scriptKind;
 			}
 
-			const sourceScript = language.scripts.get(asScriptId(fileName));
+			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
 				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
 					sourceScript.generated.root,
@@ -157,7 +160,7 @@ export function createLanguageServiceHost<T>(
 		getScriptSnapshot,
 	};
 
-	for (const plugin of language.plugins) {
+	for (const plugin of languagePlugins) {
 		if (plugin.typescript?.resolveLanguageServiceHost) {
 			languageServiceHost = plugin.typescript.resolveLanguageServiceHost(languageServiceHost);
 		}
@@ -174,8 +177,8 @@ export function createLanguageServiceHost<T>(
 			ts,
 			sys.getFileSize,
 			languageServiceHost,
-			language.plugins,
-			fileName => language.scripts.get(asScriptId(fileName)),
+			languagePlugins,
+			getScript,
 		);
 
 		let lastSysVersion = 'version' in sys ? sys.version : undefined;
@@ -261,7 +264,7 @@ export function createLanguageServiceHost<T>(
 		const tsFileNamesSet = new Set<string>();
 
 		for (const fileName of projectHost.getScriptFileNames()) {
-			const sourceScript = language.scripts.get(asScriptId(fileName));
+			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
 				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
 					sourceScript.generated.root,
@@ -278,7 +281,7 @@ export function createLanguageServiceHost<T>(
 				) {
 					newTsVirtualFileSnapshots.add(extraServiceScript.code.snapshot);
 					tsFileNamesSet.add(extraServiceScript.fileName);
-					extraScriptRegistry.set(extraServiceScript.fileName, extraServiceScript);
+					extraScriptRegistry.set(extraServiceScript.fileName, { ...extraServiceScript, sourceScript });
 				}
 				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
 					newOtherVirtualFileSnapshots.add(code.snapshot);
@@ -319,7 +322,7 @@ export function createLanguageServiceHost<T>(
 			return extraScriptRegistry.get(fileName)!.code.snapshot;
 		}
 
-		const sourceScript = language.scripts.get(asScriptId(fileName));
+		const sourceScript = getScript(fileName);
 
 		if (sourceScript?.generated) {
 			const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
@@ -335,49 +338,17 @@ export function createLanguageServiceHost<T>(
 	}
 
 	function getScriptVersion(fileName: string): string {
-		sync();
-
-		if (!scriptVersions.has(fileName)) {
-			scriptVersions.set(fileName, { lastVersion: 0, map: new WeakMap() });
-		}
-
-		const version = scriptVersions.get(fileName)!;
-
-		if (extraScriptRegistry.has(fileName)) {
-			const snapshot = extraScriptRegistry.get(fileName)!.code.snapshot;
-			if (!version.map.has(snapshot)) {
-				version.map.set(snapshot, version.lastVersion++);
+		const snapshot = getScriptSnapshot(fileName);
+		if (snapshot) {
+			let version = snapshotVersions.get(snapshot);
+			if (!version) {
+				snapshotVersions.set(snapshot, version = String(++lastSnapshotVersion));
 			}
-			return version.map.get(snapshot)!.toString();
+			return version;
 		}
-
-		const sourceScript = language.scripts.get(asScriptId(fileName));
-
-		if (sourceScript?.generated) {
-			const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-				sourceScript.generated.root,
-			);
-			if (serviceScript) {
-				if (!version.map.has(serviceScript.code.snapshot)) {
-					version.map.set(serviceScript.code.snapshot, version.lastVersion++);
-				}
-				return version.map.get(serviceScript.code.snapshot)!.toString();
-			}
-		}
-
-		const openedFile = language.scripts.get(asScriptId(fileName), false);
-
-		if (openedFile && !openedFile.generated) {
-			if (!version.map.has(openedFile.snapshot)) {
-				version.map.set(openedFile.snapshot, version.lastVersion++);
-			}
-			return version.map.get(openedFile.snapshot)!.toString();
-		}
-
 		if (sys.fileExists(fileName)) {
 			return sys.getModifiedTime?.(fileName)?.valueOf().toString() ?? '0';
 		}
-
 		return '';
 	}
 }

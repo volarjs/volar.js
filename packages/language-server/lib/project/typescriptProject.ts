@@ -1,7 +1,6 @@
 import {
 	createUriMap,
 	FileType,
-	type Language,
 	type LanguagePlugin,
 	type ProjectContext,
 	type ProviderResult,
@@ -23,7 +22,6 @@ export function createTypeScriptProject(
 	create: (projectContext: ProjectExposeContext) => ProviderResult<{
 		languagePlugins: LanguagePlugin<URI>[];
 		setup?(options: {
-			language: Language;
 			project: ProjectContext;
 		}): void;
 	}>,

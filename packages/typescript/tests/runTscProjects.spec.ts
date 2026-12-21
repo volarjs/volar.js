@@ -52,12 +52,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	// Counting takes a full garbage collection, and before the first state there is nothing to count.
 	const kept = created++ ? ', states kept: ' + v8.queryObjects(KeptByState, { format: 'count' }) : '';
 	fs.writeSync(1, 'create ' + project + kept + '\\n');
-	return {
-		languagePlugins: [plugin],
-		setup(language) {
-			language.kept = new KeptByState();
-		},
-	};
+	return [{ ...plugin, kept: new KeptByState() }];
 });
 `;
 

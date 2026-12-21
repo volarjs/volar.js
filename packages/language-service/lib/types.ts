@@ -1,4 +1,4 @@
-import type { Language, SourceScript, VirtualCode } from '@volar/language-core';
+import type { SourceScript, VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -47,7 +47,8 @@ export interface LanguageServiceCommand<T extends any[]> {
 export interface ProjectContext {}
 
 export interface LanguageServiceContext {
-	language: Language<URI>;
+	/** The current version of a script. A request gets the same version of a script each time, also after an edit. */
+	getScript(uri: URI): SourceScript<URI> | undefined;
 	project: ProjectContext;
 	getLanguageService(): LanguageService;
 	env: LanguageServiceEnvironment;

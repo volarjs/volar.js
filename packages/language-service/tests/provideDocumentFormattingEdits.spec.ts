@@ -2,7 +2,7 @@ import type { IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/langua
 import { describe, expect, it } from 'vitest';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
 
 function snapshotOf(text: string): IScriptSnapshot {
 	return {
@@ -63,9 +63,8 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
-		const sourceScript = language.scripts.set(uri, snapshotOf(text), 'vfile')!;
+		const sourceScript = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) })!;
+		const service = createLanguageService(() => sourceScript, [servicePlugin], { workspaceFolders: [] }, {});
 		const root = sourceScript.generated!.root;
 
 		const edits = await service.getDocumentFormattingEdits(
@@ -114,9 +113,9 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				}],
 			}),
 		};
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
+		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
 		const service = createLanguageService(
-			language,
+			() => script,
 			[{
 				capabilities: { documentFormattingProvider: true },
 				create: () => ({
@@ -130,7 +129,6 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			{ workspaceFolders: [] },
 			{},
 		);
-		language.scripts.set(uri, snapshotOf(text), 'vfile');
 		const result = await service.getDocumentFormattingEdits(
 			uri,
 			{ tabSize: 4, insertSpaces: true },

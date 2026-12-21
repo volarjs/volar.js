@@ -1,5 +1,4 @@
 import type { Mapping } from '@volar/source-map';
-import type { LinkedCodeMap } from './linkedCodeMap';
 
 export interface Mapper {
 	mappings: Mapping<CodeInformation>[];
@@ -25,50 +24,26 @@ export interface Mapper {
 	): Generator<readonly [number, Mapping<CodeInformation>]>;
 }
 
-export type MapperFactory = (mappings: Mapping<CodeInformation>[]) => Mapper;
-
-export interface Language<T = unknown> {
-	mapperFactory: MapperFactory;
-	plugins: LanguagePlugin<T>[];
-	scripts: {
-		get(id: T, includeFsFiles?: boolean, shouldRegister?: boolean): SourceScript<T> | undefined;
-		set(
-			id: T,
-			snapshot: IScriptSnapshot,
-			languageId?: string,
-			plugins?: LanguagePlugin<T>[],
-		): SourceScript<T> | undefined;
-		delete(id: T): void;
-		/** The scripts whose code was generated from the script too, see `CodegenContext.getAssociatedScript`. */
-		getTargetIds(id: T): ReadonlySet<T>;
-	};
-	maps: {
-		get(virtualCode: VirtualCode, sourceScript: ScriptVersion<T>): Mapper;
-		/** `sourceScript` is the script that `virtualCode` was read from. Also yields the scripts associated with it. */
-		forEach(
-			virtualCode: VirtualCode,
-			sourceScript: SourceScript<T>,
-		): Generator<[sourceScript: ScriptVersion<T>, map: Mapper]>;
-	};
-	linkedCodeMaps: {
-		get(virtualCode: VirtualCode): LinkedCodeMap | undefined;
-	};
+/**
+ * What a host reads of a script. Without a `languageId`, the language plugins give it.
+ */
+export interface ScriptInput<T = unknown> {
+	readonly id: T;
+	readonly snapshot: IScriptSnapshot;
+	readonly languageId?: string;
 }
 
-export interface ScriptVersion<T = unknown> {
-	readonly id: T;
+export interface ScriptVersion<T = unknown> extends ScriptInput<T> {
 	readonly languageId: string;
-	readonly snapshot: IScriptSnapshot;
 }
 
 /**
- * One version of a script with the code generated from it. It never changes: `scripts.get` returns another object once the
- * script, or a script associated with it, has changed.
+ * One version of a script with the code generated from it. It never changes: another version is another object.
  */
 export interface SourceScript<T = unknown> extends ScriptVersion<T> {
 	readonly associatedOnly: boolean;
 	/** The scripts that `generated` was generated from too, in the version that was used. */
-	readonly associatedScripts: ReadonlyMap<T, ScriptVersion<T>>;
+	readonly associatedScripts: readonly ScriptVersion<T>[];
 	readonly generated?: {
 		readonly root: VirtualCode;
 		readonly languagePlugin: LanguagePlugin<T>;
@@ -174,6 +149,10 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 		old?: K,
 	): K | undefined;
 	/**
+	 * Maps positions through the mappings of a code of this plugin, instead of `SourceMap`.
+	 */
+	createMapper?(mappings: CodeMapping[]): Mapper;
+	/**
 	 * Some file types should not be parsed or processed as TypeScript files,
 	 * as they are used only as sources for generated files.
 	 *
@@ -183,7 +162,7 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 }
 
 export interface CodegenContext<T = unknown> {
-	getAssociatedScript(scriptId: T): SourceScript<T> | undefined;
+	getAssociatedScript(scriptId: T): ScriptVersion<T> | undefined;
 }
 
 export interface IScriptSnapshot {

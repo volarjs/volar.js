@@ -2,7 +2,7 @@ import type { CodeMapping, LanguagePlugin, VirtualCode } from '@volar/language-c
 import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
 
 const features = {
 	verification: true,
@@ -85,9 +85,8 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },
@@ -140,9 +139,8 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },

@@ -1,15 +1,16 @@
-import type { Language, LanguagePlugin } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import { Module } from 'module';
 import * as path from 'path';
 import type * as ts from 'typescript';
+import type { SetupContext } from '../node/serviceScripts';
 
 export let getLanguagePlugins: (
 	ts: typeof import('typescript'),
 	options: ts.CreateProgramOptions,
 ) => LanguagePlugin<string>[] | {
 	languagePlugins: LanguagePlugin<string>[];
-	setup?(language: Language<string>): void;
+	setup?(context: SetupContext): void;
 } = () => [];
 
 export let getLanguagePluginsVersion:

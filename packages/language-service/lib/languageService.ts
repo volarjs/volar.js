@@ -2,7 +2,6 @@ import {
 	isDefinitionEnabled,
 	isImplementationEnabled,
 	isTypeDefinitionEnabled,
-	type Language,
 	type SourceScript,
 } from '@volar/language-core';
 import type * as ts from 'typescript';
@@ -59,7 +58,7 @@ export type LanguageService = ReturnType<typeof createLanguageServiceBase>;
 export const embeddedContentScheme = 'volar-embedded-content';
 
 export function createLanguageService(
-	language: Language<URI>,
+	getScript: (uri: URI) => SourceScript<URI> | undefined,
 	plugins: LanguageServicePlugin[],
 	env: LanguageServiceEnvironment,
 	project: ProjectContext,
@@ -67,7 +66,7 @@ export function createLanguageService(
 	const documentVersions = createUriMap<number>();
 	const snapshot2Doc = new WeakMap<ts.IScriptSnapshot, UriMap<TextDocument>>();
 	const context: LanguageServiceContext = {
-		language,
+		getScript,
 		project,
 		getLanguageService: () => langaugeService,
 		documents: {
@@ -293,25 +292,18 @@ function createLanguageServiceBase(
 		register: (context: LanguageServiceContext) => (...args: Args) => Result,
 	) {
 		return (...args: Args) => {
-			const { scripts } = context.language;
 			const read = createUriMap<SourceScript<URI>>();
-			const language: Language<URI> = {
-				...context.language,
-				scripts: {
-					...scripts,
-					get(uri, ...options) {
-						let script = read.get(uri);
-						if (!script) {
-							script = scripts.get(uri, ...options);
-							if (script) {
-								read.set(uri, script);
-							}
-						}
-						return script;
-					},
-				},
+			const getScript = (uri: URI) => {
+				let script = read.get(uri);
+				if (!script) {
+					script = context.getScript(uri);
+					if (script) {
+						read.set(uri, script);
+					}
+				}
+				return script;
 			};
-			return register({ ...context, language })(...args);
+			return register({ ...context, getScript })(...args);
 		};
 	}
 }

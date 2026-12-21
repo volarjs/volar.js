@@ -4,7 +4,12 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext, NullableProviderResult } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import { documentFeatureWorker, type DocumentsAndMap, getSourceRange } from '../utils/featureWorkers';
+import {
+	documentFeatureWorker,
+	type DocumentsAndMap,
+	forEachMappedScript,
+	getSourceRange,
+} from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, token = NoneCancellationToken): NullableProviderResult<vscode.Location[]> => {
@@ -22,7 +27,7 @@ export function register(context: LanguageServiceContext) {
 				data
 					.map(reference => {
 						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-						const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+						const sourceScript = decoded && context.getScript(decoded[0]);
 						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 						if (!sourceScript || !virtualCode) {
@@ -34,7 +39,7 @@ export function register(context: LanguageServiceContext) {
 							virtualCode.languageId,
 							virtualCode.snapshot,
 						);
-						for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+						for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
 							const sourceDocument = context.documents.get(
 								mappedScript.id,
 								mappedScript.languageId,

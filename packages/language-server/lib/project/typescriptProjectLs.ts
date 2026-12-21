@@ -1,8 +1,7 @@
 import {
-	createLanguage,
 	createLanguageService,
+	createScriptReader,
 	createUriMap,
-	type Language,
 	type LanguagePlugin,
 	type LanguageService,
 	type LanguageServiceEnvironment,
@@ -57,7 +56,6 @@ export async function createTypeScriptLS(
 	create: (projectContext: ProjectExposeContext) => ProviderResult<{
 		languagePlugins: LanguagePlugin<URI>[];
 		setup?(options: {
-			language: Language;
 			project: ProjectContext;
 		}): void;
 	}>,
@@ -129,45 +127,24 @@ export async function createTypeScriptLS(
 
 	await updateCommandLine();
 
-	const language = createLanguage<URI>(
-		[
-			{ getLanguageId: uri => server.documents.get(uri)?.languageId },
-			...languagePlugins,
-			{ getLanguageId: uri => resolveFileLanguageId(uri.path) },
-		],
-		createUriMap(sys.useCaseSensitiveFileNames),
-		(uri, includeFsFiles) => {
+	const getScript = createScriptReader<URI>(
+		[...languagePlugins, { getLanguageId: uri => resolveFileLanguageId(uri.path) }],
+		uri => {
 			const syncedDocument = server.documents.get(uri);
-
-			let snapshot: ts.IScriptSnapshot | undefined;
-
 			if (syncedDocument) {
-				snapshot = syncedDocument.getSnapshot();
+				return { id: uri, snapshot: syncedDocument.getSnapshot(), languageId: syncedDocument.languageId };
 			}
-			else if (includeFsFiles) {
-				const cache = fsFileSnapshots.get(uri);
-				const fileName = uriConverter.asFileName(uri);
-				const modifiedTime = sys.getModifiedTime?.(fileName)?.valueOf();
-				if (!cache || cache[0] !== modifiedTime) {
-					if (sys.fileExists(fileName)) {
-						const text = sys.readFile(fileName);
-						const snapshot = text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined;
-						fsFileSnapshots.set(uri, [modifiedTime, snapshot]);
-					}
-					else {
-						fsFileSnapshots.set(uri, [modifiedTime, undefined]);
-					}
-				}
-				snapshot = fsFileSnapshots.get(uri)?.[1];
+			const cache = fsFileSnapshots.get(uri);
+			const fileName = uriConverter.asFileName(uri);
+			const modifiedTime = sys.getModifiedTime?.(fileName)?.valueOf();
+			if (!cache || cache[0] !== modifiedTime) {
+				const text = sys.fileExists(fileName) ? sys.readFile(fileName) : undefined;
+				fsFileSnapshots.set(uri, [modifiedTime, text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined]);
 			}
-
-			if (snapshot) {
-				language.scripts.set(uri, snapshot);
-			}
-			else {
-				language.scripts.delete(uri);
-			}
+			const snapshot = fsFileSnapshots.get(uri)?.[1];
+			return snapshot && { id: uri, snapshot };
 		},
+		createUriMap(sys.useCaseSensitiveFileNames),
 	);
 	const project: ProjectContext = {
 		typescript: {
@@ -177,15 +154,15 @@ export async function createTypeScriptLS(
 			...createLanguageServiceHost(
 				ts,
 				sys,
-				language,
-				s => uriConverter.asUri(s),
+				languagePlugins,
+				fileName => getScript(uriConverter.asUri(fileName)),
 				projectHost,
 			),
 		},
 	};
-	setup?.({ language, project });
+	setup?.({ project });
 	const languageService = createLanguageService(
-		language,
+		getScript,
 		server.languageServicePlugins,
 		serviceEnv,
 		project,

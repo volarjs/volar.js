@@ -12,7 +12,12 @@ import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
-import { documentFeatureWorker, type DocumentsAndMap, getSourceRange } from '../utils/featureWorkers';
+import {
+	documentFeatureWorker,
+	type DocumentsAndMap,
+	forEachMappedScript,
+	getSourceRange,
+} from '../utils/featureWorkers';
 import { createUriMap } from '../utils/uriMap';
 
 export interface ServiceDiagnosticData {
@@ -78,10 +83,10 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 
 		const decoded = context.decodeEmbeddedDocumentUri(uri);
 		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
+			langaugeIdAndSnapshot = context.getScript(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
 		}
 		else {
-			langaugeIdAndSnapshot = context.language.scripts.get(uri);
+			langaugeIdAndSnapshot = context.getScript(uri);
 		}
 		if (!langaugeIdAndSnapshot) {
 			return [];
@@ -230,7 +235,7 @@ export function transformDiagnostic(
 
 		for (const info of _error.relatedInformation) {
 			const decoded = context.decodeEmbeddedDocumentUri(URI.parse(info.location.uri));
-			const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+			const sourceScript = decoded && context.getScript(decoded[0]);
 			const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 			if (sourceScript && virtualCode) {
@@ -239,7 +244,7 @@ export function transformDiagnostic(
 					virtualCode.languageId,
 					virtualCode.snapshot,
 				);
-				for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+				for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
 					const sourceDocument = context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot);
 					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 					const range = getSourceRange(

@@ -1,9 +1,9 @@
-import type { CodeInformation, SourceScript } from '@volar/language-core';
-import { type Language, shouldReportDiagnostics } from '@volar/language-core';
+import type { CodeInformation, ScriptVersion, SourceScript } from '@volar/language-core';
+import { getMapper, getMappers, shouldReportDiagnostics } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TextChange } from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
-import { getServiceScript } from './utils';
+import type { ServiceScriptReader } from './serviceScripts';
 
 const transformedDiagnostics = new WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>();
 const transformedSourceFile = new WeakSet<ts.SourceFile>();
@@ -15,13 +15,13 @@ const transformedSourceFile = new WeakSet<ts.SourceFile>();
  * in the script portion of the .vue file.
  */
 export function transformCallHierarchyItem(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	item: ts.CallHierarchyItem,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
 ): ts.CallHierarchyItem {
-	const span = transformSpan(language, item.file, item.span, fallbackToAnyMatch, filter);
-	const selectionSpan = transformSpan(language, item.file, item.selectionSpan, fallbackToAnyMatch, filter);
+	const span = transformSpan(getServiceScript, item.file, item.span, fallbackToAnyMatch, filter);
+	const selectionSpan = transformSpan(getServiceScript, item.file, item.selectionSpan, fallbackToAnyMatch, filter);
 	return {
 		...item,
 		file: span?.fileName ?? item.file,
@@ -31,7 +31,7 @@ export function transformCallHierarchyItem(
 }
 
 export function transformDiagnostic<T extends ts.Diagnostic>(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	diagnostic: T,
 	program: ts.Program | undefined,
 	isTsc: boolean,
@@ -42,7 +42,7 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 		const { relatedInformation } = diagnostic;
 		if (relatedInformation) {
 			diagnostic.relatedInformation = relatedInformation
-				.map(d => transformDiagnostic(language, d, program, isTsc))
+				.map(d => transformDiagnostic(getServiceScript, d, program, isTsc))
 				.filter(d => !!d);
 		}
 
@@ -51,11 +51,10 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 			&& diagnostic.start !== undefined
 			&& diagnostic.length !== undefined
 		) {
-			const [serviceScript, targetScript] = getServiceScript(language, diagnostic.file.fileName);
+			const [serviceScript, targetScript] = getServiceScript(diagnostic.file.fileName);
 			if (serviceScript) {
 				const [sourceSpanFileName, sourceSpan] = transformTextSpan(
 					undefined,
-					language,
 					serviceScript,
 					targetScript,
 					{
@@ -72,7 +71,7 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 					: undefined;
 				if (sourceSpan && actualDiagnosticFile) {
 					if (isTsc) {
-						fillSourceFileText(language, diagnostic.file);
+						fillSourceFileText(getServiceScript, diagnostic.file);
 					}
 					transformedDiagnostics.set(diagnostic, {
 						...diagnostic,
@@ -94,12 +93,12 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 }
 
 // fix https://github.com/vuejs/language-tools/issues/4099 without `incremental`
-export function fillSourceFileText(language: Language<string>, sourceFile: ts.SourceFile) {
+export function fillSourceFileText(getServiceScript: ServiceScriptReader, sourceFile: ts.SourceFile) {
 	if (transformedSourceFile.has(sourceFile)) {
 		return;
 	}
 	transformedSourceFile.add(sourceFile);
-	const [serviceScript, targetScript] = getServiceScript(language, sourceFile.fileName);
+	const [serviceScript, targetScript] = getServiceScript(sourceFile.fileName);
 	if (serviceScript && !serviceScript.preventLeadingOffset) {
 		const { snapshot } = targetScript;
 		sourceFile.text = snapshot.getText(0, snapshot.getLength())
@@ -108,7 +107,7 @@ export function fillSourceFileText(language: Language<string>, sourceFile: ts.So
 }
 
 export function transformFileTextChanges(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	changes: readonly ts.FileTextChanges[],
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
@@ -117,14 +116,14 @@ export function transformFileTextChanges(
  * With `allOrNothing`, returns `undefined` when any change cannot be mapped to a source file.
  */
 export function transformFileTextChanges(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	changes: readonly ts.FileTextChanges[],
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
 	allOrNothing: true,
 ): ts.FileTextChanges[] | undefined;
 export function transformFileTextChanges(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	changes: readonly ts.FileTextChanges[],
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
@@ -133,11 +132,12 @@ export function transformFileTextChanges(
 	const changesPerFile: { [fileName: string]: TextChange[] } = {};
 	const newFiles = new Set<string>();
 	for (const fileChanges of changes) {
-		const [_, source] = getServiceScript(language, fileChanges.fileName);
+		const [_, source] = getServiceScript(fileChanges.fileName);
 		if (source) {
 			for (const c of fileChanges.textChanges) {
-				const { fileName, textSpan } = transformSpan(language, fileChanges.fileName, c.span, fallbackToAnyMatch, filter)
-					?? {};
+				const { fileName, textSpan } =
+					transformSpan(getServiceScript, fileChanges.fileName, c.span, fallbackToAnyMatch, filter)
+						?? {};
 				if (fileName && textSpan) {
 					(changesPerFile[fileName] ?? (changesPerFile[fileName] = [])).push({ ...c, span: textSpan });
 				}
@@ -168,13 +168,19 @@ export function transformFileTextChanges(
 }
 
 export function transformDocumentSpan<T extends ts.DocumentSpan>(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	documentSpan: T,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
 	shouldFallback?: boolean,
 ): T | undefined {
-	let textSpan = transformSpan(language, documentSpan.fileName, documentSpan.textSpan, fallbackToAnyMatch, filter);
+	let textSpan = transformSpan(
+		getServiceScript,
+		documentSpan.fileName,
+		documentSpan.textSpan,
+		fallbackToAnyMatch,
+		filter,
+	);
 	if (!textSpan && shouldFallback) {
 		textSpan = {
 			fileName: documentSpan.fileName,
@@ -185,21 +191,21 @@ export function transformDocumentSpan<T extends ts.DocumentSpan>(
 		return;
 	}
 	const contextSpan = transformSpan(
-		language,
+		getServiceScript,
 		documentSpan.fileName,
 		documentSpan.contextSpan,
 		fallbackToAnyMatch,
 		filter,
 	);
 	const originalTextSpan = transformSpan(
-		language,
+		getServiceScript,
 		documentSpan.originalFileName,
 		documentSpan.originalTextSpan,
 		fallbackToAnyMatch,
 		filter,
 	);
 	const originalContextSpan = transformSpan(
-		language,
+		getServiceScript,
 		documentSpan.originalFileName,
 		documentSpan.originalContextSpan,
 		fallbackToAnyMatch,
@@ -217,7 +223,7 @@ export function transformDocumentSpan<T extends ts.DocumentSpan>(
 }
 
 export function transformSpan(
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	fileName: string | undefined,
 	textSpan: ts.TextSpan | undefined,
 	fallbackToAnyMatch: boolean,
@@ -229,10 +235,10 @@ export function transformSpan(
 	if (!fileName || !textSpan) {
 		return;
 	}
-	const [serviceScript, targetScript] = getServiceScript(language, fileName);
+	const [serviceScript, targetScript] = getServiceScript(fileName);
 	if (serviceScript) {
 		const [sourceSpanFileName, sourceSpan] =
-			transformTextSpan(undefined, language, serviceScript, targetScript, textSpan, fallbackToAnyMatch, filter) ?? [];
+			transformTextSpan(undefined, serviceScript, targetScript, textSpan, fallbackToAnyMatch, filter) ?? [];
 		if (sourceSpan && sourceSpanFileName) {
 			return {
 				fileName: sourceSpanFileName,
@@ -249,8 +255,7 @@ export function transformSpan(
 }
 
 export function transformTextChange(
-	sourceScript: SourceScript<string> | undefined,
-	language: Language<string>,
+	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
 	textChange: ts.TextChange,
@@ -258,7 +263,7 @@ export function transformTextChange(
 	filter: (data: CodeInformation) => boolean,
 ): [string, ts.TextChange] | undefined {
 	const [sourceSpanFileName, sourceSpan] =
-		transformTextSpan(sourceScript, language, serviceScript, targetScript, textChange.span, fallbackToAnyMatch, filter)
+		transformTextSpan(sourceScript, serviceScript, targetScript, textChange.span, fallbackToAnyMatch, filter)
 			?? [];
 	if (sourceSpan && sourceSpanFileName) {
 		return [sourceSpanFileName, {
@@ -270,8 +275,7 @@ export function transformTextChange(
 }
 
 export function transformTextSpan(
-	sourceScript: SourceScript<string> | undefined,
-	language: Language<string>,
+	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
 	textSpan: ts.TextSpan,
@@ -283,7 +287,6 @@ export function transformTextSpan(
 	for (
 		const [fileName, sourceStart, sourceEnd] of toSourceRanges(
 			sourceScript,
-			language,
 			serviceScript,
 			targetScript,
 			start,
@@ -300,21 +303,19 @@ export function transformTextSpan(
 }
 
 export function toSourceOffset(
-	sourceScript: SourceScript<string> | undefined,
-	language: Language<string>,
+	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	for (const source of toSourceOffsets(sourceScript, language, serviceScript, targetScript, position, filter)) {
+	for (const source of toSourceOffsets(sourceScript, serviceScript, targetScript, position, filter)) {
 		return source;
 	}
 }
 
 export function* toSourceRanges(
-	sourceScript: SourceScript<string> | undefined,
-	language: Language<string>,
+	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
 	start: number,
@@ -323,7 +324,7 @@ export function* toSourceRanges(
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, start: number, end: number]> {
 	if (sourceScript) {
-		const map = language.maps.get(serviceScript.code, sourceScript);
+		const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
 		for (
 			const [sourceStart, sourceEnd] of map.toSourceRange(
 				start - getMappingOffset(serviceScript, targetScript),
@@ -336,7 +337,7 @@ export function* toSourceRanges(
 		}
 	}
 	else {
-		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code, targetScript)) {
+		for (const [sourceId, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
 				const [sourceStart, sourceEnd] of map.toSourceRange(
 					start - getMappingOffset(serviceScript, targetScript),
@@ -345,22 +346,21 @@ export function* toSourceRanges(
 					filter,
 				)
 			) {
-				yield [sourceScript.id, sourceStart, sourceEnd];
+				yield [sourceId, sourceStart, sourceEnd];
 			}
 		}
 	}
 }
 
 export function* toSourceOffsets(
-	sourceScript: SourceScript<string> | undefined,
-	language: Language<string>,
+	sourceScript: ScriptVersion<string> | undefined,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, offset: number]> {
 	if (sourceScript) {
-		const map = language.maps.get(serviceScript.code, sourceScript);
+		const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
 		for (
 			const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
 		) {
@@ -370,12 +370,12 @@ export function* toSourceOffsets(
 		}
 	}
 	else {
-		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code, targetScript)) {
+		for (const [sourceId, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
 				const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
 			) {
 				if (filter(mapping.data)) {
-					yield [sourceScript.id, sourceOffset];
+					yield [sourceId, sourceOffset];
 				}
 			}
 		}
@@ -383,29 +383,27 @@ export function* toSourceOffsets(
 }
 
 export function toGeneratedRange(
-	language: Language,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
-	sourceScript: SourceScript<string>,
+	sourceScript: ScriptVersion<string>,
 	start: number,
 	end: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	for (const result of toGeneratedRanges(language, serviceScript, targetScript, sourceScript, start, end, filter)) {
+	for (const result of toGeneratedRanges(serviceScript, targetScript, sourceScript, start, end, filter)) {
 		return result;
 	}
 }
 
 export function* toGeneratedRanges(
-	language: Language,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
-	sourceScript: SourceScript<string>,
+	sourceScript: ScriptVersion<string>,
 	start: number,
 	end: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	const map = language.maps.get(serviceScript.code, sourceScript);
+	const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
 	for (const [generateStart, generateEnd] of map.toGeneratedRange(start, end, true, filter)) {
 		yield [
 			generateStart + getMappingOffset(serviceScript, targetScript),
@@ -415,29 +413,27 @@ export function* toGeneratedRanges(
 }
 
 export function toGeneratedOffset(
-	language: Language,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
-	sourceScript: SourceScript<string>,
+	sourceScript: ScriptVersion<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
 	for (
-		const [generateOffset] of toGeneratedOffsets(language, serviceScript, targetScript, sourceScript, position, filter)
+		const [generateOffset] of toGeneratedOffsets(serviceScript, targetScript, sourceScript, position, filter)
 	) {
 		return generateOffset;
 	}
 }
 
 export function* toGeneratedOffsets(
-	language: Language,
 	serviceScript: TypeScriptServiceScript,
 	targetScript: SourceScript<string>,
-	sourceScript: SourceScript<string>,
+	sourceScript: ScriptVersion<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	const map = language.maps.get(serviceScript.code, sourceScript);
+	const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
 	for (const [generateOffset, mapping] of map.toGeneratedLocation(position)) {
 		if (filter(mapping.data)) {
 			yield [generateOffset + getMappingOffset(serviceScript, targetScript), mapping] as const;

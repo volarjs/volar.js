@@ -1,7 +1,8 @@
-import { type CodeInformation, createLanguage, type LanguagePlugin, type Mapping } from '@volar/language-core';
+import { type CodeInformation, type LanguagePlugin, type Mapping } from '@volar/language-core';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { createProxyLanguageService } from '../lib/node/proxyLanguageService';
+import { createServiceScripts } from '../lib/node/serviceScripts';
 
 // Two chunks that are adjacent in the source can have generated text without a
 // mapping between them. Their shared source offset is claimed by both chunks
@@ -53,8 +54,12 @@ const languagePlugin: LanguagePlugin<string> = {
 };
 
 function createService() {
-	const language = createLanguage<string>([languagePlugin], new Map(), () => {});
-	language.scripts.set(fileName, ts.ScriptSnapshot.fromString(sourceText));
+	const snapshot = ts.ScriptSnapshot.fromString(sourceText);
+	const { getServiceScript } = createServiceScripts(
+		[languagePlugin],
+		id => id === fileName ? { id, snapshot } : undefined,
+		true,
+	);
 	const files = new Map([[fileName, serviceText], [helpersFileName, helpersText]]);
 	const host: ts.LanguageServiceHost = {
 		getCompilationSettings: () => ({ noLib: true, types: [], allowNonTsExtensions: true }),
@@ -68,7 +73,7 @@ function createService() {
 		readFile: name => files.get(name),
 	};
 	const { proxy, initialize } = createProxyLanguageService(ts.createLanguageService(host));
-	initialize(language);
+	initialize(getServiceScript);
 	return proxy;
 }
 

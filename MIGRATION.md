@@ -1,9 +1,21 @@
 # From 2.4 to 2.5
 
-## For authors of language plugins
+`Language` is gone. A host reads its documents, gets a script for each version of a file, and decides itself which ones it
+keeps. A script, and the code generated from it, never changes.
 
-`updateVirtualCode` and `disposeVirtualCode` are no longer called. `createVirtualCode` generates every version of a
-file. It gets the code of the previous version as its last argument, when the host kept it.
+| You write | Read |
+| --- | --- |
+| a language plugin | [Language plugins](#language-plugins) |
+| a language server, or a language service plugin | [Language servers and service plugins](#language-servers-and-service-plugins) |
+| a TypeScript plugin, or a wrapper of `tsc` | [TypeScript plugins and `runTsc`](#typescript-plugins-and-runtsc) |
+
+## Language plugins
+
+| 2.4 | 2.5 |
+| --- | --- |
+| `updateVirtualCode(id, code, snapshot, ctx)` | `createVirtualCode(id, languageId, snapshot, ctx, old)` |
+| `disposeVirtualCode(id, code)` | removed |
+| `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
 
 A plugin that only has `createVirtualCode` works as it is, as long as it never changes a virtual code after it returned it.
 
@@ -16,9 +28,6 @@ const plugin = {
 	updateVirtualCode(id, code, snapshot) {
 		code.update(snapshot);
 		return code;
-	},
-	disposeVirtualCode(id, code) {
-		cache.delete(id);
 	},
 };
 
@@ -33,37 +42,93 @@ const plugin = {
 What `createVirtualCode` returns:
 
 - It is never changed afterwards, and neither is `old`: a request may still read it.
-- It is the same with and without `old`. `old` only saves time, so it can be ignored.
+- It is the same with and without `old`. `old` only saves time, and is often missing.
 - It does not refer to `old`, or every version of the file stays in memory.
 - It may use parts of `old` that did not change as they are. When the text of an embedded code did not change, return the
   same `snapshot` object: what was computed for it is then kept.
 
-There is nothing to dispose: a plugin that keeps a cache by file ID can drop it.
-
-## For users of `Language`
-
-A `SourceScript` is one version of a file, and never changes: `language.scripts.get(id)` returns another object once the
-file, or a file its code is generated from too, has changed. Read a script once and pass it on, instead of its ID.
+## Language servers and service plugins
 
 | 2.4 | 2.5 |
 | --- | --- |
+| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, scripts)`, or `createSourceScript(plugins, input)` for a single version |
+| `createLanguageService(language, …)` | `createLanguageService(getScript, …)` |
+| `context.language.scripts.get(uri)`, `language.scripts.get(id)` | `context.getScript(uri)`, `getScript(id)` |
+| `language.scripts.set(id, snapshot, languageId)` | `read` returns the new `{ id, snapshot, languageId }` |
+| `language.scripts.delete(id)` | `read` returns `undefined` |
 | `language.scripts.fromVirtualCode(code)` | the script the code was read from |
-| `language.maps.forEach(code)` | `language.maps.forEach(code, sourceScript)` |
-| `sourceScript.targetIds` | `language.scripts.getTargetIds(sourceScript.id)` |
+| `language.maps.get(code, sourceScript)` | `getMapper(sourceScript, code)` |
+| `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the ID of each source instead of the script |
+| `language.linkedCodeMaps.get(code)` | `getLinkedCodeMap(code)` |
 | `sourceScript.associatedIds` | `sourceScript.associatedScripts` |
-| `sourceScript.isAssociationDirty` | removed, `language.scripts.get(id)` is always up to date |
-
-The functions of `@volar/typescript/lib/node/transform` that take a `serviceScript` take the script it was read from
-after it, the `targetScript` that `getServiceScript` returns:
+| `sourceScript.targetIds`, `isAssociationDirty` | removed: `getScript(id)` is always up to date |
+| `setup({ language, project })` | `setup({ project })` |
+| `createTypeScriptChecker(…).language` in `@volar/kit` | `.getScript` |
+| `project.typescript.getExtraServiceScript(fileName)` | also has the `sourceScript` it was made from |
 
 ```ts
 // 2.4
-const [serviceScript, targetScript, sourceScript] = getServiceScript(language, fileName);
-toGeneratedOffset(language, serviceScript, sourceScript, position, filter);
+const language = createLanguage(plugins, createUriMap(), uri => {
+	const document = documents.get(uri);
+	if (document) {
+		language.scripts.set(uri, document.getSnapshot(), document.languageId);
+	}
+	else {
+		language.scripts.delete(uri);
+	}
+});
+const languageService = createLanguageService(language, servicePlugins, env, project);
 
 // 2.5
-toGeneratedOffset(language, serviceScript, targetScript, sourceScript, position, filter);
+const scripts = createUriMap();
+const getScript = createScriptReader(
+	plugins,
+	uri => {
+		const document = documents.get(uri);
+		return document && { id: uri, snapshot: document.getSnapshot(), languageId: document.languageId };
+	},
+	scripts,
+);
+documents.onDidClose(({ document }) => scripts.delete(URI.parse(document.uri)));
+const languageService = createLanguageService(getScript, servicePlugins, env, project);
 ```
 
-A request of `@volar/language-service` reads each file once. The `context` that its features are given is made for the
-request; plugins still get the one of the language service, which reads the latest version.
+The map is the host's. It keeps the last version of each file, with all of its generated code, until you delete it.
+
+`getScript(id)` returns another object once the file, or a file its code is generated from too, has changed. Read a script
+once and pass it on, instead of its ID. A request of `@volar/language-service` does so: the `context` that its features are
+given is made for the request, and plugins still get the one of the language service, which reads the latest version.
+
+## TypeScript plugins and `runTsc`
+
+`setup` is given `{ getScript, getServiceScript }` instead of a `Language`, and so are the functions of
+`@volar/typescript/lib/node/transform` that look up a file.
+
+| 2.4 | 2.5 |
+| --- | --- |
+| `setup(language)` | `setup({ getScript, getServiceScript })` |
+| `language.scripts.get(fileName)` | `getScript(fileName)` |
+| `getServiceScript(language, fileName)` | `getServiceScript(fileName)` |
+| `transformDiagnostic(language, …)`, `transformSpan(language, …)` and the like | `transformDiagnostic(getServiceScript, …)` |
+| `toGeneratedOffset(language, serviceScript, sourceScript, …)` | `toGeneratedOffset(serviceScript, targetScript, sourceScript, …)` |
+| `toSourceRanges(sourceScript, language, serviceScript, …)` | `toSourceRanges(sourceScript, serviceScript, targetScript, …)` |
+| `decorateLanguageServiceHost(ts, language, host)` | `decorateLanguageServiceHost(ts, plugins, getScript, host)` |
+| `createProxyLanguageService(…).initialize(language)` | `.initialize(getServiceScript)` |
+| `decorateProgram(language, program)` | `decorateProgram(getServiceScript, program)` |
+
+```ts
+const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
+```
+
+## Known plugins
+
+What we found in their published code.
+
+| | To change |
+| --- | --- |
+| Astro | `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`. Nothing in the TypeScript plugin |
+| MDX | nothing |
+| Glint | `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin |
+| CSS Modules Kit | `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |
+| Angular (JetBrains) | `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
+| ts-macro, Twoslash | `mapperFactory` → `createMapper` |

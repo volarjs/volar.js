@@ -1,4 +1,4 @@
-import { type CodeInformation, isRenameEnabled, resolveRenameNewName } from '@volar/language-core';
+import { type CodeInformation, getLinkedCodeMap, isRenameEnabled, resolveRenameNewName } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -74,10 +74,10 @@ export function register(context: LanguageServiceContext) {
 								});
 
 								const decoded = context.decodeEmbeddedDocumentUri(URI.parse(editUri));
-								const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+								const sourceScript = decoded && context.getScript(decoded[0]);
 								const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 								const linkedCodeMap = virtualCode && sourceScript
-									? context.language.linkedCodeMaps.get(virtualCode)
+									? getLinkedCodeMap(virtualCode)
 									: undefined;
 
 								if (sourceScript && virtualCode && linkedCodeMap) {

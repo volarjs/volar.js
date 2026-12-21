@@ -14,7 +14,7 @@ export interface InlayHintData {
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, range: vscode.Range, token = NoneCancellationToken) => {
-		const sourceScript = context.language.scripts.get(uri);
+		const sourceScript = context.getScript(uri);
 		if (!sourceScript) {
 			return;
 		}

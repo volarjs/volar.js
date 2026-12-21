@@ -1,8 +1,8 @@
-import { createLanguage, FileMap } from '@volar/language-core';
-import type { Language, LanguagePlugin } from '@volar/language-core/lib/types';
+import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { resolveFileLanguageId } from '../common';
-import { decorateLanguageServiceHost, searchExternalFiles } from '../node/decorateLanguageServiceHost';
+import { createDecoratedHost, searchExternalFiles } from '../node/decorateLanguageServiceHost';
+import { createServiceScripts, type SetupContext } from '../node/serviceScripts';
 
 export const externalFiles = new WeakMap<ts.server.Project, string[]>();
 export const projectExternalFileExtensions = new WeakMap<ts.server.Project, string[]>();
@@ -30,93 +30,39 @@ export function makeGetScriptInfoWithLargeFileFailsafe(info: ts.server.PluginCre
 /**
  * The language service host of a project, for the creates of a plugin in it: TypeScript
  * creates a plugin again each time it reloads the project. The host is decorated once, and
- * serves the code of the language given to `setLanguage` last.
+ * serves the scripts given to `setScripts` last.
  */
 export function createProjectHost(
 	ts: typeof import('typescript'),
 	info: ts.server.PluginCreateInfo,
 ) {
-	let decoratedHost: ReturnType<typeof decorateLanguageServiceHost> | undefined;
+	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
+	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
+	let decoratedHost: ReturnType<typeof createDecoratedHost> | undefined;
+
 	return {
-		// The host's own methods, from before the decoration.
-		getScriptSnapshot: info.languageServiceHost.getScriptSnapshot.bind(info.languageServiceHost),
-		getScriptVersion: info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost),
-		decorate,
-		setLanguage(language: Language<string>) {
-			decorate().setLanguage(language);
+		/**
+		 * Decorates the host if no create did yet. Until `setScripts`, it serves its own scripts.
+		 */
+		decorate() {
+			return decoratedHost ??= createDecoratedHost(ts, info.languageServiceHost);
+		},
+		createScripts(languagePlugins: LanguagePlugin<string>[]) {
+			return createServiceScripts(
+				[...languagePlugins, { getLanguageId: resolveFileLanguageId }],
+				id => {
+					let snapshot = getScriptInfo(id)?.getSnapshot();
+					if (!snapshot) {
+						// trigger projectService.getOrCreateScriptInfoNotOpenedByClient
+						getScriptVersion(id);
+						snapshot = getScriptInfo(id)?.getSnapshot();
+					}
+					return snapshot && { id, snapshot };
+				},
+				ts.sys.useCaseSensitiveFileNames,
+			);
 		},
 	};
-
-	/**
-	 * Decorates the host if no create did yet. Until `setLanguage`, it serves its own scripts.
-	 */
-	function decorate() {
-		return decoratedHost ??= decorateLanguageServiceHost(ts, undefined, info.languageServiceHost);
-	}
-}
-
-export function createProjectLanguage(
-	ts: typeof import('typescript'),
-	info: ts.server.PluginCreateInfo,
-	projectHost: ReturnType<typeof createProjectHost>,
-	languagePlugins: LanguagePlugin<string>[],
-): Language<string> {
-	const { getScriptSnapshot, getScriptVersion } = projectHost;
-	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
-
-	const language = createLanguage<string>(
-		[
-			...languagePlugins,
-			{ getLanguageId: resolveFileLanguageId },
-		],
-		new FileMap(ts.sys.useCaseSensitiveFileNames),
-		(fileName, _, shouldRegister) => {
-			let snapshot: ts.IScriptSnapshot | undefined;
-			if (shouldRegister) {
-				// We need to trigger registration of the script file with the project, see #250
-				snapshot = getScriptSnapshot(fileName);
-			}
-			else {
-				snapshot = getScriptInfo(fileName)?.getSnapshot();
-				if (!snapshot) {
-					// trigger projectService.getOrCreateScriptInfoNotOpenedByClient
-					getScriptVersion(fileName);
-					snapshot = getScriptInfo(fileName)?.getSnapshot();
-				}
-			}
-			if (snapshot) {
-				language.scripts.set(fileName, snapshot);
-			}
-			else {
-				language.scripts.delete(fileName);
-			}
-		},
-		targetFileName => {
-			// https://github.com/JetBrains/intellij-plugins/blob/6435723ad88fa296b41144162ebe3b8513f4949b/Angular/src-js/angular-service/src/ngCommands.ts#L88
-			(info.session as any).change({
-				file: targetFileName,
-				line: 1,
-				offset: 1,
-				endLine: 1,
-				endOffset: 1,
-				insertString: '',
-			});
-		},
-	);
-	return language;
-}
-
-export function createLanguageCommon(
-	createPluginResult: createPluginCallbackReturnValue,
-	ts: typeof import('typescript'),
-	info: ts.server.PluginCreateInfo,
-	initializeProxiedLanguageService: (language: Language<string>) => void,
-) {
-	const projectHost = createProjectHost(ts, info);
-	const language = createProjectLanguage(ts, info, projectHost, createPluginResult.languagePlugins);
-	initializeProxiedLanguageService(language);
-	projectHost.setLanguage(language);
-	createPluginResult.setup?.(language);
 }
 
 /**
@@ -159,16 +105,16 @@ export function createForwardingLanguageService(
 
 /**
  * For a create of a plugin that failed after TypeScript got the plugin's language service.
- * `then`: what the project has from then on: the language of the last create that succeeded,
+ * `then`: what the project has from then on: the scripts of the last create that succeeded,
  * the initialization of the plugin while another create is pending, or no plugin.
  */
 export function logFailedCreate(
 	info: ts.server.PluginCreateInfo,
 	error: unknown,
-	then: 'language' | 'pending' | 'inactive',
+	then: 'scripts' | 'pending' | 'inactive',
 ) {
-	const consequence = then === 'language'
-		? 'the language of its last create that succeeded stays'
+	const consequence = then === 'scripts'
+		? 'the scripts of its last create that succeeded stay'
 		: then === 'pending'
 		? 'the plugin keeps initializing while another create is pending'
 		: 'the plugin is inactive until a create succeeds';
@@ -196,7 +142,7 @@ export const makeGetExternalFiles =
 
 export type createPluginCallbackReturnValue = {
 	languagePlugins: LanguagePlugin<string>[];
-	setup?: (language: Language<string>) => void;
+	setup?: (context: SetupContext) => void;
 };
 
 export type createPluginCallbackSync = (

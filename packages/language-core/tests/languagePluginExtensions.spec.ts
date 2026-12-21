@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLanguage, type IScriptSnapshot, type LanguagePlugin, type VirtualCode } from '../index';
+import { createSourceScript, type IScriptSnapshot, type LanguagePlugin, type VirtualCode } from '../index';
 
 function createSnapshot(text: string): IScriptSnapshot {
 	return {
@@ -26,8 +26,7 @@ function createPlugin<T>(name: string, extensions?: string[]): LanguagePlugin<T>
 }
 
 function getGenerated<T>(plugins: LanguagePlugin<T>[], id: T, languageId?: string) {
-	const language = createLanguage(plugins, new Map(), () => {});
-	const sourceScript = language.scripts.set(id, createSnapshot(''), languageId);
+	const sourceScript = createSourceScript(plugins, { id, snapshot: createSnapshot(''), languageId });
 	return {
 		languageId: sourceScript?.languageId,
 		plugin: sourceScript?.generated?.root.id,

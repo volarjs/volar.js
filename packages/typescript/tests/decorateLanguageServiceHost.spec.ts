@@ -1,10 +1,11 @@
-import { createLanguage, type LanguagePlugin } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decorateLanguageServiceHost } from '../lib/node/decorateLanguageServiceHost';
+import { createServiceScripts } from '../lib/node/serviceScripts';
 
 const compilerOptions: ts.CompilerOptions = {
 	module: ts.ModuleKind.ESNext,
@@ -58,11 +59,15 @@ describe('decorateLanguageServiceHost', () => {
 			(statement as ts.ImportDeclaration).moduleSpecifier as ts.StringLiteral
 		);
 
-		const language = createLanguage<string>([createLanguagePlugin(resolveHiddenExtensions)], new Map(), fileName => {
-			if (fs.existsSync(fileName)) {
-				language.scripts.set(fileName, ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')));
-			}
-		});
+		const languagePlugins = [createLanguagePlugin(resolveHiddenExtensions)];
+		const { getScript } = createServiceScripts(
+			languagePlugins,
+			fileName =>
+				fs.existsSync(fileName)
+					? { id: fileName, snapshot: ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')) }
+					: undefined,
+			true,
+		);
 		const moduleResolutionCache = ts.createModuleResolutionCache(root, fileName => fileName, compilerOptions);
 		const host: ts.LanguageServiceHost = {
 			getCompilationSettings: () => compilerOptions,
@@ -101,7 +106,7 @@ describe('decorateLanguageServiceHost', () => {
 					: result
 			);
 
-		decorateLanguageServiceHost(ts, language, host);
+		decorateLanguageServiceHost(ts, languagePlugins, getScript, host);
 
 		return host.resolveModuleNameLiterals!(
 			moduleLiterals,

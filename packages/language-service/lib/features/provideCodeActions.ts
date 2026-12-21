@@ -22,7 +22,7 @@ export function register(context: LanguageServiceContext) {
 		codeActionContext: vscode.CodeActionContext,
 		token = NoneCancellationToken,
 	) => {
-		const sourceScript = context.language.scripts.get(uri);
+		const sourceScript = context.getScript(uri);
 		if (!sourceScript) {
 			return;
 		}

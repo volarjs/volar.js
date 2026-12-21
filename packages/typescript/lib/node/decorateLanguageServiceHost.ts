@@ -1,17 +1,27 @@
-import type { Language } from '@volar/language-core';
+import type { LanguagePlugin, SourceScript } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
 import { fixupImpliedNodeFormatForFile } from './utils';
 
 /**
- * Makes the language service host serve the generated code of `language` for its plugin files.
- * The host is decorated once: `setLanguage` of the result makes it serve another language from
- * then on, as a TS plugin does when TypeScript reloads its project. Without a language, the host
- * serves its own scripts.
+ * Makes the language service host serve the code that `languagePlugins` generated, as `getScript`
+ * gives it, for their files. `getScript` reads the scripts from the host as it was before.
  */
 export function decorateLanguageServiceHost(
 	ts: typeof import('typescript'),
-	language: Language<string> | undefined,
+	languagePlugins: LanguagePlugin<string>[],
+	getScript: (fileName: string) => SourceScript<string> | undefined,
+	languageServiceHost: ts.LanguageServiceHost,
+) {
+	createDecoratedHost(ts, languageServiceHost).setScripts(languagePlugins, getScript);
+}
+
+/**
+ * Decorates the host once: `setScripts` makes it serve other scripts from then on, as a TS plugin
+ * does when TypeScript reloads its project. Until then, the host serves its own scripts.
+ */
+export function createDecoratedHost(
+	ts: typeof import('typescript'),
 	languageServiceHost: ts.LanguageServiceHost,
 ) {
 	const crashFileNames = new Set<string>();
@@ -23,7 +33,7 @@ export function decorateLanguageServiceHost(
 	const getScriptKind = languageServiceHost.getScriptKind?.bind(languageServiceHost);
 	const moduleResolutionCache = languageServiceHost.getModuleResolutionCache?.();
 
-	let current = language && createLanguageState(language);
+	let current: ReturnType<typeof createState> | undefined;
 
 	// path completion
 	if (readDirectory) {
@@ -154,18 +164,19 @@ export function decorateLanguageServiceHost(
 	}
 
 	languageServiceHost.getScriptSnapshot = fileName => {
-		const virtualScript = updateVirtualScript(fileName, true);
-		if (virtualScript) {
-			return virtualScript.snapshot;
-		}
-		return getScriptSnapshot(fileName);
+		const virtualScript = updateVirtualScript(fileName);
+		// A project of tsserver takes a file as one of its own here, and is built again only for a change of those: so also a
+		// file with generated code, and what that is generated from too.
+		const snapshot = getScriptSnapshot(fileName);
+		virtualScript?.associatedScripts.forEach(({ id }) => getScriptSnapshot(id));
+		return virtualScript?.snapshot ?? snapshot;
 	};
 
 	// TypeScript reuses a source file, also one parsed in another project, while its version is
 	// the same. The generated text of a file depends on the project's language plugins, so its
 	// version is the hash of that text: equal text shares one source file, other text gets its own.
 	languageServiceHost.getScriptVersion = fileName => {
-		const virtualScript = updateVirtualScript(fileName, false);
+		const virtualScript = updateVirtualScript(fileName);
 		if (virtualScript) {
 			return virtualScript.version;
 		}
@@ -174,7 +185,7 @@ export function decorateLanguageServiceHost(
 
 	if (getScriptKind) {
 		languageServiceHost.getScriptKind = fileName => {
-			const virtualScript = updateVirtualScript(fileName, false);
+			const virtualScript = updateVirtualScript(fileName);
 			if (virtualScript) {
 				return virtualScript.scriptKind;
 			}
@@ -183,40 +194,42 @@ export function decorateLanguageServiceHost(
 	}
 
 	return {
-		setLanguage(language: Language<string> | undefined) {
-			current = language && createLanguageState(language);
+		setScripts(
+			languagePlugins: LanguagePlugin<string>[],
+			getScript: (fileName: string) => SourceScript<string> | undefined,
+		) {
+			current = createState(languagePlugins, getScript);
 		},
 	};
 
-	function createLanguageState(language: Language<string>) {
-		const pluginExtensions = language.plugins
+	function createState(
+		languagePlugins: LanguagePlugin<string>[],
+		getScript: (fileName: string) => SourceScript<string> | undefined,
+	) {
+		const pluginExtensions = languagePlugins
 			.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
 			.flat();
 		return {
-			language,
+			getScript,
 			pluginExtensions,
 			resolveModuleName: pluginExtensions.length
 				? createResolveModuleName(
 					ts,
 					ts.sys.getFileSize,
 					languageServiceHost,
-					language.plugins,
-					fileName => language.scripts.get(fileName),
+					languagePlugins,
+					getScript,
 				)
 				: undefined,
-			scripts: new Map<string, [
-				version: string,
-				virtualScript?: {
-					snapshot: ts.IScriptSnapshot;
-					version: string;
-					scriptKind: ts.ScriptKind;
-					extension: string;
-				},
-			]>(),
+			virtualScripts: new Map<string, {
+				version: string;
+				script: SourceScript<string> | undefined;
+				virtualScript: ReturnType<typeof createVirtualScript> | undefined;
+			}>(),
 		};
 	}
 
-	function updateVirtualScript(fileName: string, shouldRegister: boolean) {
+	function updateVirtualScript(fileName: string) {
 		const state = current;
 		if (!state || crashFileNames.has(fileName)) {
 			return;
@@ -233,46 +246,48 @@ export function decorateLanguageServiceHost(
 			// somehow getScriptVersion returns undefined
 			return;
 		}
-		const { language, scripts } = state;
-		let script = scripts.get(fileName);
-		if (!script || script[0] !== version) {
-			script = [version];
-
-			const sourceScript = language.scripts.get(fileName, undefined, shouldRegister);
-			if (sourceScript?.generated) {
-				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-					sourceScript.generated.root,
-				);
-				if (serviceScript) {
-					let virtualContents = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
-					let snapshot = serviceScript.code.snapshot;
-					if (!serviceScript.preventLeadingOffset) {
-						const sourceContents = sourceScript.snapshot.getText(0, sourceScript.snapshot.getLength());
-						virtualContents = sourceContents.split('\n').map(line => ' '.repeat(line.length)).join('\n')
-							+ virtualContents;
-						snapshot = ts.ScriptSnapshot.fromString(virtualContents);
-					}
-					script[1] = {
-						extension: serviceScript.extension,
-						scriptKind: serviceScript.scriptKind,
-						snapshot,
-						version: getTextVersion(ts, virtualContents),
-					};
-				}
-				if (sourceScript.generated.languagePlugin.typescript?.getExtraServiceScripts) {
-					console.warn('getExtraServiceScripts() is not available in TS plugin.');
-				}
-			}
-
-			scripts.set(fileName, script);
+		const { getScript, virtualScripts } = state;
+		const cached = virtualScripts.get(fileName);
+		// The version says whether the file itself changed. What its code is generated from too may have, which only
+		// `getScript` finds; it is not asked for the other files, since TypeScript gets all versions after each edit.
+		if (cached?.version === version && !cached.script?.associatedScripts.length) {
+			return cached.virtualScript;
 		}
-		else if (shouldRegister && script[1]) {
-			// When TypeScript reloads a project, it detaches the files of the program from it, and
-			// attaches them again as it reads their snapshots: so does the language as it syncs a
-			// file, which here it did not need to.
-			getScriptSnapshot(fileName);
+		const script = getScript(fileName);
+		const virtualScript = cached && cached.script === script
+			? cached.virtualScript
+			: script && createVirtualScript(script);
+		virtualScripts.set(fileName, { version, script, virtualScript });
+		return virtualScript;
+	}
+
+	function createVirtualScript({ snapshot: sourceSnapshot, associatedScripts, generated }: SourceScript<string>) {
+		if (!generated) {
+			return;
 		}
-		return script[1];
+		const { root, languagePlugin } = generated;
+		if (languagePlugin.typescript?.getExtraServiceScripts) {
+			console.warn('getExtraServiceScripts() is not available in TS plugin.');
+		}
+		const serviceScript = languagePlugin.typescript?.getServiceScript(root);
+		if (!serviceScript) {
+			return;
+		}
+		let snapshot = serviceScript.code.snapshot;
+		let virtualContents = snapshot.getText(0, snapshot.getLength());
+		if (!serviceScript.preventLeadingOffset) {
+			const sourceContents = sourceSnapshot.getText(0, sourceSnapshot.getLength());
+			virtualContents = sourceContents.split('\n').map(line => ' '.repeat(line.length)).join('\n')
+				+ virtualContents;
+			snapshot = ts.ScriptSnapshot.fromString(virtualContents);
+		}
+		return {
+			associatedScripts,
+			extension: serviceScript.extension,
+			scriptKind: serviceScript.scriptKind,
+			snapshot,
+			version: getTextVersion(ts, virtualContents),
+		};
 	}
 }
 

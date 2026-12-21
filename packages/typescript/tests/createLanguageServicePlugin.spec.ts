@@ -1,4 +1,4 @@
-import type { Language, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import type { LanguagePlugin, VirtualCode } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -21,16 +21,16 @@ interface VfileOptions {
 // How many times a `.vfile` was generated.
 let generations = 0;
 
-// The language of each create of a releasing plugin, in their order.
-let languages: WeakRef<Language<string>>[] = [];
+// The language plugin of each create of a releasing plugin, which its scripts refer to, in their order.
+let releasingPlugins: WeakRef<LanguagePlugin<string>>[] = [];
 
-// For each of `languages`, whether something still uses it, and with it the code it generated.
+// For each of `releasingPlugins`, whether something still uses it, and with it the code it generated.
 async function getUsedLanguages() {
 	setFlagsFromString('--expose-gc');
 	// A `WeakRef` keeps its target until the job that made or read it is over.
 	await wait();
 	runInNewContext('gc')();
-	return languages.map(language => !!language.deref());
+	return releasingPlugins.map(plugin => !!plugin.deref());
 }
 
 function readOptions(ts: typeof import('typescript'), info: ts.server.PluginCreateInfo): VfileOptions {
@@ -117,23 +117,24 @@ function createPluginResult(
 	};
 }
 
-// Keeps nothing of the language but a `WeakRef`. The other plugin does: it wraps the host of the project once more in each
+// Keeps nothing of the scripts but a `WeakRef`. The other plugin does: it wraps the host of the project once more in each
 // create, and what it wraps it with refers to the language service of that create.
 function createReleasingPluginResult(
 	ts: typeof import('typescript'),
 	info: ts.server.PluginCreateInfo,
 ): createPluginCallbackReturnValue {
 	const { exportName, throwIn } = readOptions(ts, info);
+	const languagePlugin = createVfileLanguagePlugin(ts, {
+		createVirtualCode: (_fileName, languageId, snapshot) =>
+			languageId === 'vfile' ? createVfileCode(ts, exportName, snapshot) : undefined,
+	});
+	releasingPlugins.push(new WeakRef(languagePlugin));
 	return {
-		languagePlugins: [createVfileLanguagePlugin(ts, {
-			createVirtualCode: (_fileName, languageId, snapshot) =>
-				languageId === 'vfile' ? createVfileCode(ts, exportName, snapshot) : undefined,
-		})],
-		setup: language => {
-			languages.push(new WeakRef(language));
+		languagePlugins: [languagePlugin],
+		setup: ({ getScript }) => {
 			if (throwIn === 'setup') {
-				// It read a file of the language before it failed.
-				language.scripts.get(`${path.posix.dirname(info.project.getProjectName())}/comp.vfile`);
+				// It read a file before it failed.
+				getScript(`${path.posix.dirname(info.project.getProjectName())}/comp.vfile`);
 				throw new Error('The setup failed.');
 			}
 		},
@@ -195,6 +196,46 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 		ts.ScriptKind.TS,
 		createAsyncPluginResult(createReleasingPluginResult),
 	),
+	// Like the one of Angular, generates the code of a TypeScript file from its template too.
+	'template-plugin': createLanguageServicePlugin(ts => ({
+		languagePlugins: [{
+			getLanguageId: fileName => fileName.endsWith('.tpl') ? 'template' : undefined,
+			isAssociatedFileOnly: (_fileName, languageId) => languageId === 'template',
+			createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
+				const template = languageId === 'typescript' && !fileName.endsWith('.d.ts')
+					? getAssociatedScript(fileName.replace(/\.ts$/, '.tpl'))
+					: undefined;
+				if (template) {
+					const text = snapshot.getText(0, snapshot.getLength());
+					const templateText = template.snapshot.getText(0, template.snapshot.getLength());
+					const createMappings = (generatedOffset: number, length: number) => [
+						{
+							sourceOffsets: [0],
+							generatedOffsets: [generatedOffset],
+							lengths: [length],
+							data: { verification: true },
+						},
+					];
+					return {
+						id: 'main',
+						languageId: 'typescript',
+						snapshot: ts.ScriptSnapshot.fromString(text + templateText),
+						mappings: createMappings(0, text.length),
+						associatedScriptMappings: new Map([[template.id, createMappings(text.length, templateText.length)]]),
+					};
+				}
+			},
+			typescript: {
+				extraFileExtensions: [{ extension: 'tpl', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+				getServiceScript: root => ({
+					code: root,
+					extension: '.ts',
+					scriptKind: ts.ScriptKind.TS,
+					preventLeadingOffset: true,
+				}),
+			},
+		}],
+	})),
 	// Like the example of the TypeScript wiki, takes each method of the language service it is
 	// given once, when it is created.
 	'copy-plugin': () => ({
@@ -266,7 +307,7 @@ function createProjectService(...globalPlugins: string[]) {
 let root: string;
 
 beforeEach(() => {
-	languages = [];
+	releasingPlugins = [];
 });
 
 beforeAll(() => {
@@ -315,6 +356,17 @@ function semanticErrors(service: ts.server.ProjectService, fileName: string) {
 		);
 }
 
+// As the client does for an open file.
+function replaceText(service: ts.server.ProjectService, fileName: string, newText: string) {
+	const length = service.getScriptInfo(fileName)!.getSnapshot().getLength();
+	// @ts-expect-error
+	service.applyChangesInOpenFiles(
+		undefined,
+		[{ fileName, changes: [{ span: { start: 0, length }, newText }].values() }].values(),
+		undefined,
+	);
+}
+
 function markers(service: ts.server.ProjectService, fileName: string) {
 	return getProject(service, fileName).getLanguageService().getCompilerOptionsDiagnostics()
 		.filter(diagnostic => diagnostic.code === 0)
@@ -339,6 +391,30 @@ describe('createLanguageServicePlugin', () => {
 
 		expect(semanticErrors(service, a)).toEqual([]);
 		expect(semanticErrors(service, b)).toEqual([]);
+	});
+
+	it('generates the code of a file again when a file associated with it changes', () => {
+		writeTsconfig('template', { exportName: '' }, { include: ['*'] });
+		const index = `${root}/template/index.ts`;
+		const template = `${root}/template/index.tpl`;
+		fs.writeFileSync(index, 'const x: number = 1;\n');
+		fs.writeFileSync(template, 'x.toFixed();');
+		const service = createProjectService('template-plugin');
+		service.openClientFile(index);
+		expect(semanticErrors(service, index)).toEqual([]);
+		expect(semanticErrors(service, template)).toEqual([]);
+
+		service.openClientFile(template);
+		replaceText(service, template, 'x.trim();');
+
+		const project = getProject(service, index);
+		const getErrors = (fileName: string) =>
+			project.getLanguageService().getSemanticDiagnostics(fileName)
+				.map(({ file, start, messageText }) => [path.posix.basename(file!.fileName), start, messageText]);
+		const error = ['index.tpl', 2, `Property 'trim' does not exist on type 'number'.`];
+		expect(getErrors(template)).toEqual([error]);
+		// Those of the template are reported for the template.
+		expect(getErrors(index)).toEqual([]);
 	});
 
 	it('generates code from the new options when the project reloads', () => {

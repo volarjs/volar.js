@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
 import { stringToSnapshot } from '../lib/utils/common';
 
 const uri = URI.parse('file:///a.test');
@@ -48,9 +48,8 @@ async function select(
 				),
 		}),
 	}));
-	const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-	language.scripts.set(uri, stringToSnapshot(source), 'test');
-	const service = createLanguageService(language, servicePlugins, { workspaceFolders: [] }, {});
+	const script = createSourceScript([languagePlugin], { id: uri, snapshot: stringToSnapshot(source) });
+	const service = createLanguageService(() => script, servicePlugins, { workspaceFolders: [] }, {});
 	const result = await service.getSelectionRanges(uri, cursors.map(cursor => sourceDocument.positionAt(cursor)));
 	return result?.map(first => {
 		const texts: string[] = [];

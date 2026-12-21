@@ -1,4 +1,5 @@
 import type { CodeInformation } from '@volar/language-core';
+import { getLinkedCodeMap } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -7,6 +8,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
 import {
 	type DocumentsAndMap,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getLinkedCodePositions,
 	getSourceRange,
@@ -64,10 +66,10 @@ export function register(
 						});
 
 						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(definition.targetUri));
-						const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+						const sourceScript = decoded && context.getScript(decoded[0]);
 						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 						const linkedCodeMap = virtualCode && sourceScript
-							? context.language.linkedCodeMaps.get(virtualCode)
+							? getLinkedCodeMap(virtualCode)
 							: undefined;
 
 						if (sourceScript && virtualCode && linkedCodeMap) {
@@ -126,7 +128,7 @@ export function register(
 					let foundTargetSelectionRange = false;
 
 					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(link.targetUri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+					const sourceScript = decoded && context.getScript(decoded[0]);
 					const targetVirtualFile = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 					if (sourceScript && targetVirtualFile) {
@@ -136,7 +138,7 @@ export function register(
 							targetVirtualFile.snapshot,
 						);
 						for (
-							const [targetScript, targetSourceMap] of context.language.maps.forEach(targetVirtualFile, sourceScript)
+							const [targetScript, targetSourceMap] of forEachMappedScript(sourceScript, targetVirtualFile)
 						) {
 							const sourceDocument = context.documents.get(
 								targetScript.id,
@@ -161,7 +163,7 @@ export function register(
 						}
 
 						if (apiName === 'provideDefinition' && !foundTargetSelectionRange) {
-							for (const [targetScript] of context.language.maps.forEach(targetVirtualFile, sourceScript)) {
+							for (const [targetScript] of forEachMappedScript(sourceScript, targetVirtualFile)) {
 								if (targetScript.id.toString() !== uri.toString()) {
 									return {
 										...link,

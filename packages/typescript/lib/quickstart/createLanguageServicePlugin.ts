@@ -3,7 +3,6 @@ import { createProxyLanguageService } from '../node/proxyLanguageService';
 import {
 	createForwardingLanguageService,
 	createProjectHost,
-	createProjectLanguage,
 	isHasAlreadyDecoratedLanguageService,
 	logFailedCreate,
 	makeGetExternalFiles,
@@ -58,12 +57,12 @@ export function createLanguageServicePlugin(
 						// TypeScript logs it, and the plugin is not active in the project.
 						throw error;
 					}
-					logFailedCreate(info, error, 'language');
+					logFailedCreate(info, error, 'scripts');
 					return info.languageService;
 				}
 
 				// All of the create is built: from now on, it serves the project.
-				host.setLanguage(created.language);
+				host.decorate().setScripts(created.languagePlugins, created.getScript);
 				// TODO: this logic does not seem to appear in the async variant
 				// (createAsyncLanguageServicePlugin)... bug?
 				projectExternalFileExtensions.set(info.project, created.extensions);
@@ -82,21 +81,21 @@ export function createLanguageServicePlugin(
 
 				function createPlugin(languageService: ts.LanguageService) {
 					const pluginInfo = { ...info, languageService };
-					const createPluginResult = createPluginCallback(ts, pluginInfo);
-					const extensions = createPluginResult.languagePlugins
+					const { languagePlugins, setup } = createPluginCallback(ts, pluginInfo);
+					const extensions = languagePlugins
 						.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
 						.flat();
 
 					const { proxy, initialize } = createProxyLanguageService(pluginInfo.languageService);
 					pluginInfo.languageService = proxy;
 
-					const language = createProjectLanguage(ts, info, host, createPluginResult.languagePlugins);
-					initialize(language);
+					const { getScript, getServiceScript } = host.createScripts(languagePlugins);
+					initialize(getServiceScript);
 					// So the host methods `setup` wraps are outside the decoration, as on the first create.
 					host.decorate();
-					createPluginResult.setup?.(language);
+					setup?.({ getScript, getServiceScript });
 
-					return { extensions, language, languageService: pluginInfo.languageService };
+					return { extensions, languagePlugins, getScript, languageService: pluginInfo.languageService };
 				}
 			},
 			getExternalFiles: makeGetExternalFiles(ts),

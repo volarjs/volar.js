@@ -1,9 +1,8 @@
-import type { Language } from '@volar/language-core';
 import type * as ts from 'typescript';
+import type { ServiceScriptReader } from './serviceScripts';
 import { fillSourceFileText, transformDiagnostic } from './transform';
-import { getServiceScript } from './utils';
 
-export function decorateProgram(language: Language<string>, program: ts.Program) {
+export function decorateProgram(getServiceScript: ServiceScriptReader, program: ts.Program) {
 	const emit = program.emit;
 
 	// for tsc --noEmit
@@ -21,59 +20,59 @@ export function decorateProgram(language: Language<string>, program: ts.Program)
 		return {
 			...result,
 			diagnostics: result.diagnostics
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d),
 		};
 	};
 	program.getSyntacticDiagnostics = (sourceFile, cancellationToken) => {
 		if (!sourceFile) {
 			return getSyntacticDiagnostics(undefined, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d);
 		}
 		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(language, sourceFile.fileName);
+			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
 			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
 			return getSyntacticDiagnostics(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d)
-				.filter(d => !serviceScript || !d.file || language.scripts.get(d.file.fileName) === sourceScript);
+				.filter(d => !serviceScript || !d.file || getServiceScript(d.file.fileName)[2] === sourceScript);
 		}
 	};
 	program.getSemanticDiagnostics = (sourceFile, cancellationToken) => {
 		if (!sourceFile) {
 			return getSemanticDiagnostics(undefined, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d);
 		}
 		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(language, sourceFile.fileName);
+			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
 			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
 			return getSemanticDiagnostics(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d)
-				.filter(d => !serviceScript || !d.file || language.scripts.get(d.file.fileName) === sourceScript);
+				.filter(d => !serviceScript || !d.file || getServiceScript(d.file.fileName)[2] === sourceScript);
 		}
 	};
 	program.getGlobalDiagnostics = cancellationToken => {
 		return getGlobalDiagnostics(cancellationToken)
-			.map(d => transformDiagnostic(language, d, program, true))
+			.map(d => transformDiagnostic(getServiceScript, d, program, true))
 			.filter(d => !!d);
 	};
 	// @ts-ignore
 	program.getBindAndCheckDiagnostics = (sourceFile, cancellationToken) => {
 		if (!sourceFile) {
 			return (getBindAndCheckDiagnostics as typeof getSyntacticDiagnostics)(undefined, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d);
 		}
 		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(language, sourceFile.fileName);
+			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
 			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
 			return (getBindAndCheckDiagnostics as typeof getSyntacticDiagnostics)(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(language, d, program, true))
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
 				.filter(d => !!d)
-				.filter(d => !serviceScript || language.scripts.get(d.file.fileName) === sourceScript);
+				.filter(d => !serviceScript || getServiceScript(d.file.fileName)[2] === sourceScript);
 		}
 	};
 
@@ -81,7 +80,7 @@ export function decorateProgram(language: Language<string>, program: ts.Program)
 	program.getSourceFileByPath = path => {
 		const sourceFile = getSourceFileByPath(path);
 		if (sourceFile) {
-			fillSourceFileText(language, sourceFile);
+			fillSourceFileText(getServiceScript, sourceFile);
 		}
 		return sourceFile;
 	};
