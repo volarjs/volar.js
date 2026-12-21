@@ -18,10 +18,11 @@ interface SpanMapSegment {
 ```
 
 Ranges are half-open (`[start, end)`). The segments of one map are disjoint in the virtual text and lie inside both texts, in
-any order; `getSegmentError(segments, virtualLength, originalLength)` says what is wrong if they are not. One original range
+any order, and a verbatim segment has the same text in both; `getSegmentError(segments, virtualText, originalText)` says what
+is wrong if they are not. One original range
 can have several virtual ranges.
 
-- `SpanMapKind.Verbatim`: offsets inside the spans map 1:1.
+- `SpanMapKind.Verbatim`: the spans hold the same text, and offsets inside map 1:1.
 - `SpanMapKind.Atom`: the spans map as a whole. An offset inside maps to the start, a range inside to the whole other span.
 - `SpanMapKind.Alias`: maps as `Atom`. It exists for parity with TS.
 - `features`: the `SpanMapFeature` bits of the language features that the segment takes part in.

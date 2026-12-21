@@ -57,7 +57,10 @@ export interface VirtualCode {
 	id: string;
 	languageId: string;
 	snapshot: IScriptSnapshot;
-	/** In any order, but disjoint in this code and inside both texts: `Language.maps.get` throws if they are not. */
+	/**
+	 * In any order, but disjoint in this code, inside both texts, and with the same text on both sides if they are verbatim:
+	 * `Language.maps.get` throws if they are not.
+	 */
 	mappings: SpanMapSegment[];
 	embeddedCodes?: VirtualCode[];
 }

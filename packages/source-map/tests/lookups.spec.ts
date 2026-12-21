@@ -67,23 +67,39 @@ describe('SpanMap', () => {
 });
 
 describe('getSegmentError', () => {
+	const text = '0123456789';
+
 	test('accepts segments in virtual order that map any part of the source, more than once too', () => {
-		expect(getSegmentError([segment([0, 3], [5, 8]), segment([3, 6], [5, 8]), segment([6, 6], [0, 0])], 6, 8))
-			.toBeUndefined();
+		const segments = [
+			segment([0, 3], [5, 8]),
+			segment([3, 6], [5, 8]),
+			segment([6, 6], [0, 0]),
+			segment([6, 9], [0, 1], Atom),
+		];
+		expect(getSegmentError(segments, '567567any', text)).toBeUndefined();
 	});
 
 	test('names a segment that overlaps another one', () => {
-		expect(getSegmentError([segment([0, 5], [0, 5]), segment([4, 6], [5, 7])], 10, 10)).toBe(
+		expect(getSegmentError([segment([0, 5], [0, 5]), segment([4, 6], [5, 7])], text, text)).toBe(
 			'the segment { virtualStart: 4, virtualEnd: 6, originalStart: 5, originalEnd: 7 } overlaps '
 				+ 'the segment { virtualStart: 0, virtualEnd: 5, originalStart: 0, originalEnd: 5 } in the generated text',
 		);
 	});
 
 	test('names a segment outside one of the texts', () => {
-		expect(getSegmentError([segment([0, 11], [0, 5])], 10, 10)).toContain('is outside the generated text');
-		expect(getSegmentError([segment([0, 5], [0, 11])], 10, 10)).toContain('is outside the source text');
-		expect(getSegmentError([segment([0, 5], [-1, 4])], 10, 10)).toContain('is outside the source text');
-		expect(getSegmentError([segment([3, 2], [0, 1])], 10, 10)).toContain('is outside the generated text');
-		expect(getSegmentError([segment([0, 5], [NaN, 5])], 10, 10)).toContain('is outside the source text');
+		expect(getSegmentError([segment([0, 11], [0, 5])], text, text)).toContain('is outside the generated text');
+		expect(getSegmentError([segment([0, 5], [0, 11])], text, text)).toContain('is outside the source text');
+		expect(getSegmentError([segment([0, 5], [-1, 4])], text, text)).toContain('is outside the source text');
+		expect(getSegmentError([segment([3, 2], [0, 1])], text, text)).toContain('is outside the generated text');
+		expect(getSegmentError([segment([0, 5], [NaN, 5])], text, text)).toContain('is outside the source text');
+	});
+
+	test('names a verbatim segment whose texts differ, in length or only in content, and where', () => {
+		expect(getSegmentError([segment([1, 4], [1, 4])], '01x3', text)).toBe(
+			'the segment { virtualStart: 1, virtualEnd: 4, originalStart: 1, originalEnd: 4 } is verbatim, '
+				+ 'but the generated text has "x3" where the source has "23"',
+		);
+		expect(getSegmentError([segment([0, 5], [0, 1])], '01234', text)).toContain('has "1234" where the source has ""');
+		expect(getSegmentError([segment([0, 5], [0, 1], Atom)], '01234', text)).toBeUndefined();
 	});
 });

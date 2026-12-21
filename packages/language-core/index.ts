@@ -24,11 +24,15 @@ export function createMapper<T>(
 	virtualCode: VirtualCode,
 ) {
 	const map = mapperFactory(virtualCode.mappings);
-	const error = getSegmentError(map.segments, virtualCode.snapshot.getLength(), sourceSnapshot.getLength());
+	const error = getSegmentError(map.segments, getText(virtualCode.snapshot), getText(sourceSnapshot));
 	if (error) {
 		throw new Error(`Invalid mappings of the virtual code "${virtualCode.id}" of ${scriptId}: ${error}.`);
 	}
 	return map;
+}
+
+function getText(snapshot: IScriptSnapshot) {
+	return snapshot.getText(0, snapshot.getLength());
 }
 
 export function createLanguage<T>(
