@@ -1,5 +1,5 @@
 import type { HoverParams, SelectionRangeParams } from '@volar/language-server';
-import { type MappedPosition, SpanMap, SpanMapFeature, SpanMapFidelity, SpanMapKind } from '@volar/source-map';
+import { SpanMap, SpanMapFeature, SpanMapKind, type SpanMapSegment } from '@volar/source-map';
 import { type DocumentDiagnosticParams, type LabsInfo, TextDocument } from '@volar/vscode';
 import * as vscode from 'vscode';
 import { VOLAR_VIRTUAL_CODE_SCHEME } from '../views/virtualCodesView';
@@ -110,8 +110,11 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 					return;
 				}
 				const [sourceUri, map] = source;
-				const mapped = map.virtualToOriginalPositions(document.offsetAt(position))[0];
-				if (!mapped) {
+				const offset = document.offsetAt(position);
+				const segment = map.segments.find(({ virtualStart, virtualEnd }) =>
+					virtualStart <= offset && offset <= virtualEnd
+				);
+				if (!segment) {
 					return;
 				}
 				return new vscode.Hover(
@@ -120,7 +123,11 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 						'',
 						'',
 						'```json',
-						JSON.stringify(describeMappedPosition(mapped), null, 2),
+						JSON.stringify(
+							{ position: map.virtualToOriginalPosition(offset).position, segment: describeSegment(segment) },
+							null,
+							2,
+						),
 						'```',
 					].join('\n'),
 				);
@@ -253,48 +260,31 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 						const startOffset = vscode.window.activeTextEditor.document.offsetAt(selection.start);
 						const endOffset = vscode.window.activeTextEditor.document.offsetAt(selection.end);
 
-						if (vscode.window.activeTextEditor === sourceEditor) {
-							const mappedStarts = map.originalToVirtualPositions(startOffset);
-							const mappedEnds = map.originalToVirtualPositions(endOffset);
-
-							sourceEditor.setDecorations(
-								mappingSelectionDecorationType,
-								mappedStarts.map(({ segment }) => toOriginalRange(segment.originalStart, segment.originalEnd)),
+						const side = vscode.window.activeTextEditor === sourceEditor ? 'original' : 'virtual';
+						if (side === 'original' || vscode.window.activeTextEditor === virtualEditor) {
+							const selected = map.segments.filter(segment =>
+								segment[`${side}Start`] <= startOffset && startOffset <= segment[`${side}End`]
 							);
-
-							virtualRanges2 = mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd));
-							virtualRanges3 = mappedStarts.map(({ position, segment }) =>
-								toVirtualRange(
-									position,
-									mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
-								)
-							);
-
-							if (virtualRanges3.length) {
-								virtualEditor.revealRange(virtualRanges3[0]);
-							}
-						}
-						else if (vscode.window.activeTextEditor === virtualEditor) {
-							const mappedStarts = map.virtualToOriginalPositions(startOffset);
-							const mappedEnds = map.virtualToOriginalPositions(endOffset);
-
-							const sourceRanges2 = mappedStarts.map(({ segment }) =>
+							const originalSegments = selected.map(segment =>
 								toOriginalRange(segment.originalStart, segment.originalEnd)
 							);
-							const sourceRanges3 = mappedStarts.map(({ position, segment }) =>
-								toOriginalRange(
-									position,
-									mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
-								)
-							);
+							const mappedRanges = selected.map(segment => mapSelection(segment, side, startOffset, endOffset));
 
-							sourceEditor.setDecorations(mappingSelectionDecorationType, sourceRanges2);
-							sourceEditor.setDecorations(mappingCursorDecorationType, sourceRanges3);
+							sourceEditor.setDecorations(mappingSelectionDecorationType, originalSegments);
+							virtualRanges2 = selected.map(segment => toVirtualRange(segment.virtualStart, segment.virtualEnd));
 
-							virtualRanges2 = mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd));
-
-							if (sourceRanges3.length) {
-								sourceEditor.revealRange(sourceRanges3[0]);
+							if (side === 'original') {
+								virtualRanges3 = mappedRanges.map(([start, end]) => toVirtualRange(start, end));
+								if (virtualRanges3.length) {
+									virtualEditor.revealRange(virtualRanges3[0]);
+								}
+							}
+							else {
+								const originalRanges = mappedRanges.map(([start, end]) => toOriginalRange(start, end));
+								sourceEditor.setDecorations(mappingCursorDecorationType, originalRanges);
+								if (originalRanges.length) {
+									sourceEditor.revealRange(originalRanges[0]);
+								}
 							}
 						}
 					}
@@ -313,15 +303,27 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	}
 }
 
-function describeMappedPosition({ position, fidelity, segment }: MappedPosition) {
+/** The other side of a selection that starts in `segment`; only its start, if it ends outside of it. */
+function mapSelection(segment: SpanMapSegment, side: 'original' | 'virtual', start: number, end: number) {
+	const otherSide = side === 'original' ? 'virtual' : 'original';
+	const from = segment[`${side}Start`];
+	const to = segment[`${side}End`];
+	const otherFrom = segment[`${otherSide}Start`];
+	const otherTo = segment[`${otherSide}End`];
+	const mapOffset = (offset: number) => {
+		if (segment.kind === SpanMapKind.Verbatim) {
+			return Math.min(otherFrom + offset - from, otherTo);
+		}
+		return offset === to && offset !== from ? otherTo : otherFrom;
+	};
+	return [mapOffset(start), mapOffset(end <= to ? end : start)];
+}
+
+function describeSegment(segment: SpanMapSegment) {
 	return {
-		position,
-		fidelity: SpanMapFidelity[fidelity],
-		segment: {
-			...segment,
-			kind: SpanMapKind[segment.kind],
-			features: describeFeatures(segment.features),
-		},
+		...segment,
+		kind: SpanMapKind[segment.kind],
+		features: describeFeatures(segment.features ?? SpanMapFeature.All),
 	};
 }
 

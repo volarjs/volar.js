@@ -3,7 +3,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
-import { type DocumentsAndMap, getSourcePositions, getSourceRange } from './featureWorkers';
+import { type DocumentsAndMap, getSourcePosition, getSourceRange } from './featureWorkers';
 
 export function transformDocumentLinkTarget(_target: string, context: LanguageServiceContext) {
 	let target = URI.parse(_target);
@@ -49,11 +49,11 @@ export function transformDocumentLinkTarget(_target: string, context: LanguageSe
 			}
 		}
 		else {
-			for (const sourcePos of getSourcePositions(docs, { line: startLine, character: startCharacter })) {
+			const sourcePos = getSourcePosition(docs, { line: startLine, character: startCharacter });
+			if (sourcePos) {
 				target = target.with({
 					fragment: 'L' + (sourcePos.line + 1) + ',' + (sourcePos.character + 1),
 				});
-				break;
 			}
 		}
 	}

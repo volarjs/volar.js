@@ -17,11 +17,12 @@ interface SpanMapSegment {
 }
 ```
 
-Ranges are half-open (`[start, end)`).
+Ranges are half-open (`[start, end)`). The segments of one map are disjoint in the virtual text and lie inside both texts, in
+any order; `getSegmentError(segments, virtualLength, originalLength)` says what is wrong if they are not. One original range
+can have several virtual ranges.
 
-- `SpanMapKind.Verbatim`: offsets inside the spans map 1:1, clamped to the other span.
-- `SpanMapKind.Atom`: the spans map as a whole. An edge maps to the edge; an offset inside maps to the start, or to
-  the end for the end of a range; a range inside one maps to the whole other span.
+- `SpanMapKind.Verbatim`: offsets inside the spans map 1:1.
+- `SpanMapKind.Atom`: the spans map as a whole. An offset inside maps to the start, a range inside to the whole other span.
 - `SpanMapKind.Alias`: maps as `Atom`. It exists for parity with TS.
 - `features`: the `SpanMapFeature` bits of the language features that the segment takes part in.
 
@@ -40,22 +41,39 @@ const segment: SpanMapSegment = {
 
 ```ts
 const map = new SpanMap(segments);
-map.virtualToOriginalPositions(position, feature?): MappedPosition[];
-map.originalToVirtualPositions(position, feature?): MappedPosition[];
-map.virtualToOriginalSpans(start, end, feature?): MappedRange[];
-map.originalToVirtualSpans(start, end, feature?): MappedRange[];
+map.virtualToOriginalPosition(position): MappedPosition;
+map.virtualToOriginalPositionForFeature(position, feature): MappedPosition;
+map.virtualToOriginalSpan({ pos, end }): MappedRange;
+map.virtualToOriginalSpanForFeature({ pos, end }, feature): MappedRange;
+map.originalToVirtualPositions(position, feature): readonly MappedPosition[];
+map.originalToVirtualSpans({ pos, end }, feature): readonly MappedRange[];
+
+interface MappedPosition { position: number; fidelity: SpanMapFidelity }
+interface MappedRange { range: { pos: number; end: number }; fidelity: SpanMapFidelity }
 ```
 
-- Every method returns every candidate, in segment order. Text outside every segment maps to nothing.
-- A position maps through each segment that contains it, its end included.
-- A range maps through each segment that contains it, with the fidelity `Exact` (verbatim) or `Atom`. If no segment
-  contains it, it maps from a segment of its start to the nearest segment of its end, with the fidelity
-  `Approximate`; callers that edit text (rename) reject `Approximate`.
-- `feature` selects the segments that share one of its bits; every segment if it is omitted.
-- `map.segments` are the segments with omitted `features` as `SpanMapFeature.All`.
+Every method answers as the one of the same name of `SpanMap` of `typescript/ast`; a test compares the two. This package does
+not depend on `typescript`.
 
-Unlike `SpanMap` of TS, `virtualToOriginal*` return every candidate rather than one, and a gap maps to nothing
-rather than to an insertion point.
+From virtual to original there is one result, and its `fidelity` says what it is worth:
+
+| `SpanMapFidelity` | |
+|---|---|
+| `Exact` | inside one verbatim segment |
+| `Atom` | inside one atom or alias |
+| `Approximate` | a range over several segments, or partly outside of them |
+| `None` | outside of every segment: the end of the segment before it, or 0. `...ForFeature` gives it too, if the text is not covered by segments that take part in `feature` |
+
+- The end of a segment does not belong to it, except for the last segment.
+
+From original to virtual there are any number of results, in virtual order; none if no segment that takes part in `feature`
+has the place.
+
+- The end of a segment belongs to it.
+- A range that no single segment contains maps from a segment of its start to the nearest segment of its last character, as
+  `Approximate`. If one of these ranges contains another, only the smaller one is a result.
+
+`map.segments` are the segments sorted by virtual start, with omitted `features` as `SpanMapFeature.All`.
 
 ## License
 

@@ -1,4 +1,4 @@
-import { defaultMapperFactory, forEachEmbeddedCode } from '@volar/language-core';
+import { defaultMapperFactory, forEachEmbeddedCode, SpanMapKind } from '@volar/language-core';
 import * as _ from '@volar/language-server/node';
 import { ok as assert } from 'assert';
 import * as cp from 'child_process';
@@ -481,37 +481,30 @@ export function* printSnapshot(
 
 	let lineOffset = 0;
 
-	const map = defaultMapperFactory(file.mappings);
+	const { segments } = defaultMapperFactory(file.mappings);
 
 	for (let i = 0; i < virtualCodeLines.length; i++) {
 		const line = virtualCodeLines[i];
 		const lineHead = `[${i + 1}]`;
 		yield [lineHead, normalizeLogText(line)].join(' ');
 		const logs: {
-			mapping: _.NormalizedSpanMapSegment;
 			line: string;
 			lineOffset: number;
 			sourceOffset: number;
-			generatedOffset: number;
 			length: number;
 		}[] = [];
-		for (let offset = 0; offset < line.length; offset++) {
-			for (const { position: sourceOffset, segment: mapping } of map.virtualToOriginalPositions(lineOffset + offset)) {
-				let log = logs.find(log => log.mapping === mapping && log.lineOffset + log.length + 1 === offset);
-				if (log) {
-					log.length++;
-				}
-				else {
-					log = {
-						mapping,
-						line,
-						lineOffset: offset,
-						sourceOffset: sourceOffset,
-						generatedOffset: offset,
-						length: 0,
-					};
-					logs.push(log);
-				}
+		for (const { virtualStart, virtualEnd, originalStart, originalEnd, kind } of segments) {
+			const start = Math.max(virtualStart, lineOffset);
+			const end = Math.min(virtualEnd, lineOffset + line.length - 1);
+			if (start <= end) {
+				logs.push({
+					line,
+					lineOffset: start - lineOffset,
+					sourceOffset: kind === SpanMapKind.Verbatim
+						? Math.min(originalStart + start - virtualStart, originalEnd)
+						: originalStart,
+					length: end - start,
+				});
 			}
 		}
 		for (const log of logs.reverse()) {

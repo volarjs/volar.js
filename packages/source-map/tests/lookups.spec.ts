@@ -1,278 +1,89 @@
 import { describe, expect, test } from 'vitest';
-import { SpanMap, SpanMapFeature, SpanMapFidelity, SpanMapKind, type SpanMapSegment } from '../lib/spanMap';
+import { getSegmentError, SpanMap, SpanMapFeature, SpanMapFidelity, SpanMapKind, type SpanMapSegment } from '../index';
 
-const source = `{{data?.icon?.toString()}}`;
-const generated =
-	`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`;
+const { Verbatim, Atom, Alias } = SpanMapKind;
+const { All, Hover, Rename, None } = SpanMapFeature;
 
-function at(text: string, marked: string) {
-	const offset = marked.indexOf('|');
-	expect(marked.replace('|', '')).toBe(text);
-	return offset;
-}
-
-function verbatim(originalStart: number, virtualStart: number, length: number, features = 0): SpanMapSegment {
+function segment(
+	virtual: [start: number, end: number],
+	original: [start: number, end: number],
+	kind = Verbatim,
+	features?: SpanMapFeature,
+): SpanMapSegment {
 	return {
-		virtualStart,
-		virtualEnd: virtualStart + length,
-		originalStart,
-		originalEnd: originalStart + length,
-		kind: SpanMapKind.Verbatim,
+		virtualStart: virtual[0],
+		virtualEnd: virtual[1],
+		originalStart: original[0],
+		originalEnd: original[1],
+		kind,
 		features,
 	};
 }
 
-function atom(originalStart: number, originalEnd: number, virtualStart: number, virtualEnd: number): SpanMapSegment {
-	return { virtualStart, virtualEnd, originalStart, originalEnd, kind: SpanMapKind.Atom, features: 0 };
-}
-
-function ranges(mapped: { start: number; end: number }[]) {
-	return mapped.map(({ start, end }) => [start, end]);
-}
-
 describe('SpanMap', () => {
-	test('Angular template', () => {
-		const map = new SpanMap([
-			verbatim(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.|data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				`data`.length,
-			),
-			verbatim(
-				at(source, `{{data?.|icon?.toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.|icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				`icon`.length,
-			),
-			verbatim(
-				at(source, `{{data?.icon?.|toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.|toString : undefined))!() : undefined)`,
-				),
-				`toString`.length,
-			),
-			verbatim(
-				at(source, `{{data?.icon?.toString|()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))!|() : undefined)`,
-				),
-				`()`.length,
-			),
-			atom(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon|?.toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? (|(null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)|!.toString : undefined))!() : undefined)`,
-				),
-			),
-			atom(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon?.toString|()}}`),
-				at(
-					generated,
-					`(null as any ? (|(null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))|!() : undefined)`,
-				),
-			),
-			atom(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon?.toString()|}}`),
-				0,
-				generated.length,
-			),
-		]);
-
-		expect(ranges(
-			map.originalToVirtualSpans(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data|?.icon?.toString()}}`),
-			).filter(mapped => mapped.fidelity !== SpanMapFidelity.Approximate),
-		)).toEqual([
-			[
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.|data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data|)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-			],
-			[
-				at(
-					generated,
-					`(null as any ? ((null as any ? (|(null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)|!.toString : undefined))!() : undefined)`,
-				),
-			],
-			[
-				at(
-					generated,
-					`(null as any ? (|(null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))|!() : undefined)`,
-				),
-			],
-			[0, generated.length],
-		]);
-
-		expect(ranges(
-			map.originalToVirtualSpans(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon|?.toString()}}`),
-			).filter(mapped => mapped.fidelity !== SpanMapFidelity.Approximate),
-		)).toEqual([
-			[
-				at(
-					generated,
-					`(null as any ? ((null as any ? (|(null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)|!.toString : undefined))!() : undefined)`,
-				),
-			],
-			[
-				at(
-					generated,
-					`(null as any ? (|(null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)!.toString : undefined))|!() : undefined)`,
-				),
-			],
-			[0, generated.length],
-		]);
-
-		expect(ranges(
-			map.originalToVirtualSpans(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon?.toString()|}}`),
-			).filter(mapped => mapped.fidelity !== SpanMapFidelity.Approximate),
-		)).toEqual([
-			[0, generated.length],
-		]);
+	test('sorts the segments, and takes omitted features as all of them', () => {
+		const map = new SpanMap([segment([10, 13], [5, 8], Verbatim, Hover), segment([0, 3], [0, 3])]);
+		expect(map.segments.map(({ virtualStart, features }) => [virtualStart, features])).toEqual([[0, All], [10, Hover]]);
 	});
 
-	test('Angular template - approximate', () => {
-		const map = new SpanMap([
-			verbatim(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? (|(null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				0,
-			),
-			verbatim(
-				at(source, `{{data?.icon|?.toString()}}`),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)|!.toString : undefined))!() : undefined)`,
-				),
-				0,
-			),
-		]);
-
-		expect(ranges(
-			map.originalToVirtualSpans(
-				at(source, `{{|data?.icon?.toString()}}`),
-				at(source, `{{data?.icon|?.toString()}}`),
-			).filter(mapped => mapped.fidelity !== SpanMapFidelity.Approximate),
-		)).toEqual([]);
-
-		expect(ranges(map.originalToVirtualSpans(
-			at(source, `{{|data?.icon?.toString()}}`),
-			at(source, `{{data?.icon|?.toString()}}`),
-		))).toEqual([
-			[
-				at(
-					generated,
-					`(null as any ? ((null as any ? (|(null as any ? (this.data)!.icon : undefined)!.toString : undefined))!() : undefined)`,
-				),
-				at(
-					generated,
-					`(null as any ? ((null as any ? ((null as any ? (this.data)!.icon : undefined)|!.toString : undefined))!() : undefined)`,
-				),
-			],
-		]);
+	test('maps a gap to the end of the segment before it, as None', () => {
+		const map = new SpanMap([segment([2, 5], [0, 3]), segment([10, 13], [5, 8])]);
+		expect(map.virtualToOriginalPosition(1)).toEqual({ position: 0, fidelity: SpanMapFidelity.None });
+		expect(map.virtualToOriginalPosition(7)).toEqual({ position: 3, fidelity: SpanMapFidelity.None });
+		expect(map.virtualToOriginalSpan({ pos: 6, end: 8 })).toEqual({
+			range: { pos: 3, end: 3 },
+			fidelity: SpanMapFidelity.None,
+		});
+		expect(map.originalToVirtualPositions(4, All)).toEqual([]);
+		expect(new SpanMap([]).originalToVirtualPositions(0, All)).toEqual([]);
 	});
 
-	test('atom points clamp to the edges', () => {
-		const map = new SpanMap([
-			{ virtualStart: 10, virtualEnd: 16, originalStart: 0, originalEnd: 7, kind: SpanMapKind.Atom },
-		]);
-		const positions = (mapped: { position: number }[]) => mapped.map(({ position }) => position);
-
-		expect(positions(map.originalToVirtualPositions(0))).toEqual([10]);
-		expect(positions(map.originalToVirtualPositions(3))).toEqual([10]);
-		expect(positions(map.originalToVirtualPositions(7))).toEqual([16]);
-		expect(positions(map.virtualToOriginalPositions(13))).toEqual([0]);
-		expect(map.virtualToOriginalPositions(13)[0]!.fidelity).toBe(SpanMapFidelity.Atom);
-		expect(ranges(map.virtualToOriginalSpans(11, 13))).toEqual([[0, 7]]);
-		expect(ranges(map.originalToVirtualSpans(2, 2))).toEqual([[10, 16]]);
+	test('maps an atom or an alias as a whole', () => {
+		for (const kind of [Atom, Alias]) {
+			const map = new SpanMap([segment([10, 16], [0, 7], kind)]);
+			expect(map.originalToVirtualPositions(3, All)).toEqual([{ position: 10, fidelity: SpanMapFidelity.Atom }]);
+			expect(map.originalToVirtualPositions(7, All)).toEqual([{ position: 16, fidelity: SpanMapFidelity.Atom }]);
+			expect(map.virtualToOriginalSpan({ pos: 11, end: 13 })).toEqual({
+				range: { pos: 0, end: 7 },
+				fidelity: SpanMapFidelity.Atom,
+			});
+		}
 	});
 
-	test('maps an alias as an atom', () => {
+	test('maps through the segments that take part in the feature', () => {
 		const map = new SpanMap([
-			{ virtualStart: 11, virtualEnd: 14, originalStart: 1, originalEnd: 10, kind: SpanMapKind.Alias },
+			segment([0, 5], [0, 5], Verbatim, Hover),
+			segment([10, 15], [0, 5], Verbatim, Rename),
+			segment([20, 25], [0, 5]),
+			segment([30, 35], [0, 5], Verbatim, None),
 		]);
-		expect(map.originalToVirtualPositions(5).map(({ position }) => position)).toEqual([11]);
-		expect(ranges(map.originalToVirtualSpans(5, 6))).toEqual([[11, 14]]);
+		const positions = (feature: SpanMapFeature) =>
+			map.originalToVirtualPositions(2, feature).map(({ position }) => position);
+		expect(positions(Rename)).toEqual([12, 22]);
+		expect(positions(All)).toEqual([2, 12, 22]);
+		expect(map.virtualToOriginalPositionForFeature(12, Hover).fidelity).toBe(SpanMapFidelity.None);
+		expect(map.virtualToOriginalPositionForFeature(12, Rename).fidelity).toBe(SpanMapFidelity.Exact);
+	});
+});
+
+describe('getSegmentError', () => {
+	test('accepts segments in virtual order that map any part of the source, more than once too', () => {
+		expect(getSegmentError([segment([0, 3], [5, 8]), segment([3, 6], [5, 8]), segment([6, 6], [0, 0])], 6, 8))
+			.toBeUndefined();
 	});
 
-	test('maps a verbatim position exactly, clamped to the other span', () => {
-		const map = new SpanMap([
-			{ virtualStart: 11, virtualEnd: 20, originalStart: 1, originalEnd: 10, kind: SpanMapKind.Verbatim },
-			{ virtualStart: 30, virtualEnd: 32, originalStart: 20, originalEnd: 25, kind: SpanMapKind.Verbatim },
-		]);
-		expect(map.originalToVirtualPositions(5)).toMatchObject([{ position: 15, fidelity: SpanMapFidelity.Exact }]);
-		expect(map.originalToVirtualPositions(1).map(({ position }) => position)).toEqual([11]);
-		expect(map.originalToVirtualPositions(10).map(({ position }) => position)).toEqual([20]);
-		expect(map.originalToVirtualPositions(24).map(({ position }) => position)).toEqual([32]);
+	test('names a segment that overlaps another one', () => {
+		expect(getSegmentError([segment([0, 5], [0, 5]), segment([4, 6], [5, 7])], 10, 10)).toBe(
+			'the segment { virtualStart: 4, virtualEnd: 6, originalStart: 5, originalEnd: 7 } overlaps '
+				+ 'the segment { virtualStart: 0, virtualEnd: 5, originalStart: 0, originalEnd: 5 } in the generated text',
+		);
 	});
 
-	test('maps a gap to nothing', () => {
-		const map = new SpanMap([
-			{ virtualStart: 0, virtualEnd: 3, originalStart: 0, originalEnd: 3, kind: SpanMapKind.Verbatim },
-			{ virtualStart: 10, virtualEnd: 13, originalStart: 5, originalEnd: 8, kind: SpanMapKind.Verbatim },
-		]);
-		expect(map.virtualToOriginalPositions(5)).toEqual([]);
-		expect(map.originalToVirtualPositions(4)).toEqual([]);
-		expect(new SpanMap([]).originalToVirtualPositions(0)).toEqual([]);
-	});
-
-	test('filters by features', () => {
-		const map = new SpanMap([
-			verbatim(0, 0, 5, SpanMapFeature.Hover),
-			verbatim(0, 10, 5, SpanMapFeature.Rename),
-			{ virtualStart: 20, virtualEnd: 25, originalStart: 0, originalEnd: 5, kind: SpanMapKind.Verbatim },
-		]);
-
-		expect(map.originalToVirtualPositions(2, SpanMapFeature.Rename).map(({ position }) => position))
-			.toEqual([12, 22]);
-		expect(map.originalToVirtualPositions(2).map(({ position }) => position)).toEqual([2, 12, 22]);
-		expect(map.segments[2]!.features).toBe(SpanMapFeature.All);
+	test('names a segment outside one of the texts', () => {
+		expect(getSegmentError([segment([0, 11], [0, 5])], 10, 10)).toContain('is outside the generated text');
+		expect(getSegmentError([segment([0, 5], [0, 11])], 10, 10)).toContain('is outside the source text');
+		expect(getSegmentError([segment([0, 5], [-1, 4])], 10, 10)).toContain('is outside the source text');
+		expect(getSegmentError([segment([3, 2], [0, 1])], 10, 10)).toContain('is outside the generated text');
+		expect(getSegmentError([segment([0, 5], [NaN, 5])], 10, 10)).toContain('is outside the source text');
 	});
 });

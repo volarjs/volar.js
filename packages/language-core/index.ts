@@ -3,7 +3,7 @@ export * from './lib/editor';
 export * from './lib/types';
 export * from './lib/utils';
 
-import { SpanMap } from '@volar/source-map';
+import { getSegmentError, SpanMap } from '@volar/source-map';
 import type {
 	IScriptSnapshot,
 	Language,
@@ -15,6 +15,21 @@ import type {
 } from './lib/types';
 
 export const defaultMapperFactory: MapperFactory = segments => new SpanMap(segments);
+
+/** The map between `virtualCode` and `sourceSnapshot`, the text that the script `scriptId` had when it was generated. */
+export function createMapper<T>(
+	mapperFactory: MapperFactory,
+	scriptId: T,
+	sourceSnapshot: IScriptSnapshot,
+	virtualCode: VirtualCode,
+) {
+	const map = mapperFactory(virtualCode.mappings);
+	const error = getSegmentError(map.segments, virtualCode.snapshot.getLength(), sourceSnapshot.getLength());
+	if (error) {
+		throw new Error(`Invalid mappings of the virtual code "${virtualCode.id}" of ${scriptId}: ${error}.`);
+	}
+	return map;
+}
 
 export function createLanguage<T>(
 	plugins: LanguagePlugin<T>[],
@@ -128,7 +143,7 @@ export function createLanguage<T>(
 				if (!mapCache.has(sourceScript.snapshot)) {
 					mapCache.set(
 						sourceScript.snapshot,
-						language.mapperFactory(virtualCode.mappings),
+						createMapper(language.mapperFactory, sourceScript.id, sourceScript.snapshot, virtualCode),
 					);
 				}
 				return mapCache.get(sourceScript.snapshot)!;

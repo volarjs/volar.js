@@ -8,7 +8,6 @@ import {
 	type DocumentsAndMap,
 	getGeneratedPositions,
 	getSourceRange,
-	getSourceRanges,
 	languageFeatureWorker,
 } from '../utils/featureWorkers';
 
@@ -32,12 +31,7 @@ export function register(
 			(data, map) =>
 				data.map(link => {
 					if (link.originSelectionRange && map) {
-						const originSelectionRange = toSourcePositionPreferSurroundedPosition(
-							map,
-							link.originSelectionRange,
-							position,
-						);
-
+						const originSelectionRange = getSourceRange(map, link.originSelectionRange);
 						if (!originSelectionRange) {
 							return;
 						}
@@ -94,28 +88,4 @@ export function register(
 			arr => dedupe.withLocationLinks(arr.flat()),
 		);
 	};
-}
-
-function toSourcePositionPreferSurroundedPosition(
-	docs: DocumentsAndMap,
-	mappedRange: vscode.Range,
-	position: vscode.Position,
-) {
-	let result: vscode.Range | undefined;
-
-	for (const range of getSourceRanges(docs, mappedRange)) {
-		if (!result) {
-			result = range;
-		}
-		if (
-			(range.start.line < position.line
-				|| (range.start.line === position.line && range.start.character <= position.character))
-			&& (range.end.line > position.line
-				|| (range.end.line === position.line && range.end.character >= position.character))
-		) {
-			return range;
-		}
-	}
-
-	return result;
 }

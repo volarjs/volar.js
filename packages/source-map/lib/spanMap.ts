@@ -1,5 +1,3 @@
-import { binarySearch } from './binarySearch';
-
 export enum SpanMapKind {
 	Verbatim = 0,
 	Atom = 1,
@@ -38,7 +36,10 @@ export enum SpanMapFidelity {
 	None = 3,
 }
 
-/** A half-open virtual range mapped to a half-open original range, as `SpanMapSegment` of TS 7.1. */
+/**
+ * A half-open virtual range mapped to a half-open original range, as `SpanMapSegment` of TS 7.1. The segments of one map
+ * are disjoint in the virtual text and lie inside both texts.
+ */
 export interface SpanMapSegment {
 	readonly virtualStart: number;
 	readonly virtualEnd: number;
@@ -52,164 +53,266 @@ export interface SpanMapSegment {
 /** A segment of a `SpanMap`, its omitted `features` as `SpanMapFeature.All`. */
 export type NormalizedSpanMapSegment = SpanMapSegment & { readonly features: SpanMapFeature };
 
+export interface TextRange {
+	readonly pos: number;
+	readonly end: number;
+}
+
 export interface MappedPosition {
 	readonly position: number;
 	readonly fidelity: SpanMapFidelity;
-	readonly segment: NormalizedSpanMapSegment;
 }
 
 export interface MappedRange {
-	readonly start: number;
-	readonly end: number;
-	/** `Approximate` if `start` and `end` map through different segments. */
+	readonly range: TextRange;
 	readonly fidelity: SpanMapFidelity;
-	readonly segments: readonly [start: NormalizedSpanMapSegment, end: NormalizedSpanMapSegment];
 }
 
-type Side = 'virtual' | 'original';
-
-interface SideIndex {
-	offsets: number[];
-	segments: Set<NormalizedSpanMapSegment>[];
+interface VirtualLocation {
+	/** The segment that contains a position, or the last one before it. */
+	segment: NormalizedSpanMapSegment | undefined;
+	index: number;
+	inside: boolean;
 }
 
-/**
- * Maps positions and ranges between virtual and original text, every candidate of each. A position maps through
- * every segment that contains it, its end included; a range maps through one segment that contains it or, if none
- * does, from a segment of its start to a segment of its end, as `Approximate`. Text outside every segment maps to
- * nothing. `feature` selects the segments that share one of its bits; all segments if omitted.
- */
+/** Maps between virtual and original text with the methods and the results of `SpanMap` of `typescript/ast`. */
 export class SpanMap {
+	/** Sorted by virtual start. */
 	readonly segments: readonly NormalizedSpanMapSegment[];
-	private virtualIndex: SideIndex | undefined;
-	private originalIndex: SideIndex | undefined;
+	private originalIndex: OriginalIndex | undefined;
 
 	constructor(segments: readonly SpanMapSegment[]) {
-		this.segments = segments.map(segment => ({ ...segment, features: segment.features ?? SpanMapFeature.All }));
+		this.segments = segments
+			.map(segment => ({ ...segment, features: segment.features ?? SpanMapFeature.All }))
+			.sort((a, b) => a.virtualStart - b.virtualStart);
 	}
 
-	virtualToOriginalPositions(position: number, feature?: SpanMapFeature): MappedPosition[] {
-		return this.mapPosition(position, 'virtual', feature, false);
+	/** The place of a virtual position. Text outside every segment has the end of the segment before it, and `None`. */
+	virtualToOriginalPosition(position: number): MappedPosition {
+		const { range, fidelity } = this.virtualToOriginalSpan({ pos: position, end: position });
+		return { position: range.pos, fidelity };
 	}
 
-	originalToVirtualPositions(position: number, feature?: SpanMapFeature): MappedPosition[] {
-		return this.mapPosition(position, 'original', feature, false);
+	/** As `virtualToOriginalPosition`, with `None` if the segment does not take part in `feature`. */
+	virtualToOriginalPositionForFeature(position: number, feature: SpanMapFeature): MappedPosition {
+		const { segment, inside } = this.locate(position);
+		const mapped = this.virtualToOriginalPosition(position);
+		return inside && segment!.features & feature ? mapped : { ...mapped, fidelity: SpanMapFidelity.None };
 	}
 
-	virtualToOriginalSpans(start: number, end: number, feature?: SpanMapFeature): MappedRange[] {
-		return this.mapRange(start, end, 'virtual', feature);
+	/**
+	 * The place of a virtual range: `Exact` or `Atom` inside one segment, `None` inside one gap, else `Approximate`,
+	 * where an edge in a gap has the end of the segment before it.
+	 */
+	virtualToOriginalSpan(range: TextRange): MappedRange {
+		const pos = range.pos;
+		const end = Math.max(range.end, pos);
+		const first = this.locate(pos);
+		if (pos === end) {
+			const position = toOriginal(pos, first, false);
+			return { range: { pos: position, end: position }, fidelity: fidelityOf(first) };
+		}
+		const last = this.locate(end - 1);
+		const mappedPos = toOriginal(pos, first, false);
+		return {
+			range: { pos: mappedPos, end: Math.max(mappedPos, toOriginal(end, last, true)) },
+			fidelity: first.index === last.index && first.inside === last.inside
+				? fidelityOf(first)
+				: SpanMapFidelity.Approximate,
+		};
 	}
 
-	originalToVirtualSpans(start: number, end: number, feature?: SpanMapFeature): MappedRange[] {
-		return this.mapRange(start, end, 'original', feature);
+	/** As `virtualToOriginalSpan`, with `None` unless segments that take part in `feature` cover the range without a gap. */
+	virtualToOriginalSpanForFeature(range: TextRange, feature: SpanMapFeature): MappedRange {
+		const mapped = this.virtualToOriginalSpan(range);
+		return this.isCovered(range, feature) ? mapped : { ...mapped, fidelity: SpanMapFidelity.None };
 	}
 
-	private mapPosition(position: number, from: Side, feature: SpanMapFeature | undefined, preferEnd: boolean) {
-		const index = this.getIndex(from);
+	/**
+	 * Every virtual place of an original position, in virtual order, through the segments that take part in `feature`.
+	 * The end of a segment belongs to it.
+	 */
+	originalToVirtualPositions(position: number, feature: SpanMapFeature): readonly MappedPosition[] {
 		const results: MappedPosition[] = [];
-		if (!index.offsets.length) {
-			return results;
-		}
-		const { low, high } = binarySearch(index.offsets, position);
-		const visited = new Set<NormalizedSpanMapSegment>();
-		for (let i = low; i <= high; i++) {
-			for (const segment of index.segments[i]!) {
-				if (visited.has(segment)) {
-					continue;
-				}
-				visited.add(segment);
-				if (feature !== undefined && !(segment.features & feature)) {
-					continue;
-				}
-				const mapped = translate(position, segment, from, preferEnd);
-				if (mapped !== undefined) {
-					results.push({
-						position: mapped,
-						fidelity: segment.kind === SpanMapKind.Verbatim ? SpanMapFidelity.Exact : SpanMapFidelity.Atom,
-						segment,
-					});
-				}
+		for (const segment of this.segmentsAtOriginal(position, true)) {
+			if (!(segment.features & feature)) {
+				continue;
+			}
+			const atEnd = position === segment.originalEnd && position !== segment.originalStart;
+			const mapped = {
+				position: toVirtual(position, segment, atEnd),
+				fidelity: segment.kind === SpanMapKind.Verbatim ? SpanMapFidelity.Exact : SpanMapFidelity.Atom,
+			};
+			if (!results.some(other => other.position === mapped.position && other.fidelity === mapped.fidelity)) {
+				results.push(mapped);
 			}
 		}
-		return results;
+		return results.sort((a, b) => a.position - b.position);
 	}
 
-	private mapRange(start: number, end: number, from: Side, feature: SpanMapFeature | undefined) {
-		const starts = this.mapPosition(start, from, feature, false);
+	/**
+	 * Every virtual place of an original range, in virtual order. If no segment that takes part in `feature` contains the
+	 * whole range, the smallest ranges from a segment of its start to a segment of its last character, as `Approximate`.
+	 */
+	originalToVirtualSpans(range: TextRange, feature: SpanMapFeature): readonly MappedRange[] {
+		const pos = range.pos;
+		const end = Math.max(range.end, pos);
+		if (pos === end) {
+			return this.originalToVirtualPositions(pos, feature)
+				.map(({ position, fidelity }) => ({ range: { pos: position, end: position }, fidelity }));
+		}
+		const firsts = this.segmentsAtOriginal(pos, false).filter(segment => segment.features & feature);
+		const whole = firsts.filter(segment => end <= segment.originalEnd);
+		if (whole.length) {
+			return whole
+				.map(segment => ({
+					range: { pos: toVirtual(pos, segment, false), end: toVirtual(end, segment, true) },
+					fidelity: segment.kind === SpanMapKind.Verbatim ? SpanMapFidelity.Exact : SpanMapFidelity.Atom,
+				}))
+				.sort((a, b) => a.range.pos - b.range.pos);
+		}
+		const starts = firsts.map(segment => toVirtual(pos, segment, false)).sort((a, b) => a - b);
+		const ends = this.segmentsAtOriginal(end - 1, false)
+			.filter(segment => segment.features & feature)
+			.map(segment => toVirtual(end, segment, true))
+			.sort((a, b) => a - b);
 		const results: MappedRange[] = [];
-		for (const { position, fidelity, segment } of starts) {
-			const mappedEnd = translate(end, segment, from, true);
-			if (mappedEnd !== undefined) {
-				results.push({ start: position, end: mappedEnd, fidelity, segments: [segment, segment] });
+		starts.forEach((start, i) => {
+			const nearestEnd = ends.find(end => end >= start);
+			if (nearestEnd !== undefined && !(starts[i + 1] <= nearestEnd)) {
+				results.push({ range: { pos: start, end: nearestEnd }, fidelity: SpanMapFidelity.Approximate });
 			}
-		}
-		if (results.length) {
-			return results;
-		}
-		const ends = this.mapPosition(end, from, feature, true);
-		for (const mappedStart of starts) {
-			const mappedEnd = ends.find(mappedEnd => mappedEnd.position >= mappedStart.position);
-			if (mappedEnd) {
-				results.push({
-					start: mappedStart.position,
-					end: mappedEnd.position,
-					fidelity: SpanMapFidelity.Approximate,
-					segments: [mappedStart.segment, mappedEnd.segment],
-				});
-			}
-		}
+		});
 		return results;
 	}
 
-	private getIndex(side: Side) {
-		return side === 'virtual'
-			? this.virtualIndex ??= createIndex(this.segments, 'virtual')
-			: this.originalIndex ??= createIndex(this.segments, 'original');
+	/** The end of the last segment belongs to it, as no text follows; the end of another one does not. */
+	private locate(position: number): VirtualLocation {
+		const { segments } = this;
+		let index = partitionPoint(segments, segment => segment.virtualStart < position);
+		if (segments[index]?.virtualStart !== position) {
+			index--;
+		}
+		const segment = segments[index];
+		const inside = !!segment && (
+			segment.virtualStart === position
+			|| position < segment.virtualEnd
+			|| position === segment.virtualEnd && index === segments.length - 1
+		);
+		return { segment, index, inside };
+	}
+
+	private isCovered({ pos, end }: TextRange, feature: SpanMapFeature) {
+		let { segment, index, inside } = this.locate(pos);
+		if (!inside || !(segment!.features & feature)) {
+			return false;
+		}
+		while (pos < end) {
+			segment = this.segments[index++];
+			if (!segment || segment.virtualStart > pos || segment.virtualEnd <= pos || !(segment.features & feature)) {
+				return false;
+			}
+			pos = segment.virtualEnd;
+		}
+		return true;
+	}
+
+	/** The segments that contain an original position, and those that start at it, in original order. */
+	private segmentsAtOriginal(position: number, includeEnd: boolean) {
+		const { segments, maxEnds } = this.originalIndex ??= createOriginalIndex(this.segments);
+		const results: NormalizedSpanMapSegment[] = [];
+		for (
+			let i = partitionPoint(segments, segment => segment.originalStart <= position) - 1;
+			i >= 0 && maxEnds[i] >= position;
+			i--
+		) {
+			const { originalStart, originalEnd } = segments[i];
+			if (position < originalEnd || position === originalStart || includeEnd && position === originalEnd) {
+				results.push(segments[i]);
+			}
+		}
+		return results.reverse();
 	}
 }
 
-function createIndex(segments: readonly NormalizedSpanMapSegment[], side: Side): SideIndex {
-	const offsetSet = new Set<number>();
-	for (const segment of segments) {
-		const [start, end] = rangeOf(segment, side);
-		offsetSet.add(start);
-		offsetSet.add(end);
-	}
-	const offsets = [...offsetSet].sort((a, b) => a - b);
-	const buckets = offsets.map(() => new Set<NormalizedSpanMapSegment>());
-	for (const segment of segments) {
-		const [start, end] = rangeOf(segment, side);
-		const startIndex = binarySearch(offsets, start).match!;
-		const endIndex = binarySearch(offsets, end).match!;
-		for (let i = startIndex; i <= endIndex; i++) {
-			buckets[i]!.add(segment);
+interface OriginalIndex {
+	segments: readonly NormalizedSpanMapSegment[];
+	/** The largest original end up to each segment, which tells a search backwards when to stop. */
+	maxEnds: readonly number[];
+}
+
+function createOriginalIndex(segments: readonly NormalizedSpanMapSegment[]): OriginalIndex {
+	const sorted = [...segments].sort((a, b) =>
+		a.originalStart - b.originalStart || a.originalEnd - b.originalEnd || a.virtualStart - b.virtualStart
+	);
+	let maxEnd = 0;
+	return { segments: sorted, maxEnds: sorted.map(segment => maxEnd = Math.max(maxEnd, segment.originalEnd)) };
+}
+
+/** The number of leading items that `test` is true for. */
+function partitionPoint<T>(items: readonly T[], test: (item: T) => boolean) {
+	let low = 0;
+	let high = items.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (test(items[middle])) {
+			low = middle + 1;
+		}
+		else {
+			high = middle;
 		}
 	}
-	return { offsets, segments: buckets };
+	return low;
 }
 
-function rangeOf(segment: SpanMapSegment, side: Side): [start: number, end: number] {
-	return side === 'virtual'
-		? [segment.virtualStart, segment.virtualEnd]
-		: [segment.originalStart, segment.originalEnd];
-}
-
-function translate(position: number, segment: SpanMapSegment, from: Side, preferEnd: boolean) {
-	const [fromStart, fromEnd] = rangeOf(segment, from);
-	const [toStart, toEnd] = rangeOf(segment, from === 'virtual' ? 'original' : 'virtual');
-	const relative = position - fromStart;
-	if (relative < 0 || position > fromEnd) {
-		return;
+function fidelityOf({ segment, inside }: VirtualLocation) {
+	if (!inside) {
+		return SpanMapFidelity.None;
 	}
+	return segment!.kind === SpanMapKind.Verbatim ? SpanMapFidelity.Exact : SpanMapFidelity.Atom;
+}
+
+function toOriginal(position: number, { segment, inside }: VirtualLocation, isEnd: boolean) {
+	if (!segment || !inside) {
+		return segment?.originalEnd ?? 0;
+	}
+	const { virtualStart, originalStart, originalEnd } = segment;
 	if (segment.kind === SpanMapKind.Verbatim) {
-		return Math.min(toStart + relative, toEnd);
+		return Math.min(originalStart + position - virtualStart, originalEnd);
 	}
-	// an atom, or an alias, maps as a whole: its edges to the edges, its inside to the start or, for an end, the end
-	if (relative === 0 && (fromEnd > fromStart || !preferEnd)) {
-		return toStart;
+	return isEnd ? originalEnd : originalStart;
+}
+
+function toVirtual(position: number, segment: SpanMapSegment, isEnd: boolean) {
+	const { originalStart, virtualStart, virtualEnd } = segment;
+	if (segment.kind === SpanMapKind.Verbatim) {
+		return Math.min(virtualStart + position - originalStart, virtualEnd);
 	}
-	if (position === fromEnd || preferEnd) {
-		return toEnd;
+	return isEnd ? virtualEnd : virtualStart;
+}
+
+/** What is wrong with the `segments` of a `SpanMap` between two texts of these lengths; undefined if nothing is. */
+export function getSegmentError(
+	segments: readonly SpanMapSegment[],
+	virtualLength: number,
+	originalLength: number,
+): string | undefined {
+	let previous: SpanMapSegment | undefined;
+	for (const segment of segments) {
+		const { virtualStart, virtualEnd, originalStart, originalEnd } = segment;
+		if (!(0 <= virtualStart && virtualStart <= virtualEnd && virtualEnd <= virtualLength)) {
+			return `${describe(segment)} is outside the generated text, which has the length ${virtualLength}`;
+		}
+		if (!(0 <= originalStart && originalStart <= originalEnd && originalEnd <= originalLength)) {
+			return `${describe(segment)} is outside the source text, which has the length ${originalLength}`;
+		}
+		if (previous && virtualStart < previous.virtualEnd) {
+			return `${describe(segment)} overlaps ${describe(previous)} in the generated text`;
+		}
+		previous = segment;
 	}
-	return toStart;
+}
+
+function describe({ virtualStart, virtualEnd, originalStart, originalEnd }: SpanMapSegment) {
+	return `the segment { virtualStart: ${virtualStart}, virtualEnd: ${virtualEnd}, originalStart: ${originalStart}, originalEnd: ${originalEnd} }`;
 }

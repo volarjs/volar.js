@@ -1,13 +1,22 @@
 import type { SpanMap, SpanMapSegment } from '@volar/source-map';
 
-export type { MappedPosition, MappedRange, NormalizedSpanMapSegment, SpanMapSegment } from '@volar/source-map';
+export type {
+	MappedPosition,
+	MappedRange,
+	NormalizedSpanMapSegment,
+	SpanMapSegment,
+	TextRange,
+} from '@volar/source-map';
 
+/** Maps between a virtual code and its source. `SpanMap` of `typescript/ast` is one, and so is `SpanMap` of `@volar/source-map`. */
 export type Mapper = Pick<
 	SpanMap,
 	| 'segments'
-	| 'virtualToOriginalPositions'
+	| 'virtualToOriginalPosition'
+	| 'virtualToOriginalPositionForFeature'
+	| 'virtualToOriginalSpan'
+	| 'virtualToOriginalSpanForFeature'
 	| 'originalToVirtualPositions'
-	| 'virtualToOriginalSpans'
 	| 'originalToVirtualSpans'
 >;
 
@@ -48,6 +57,7 @@ export interface VirtualCode {
 	id: string;
 	languageId: string;
 	snapshot: IScriptSnapshot;
+	/** In any order, but disjoint in this code and inside both texts: `Language.maps.get` throws if they are not. */
 	mappings: SpanMapSegment[];
 	embeddedCodes?: VirtualCode[];
 }

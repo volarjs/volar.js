@@ -1,4 +1,5 @@
 import {
+	type MappedPosition,
 	type Mapper,
 	type SourceScript,
 	SpanMapFeature,
@@ -196,86 +197,94 @@ export function* forEachEmbeddedDocument(
 	}
 }
 
-/** The first source range of `range`, through a single segment, or approximate unless `fidelity` is stricter. */
+/**
+ * The source range of `range`; none if it maps with less than `fidelity`.
+ *
+ * Stricter than the map for a range over several segments: its first and its last character have to be in a segment that
+ * takes part in `feature`. The map gives an edge in generated text the nearest place in the source, which is a guess: an
+ * edit must not go there.
+ */
 export function getSourceRange(
-	docs: DocumentsAndMap,
-	range: vscode.Range,
-	feature?: SpanMapFeature,
-	fidelity = SpanMapFidelity.Approximate,
-) {
-	for (const result of getSourceRanges(docs, range, feature)) {
-		if (result.fidelity <= fidelity) {
-			return { start: result.start, end: result.end };
-		}
-	}
-}
-
-export function getGeneratedRange(
-	docs: DocumentsAndMap,
-	range: vscode.Range,
-	feature?: SpanMapFeature,
-) {
-	for (const result of getGeneratedRanges(docs, range, feature)) {
-		return { start: result.start, end: result.end };
-	}
-}
-
-export function* getSourceRanges(
 	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
 	range: vscode.Range,
 	feature?: SpanMapFeature,
-) {
-	for (
-		const mapped of map.virtualToOriginalSpans(
-			embeddedDocument.offsetAt(range.start),
-			embeddedDocument.offsetAt(range.end),
-			feature,
-		)
+	fidelity = SpanMapFidelity.Approximate,
+): vscode.Range | undefined {
+	const pos = embeddedDocument.offsetAt(range.start);
+	const end = embeddedDocument.offsetAt(range.end);
+	if (pos >= end) {
+		const mapped = toOriginalPosition(map, pos, feature);
+		if (mapped.fidelity <= fidelity && mapped.fidelity !== SpanMapFidelity.None) {
+			const position = sourceDocument.positionAt(mapped.position);
+			return { start: position, end: position };
+		}
+		return;
+	}
+	const mapped = map.virtualToOriginalSpan({ pos, end });
+	if (
+		mapped.fidelity <= fidelity
+		&& [pos, end - 1].every(position => lookUp(map, position, feature).fidelity !== SpanMapFidelity.None)
 	) {
-		yield {
-			start: sourceDocument.positionAt(mapped.start),
-			end: sourceDocument.positionAt(mapped.end),
-			fidelity: mapped.fidelity,
+		return {
+			start: sourceDocument.positionAt(mapped.range.pos),
+			end: sourceDocument.positionAt(mapped.range.end),
 		};
+	}
+}
+
+export function getSourcePosition(
+	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
+	position: vscode.Position,
+	feature?: SpanMapFeature,
+): vscode.Position | undefined {
+	const mapped = toOriginalPosition(map, embeddedDocument.offsetAt(position), feature);
+	if (mapped.fidelity !== SpanMapFidelity.None) {
+		return sourceDocument.positionAt(mapped.position);
 	}
 }
 
 export function* getGeneratedRanges(
 	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
 	range: vscode.Range,
-	feature?: SpanMapFeature,
-) {
-	for (
-		const mapped of map.originalToVirtualSpans(
-			sourceDocument.offsetAt(range.start),
-			sourceDocument.offsetAt(range.end),
-			feature,
-		)
-	) {
+	feature: SpanMapFeature,
+): Generator<vscode.Range> {
+	const pos = sourceDocument.offsetAt(range.start);
+	const end = sourceDocument.offsetAt(range.end);
+	for (const mapped of map.originalToVirtualSpans({ pos, end }, feature)) {
 		yield {
-			start: embeddedDocument.positionAt(mapped.start),
-			end: embeddedDocument.positionAt(mapped.end),
-			fidelity: mapped.fidelity,
+			start: embeddedDocument.positionAt(mapped.range.pos),
+			end: embeddedDocument.positionAt(mapped.range.end),
 		};
-	}
-}
-
-export function* getSourcePositions(
-	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
-	position: vscode.Position,
-	feature?: SpanMapFeature,
-) {
-	for (const mapped of map.virtualToOriginalPositions(embeddedDocument.offsetAt(position), feature)) {
-		yield sourceDocument.positionAt(mapped.position);
 	}
 }
 
 export function* getGeneratedPositions(
 	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
 	position: vscode.Position,
-	feature?: SpanMapFeature,
-) {
+	feature: SpanMapFeature,
+): Generator<vscode.Position> {
 	for (const mapped of map.originalToVirtualPositions(sourceDocument.offsetAt(position), feature)) {
 		yield embeddedDocument.positionAt(mapped.position);
 	}
+}
+
+/**
+ * The map counts the end of a segment as generated text, or as the start of the last segment if that is an atom. Here it is
+ * the end of the segment, where the cursor is behind a word: an empty edit, or an inlay hint, goes there.
+ */
+function toOriginalPosition(map: Mapper, position: number, feature: SpanMapFeature | undefined): MappedPosition {
+	const mapped = lookUp(map, position, feature);
+	const last = map.segments[map.segments.length - 1];
+	const isLastEnd = position === last?.virtualEnd && position !== last.virtualStart;
+	if (mapped.fidelity !== SpanMapFidelity.None && !isLastEnd) {
+		return mapped;
+	}
+	const { fidelity } = lookUp(map, position - 1, feature);
+	return { position: map.virtualToOriginalSpan({ pos: position - 1, end: position }).range.end, fidelity };
+}
+
+function lookUp(map: Mapper, position: number, feature: SpanMapFeature | undefined) {
+	return feature === undefined
+		? map.virtualToOriginalPosition(position)
+		: map.virtualToOriginalPositionForFeature(position, feature);
 }

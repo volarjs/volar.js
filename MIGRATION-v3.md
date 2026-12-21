@@ -58,18 +58,82 @@ const mappings: SpanMapSegment[] = [{
 The callbacks of `CodeInformation` (`shouldReport`, `shouldHighlight`, `shouldRename`, `resolveRenameNewName`,
 `resolveRenameEditText`) have no counterpart: filter or change the result in the service plugin that provides it.
 
-Readers of a map call `SpanMap`, whose methods return arrays and take a `SpanMapFeature` instead of a filter
-callback; see the [README of `@volar/source-map`](packages/source-map/README.md):
+### Segments do not overlap
+
+As in a content mapper, the segments of one virtual code are disjoint in the generated text and lie inside both texts. Their
+order does not matter. `language.maps.get` throws for others, so every request for the file fails with an error like this:
+
+> Invalid mappings of the virtual code "template" of file:///a.vue: the segment { virtualStart: 3, virtualEnd: 7,
+> originalStart: 4, originalEnd: 8 } overlaps the segment { virtualStart: 0, virtualEnd: 4, … } in the generated text.
+
+One source range can still map to several generated ranges. What no longer works is a mapping of a whole expression around the
+mappings of its parts. Keep the parts, and map the generated text between them only if a result can point at it:
+
+```ts
+// source:    user?.name
+// generated: (user ? user.name : undefined)
+
+// before: the expression, and its names inside of it
+mappings: [atom(source.expression, generated.expression), verbatim(source.user, generated.user), verbatim(source.name, generated.name)],
+
+// after: the names; a range from `user` to `name` still maps, through both of them
+mappings: [verbatim(source.user, generated.user), verbatim(source.name, generated.name)],
+```
+
+### Reading a map
+
+A map has the methods and the results of `SpanMap` of `typescript/ast`, so what you know of one is true of the other, and
+`language.mapperFactory = segments => new ts.SpanMap(segments)` works. Volar.js brings its own implementation and does not
+depend on `typescript`.
 
 | `SourceMap` | `SpanMap` |
 |---|---|
-| `toSourceLocation(offset, filter)` | `virtualToOriginalPositions(position, feature)` |
-| `toGeneratedLocation(offset, filter)` | `originalToVirtualPositions(position, feature)` |
-| `toSourceRange(start, end, fallbackToAnyMatch, filter)` | `virtualToOriginalSpans(start, end, feature)` |
-| `toGeneratedRange(start, end, fallbackToAnyMatch, filter)` | `originalToVirtualSpans(start, end, feature)` |
+| `toSourceLocation(offset)`, the first result | `virtualToOriginalPosition(position)` |
+| the same with a filter | `virtualToOriginalPositionForFeature(position, feature)` |
+| `toSourceRange(start, end, fallbackToAnyMatch)`, the first result | `virtualToOriginalSpan({ pos, end })` |
+| the same with a filter | `virtualToOriginalSpanForFeature({ pos, end }, feature)` |
+| `toGeneratedLocation(offset, filter)` | `originalToVirtualPositions(position, feature)`, an array |
+| `toGeneratedRange(start, end, fallbackToAnyMatch, filter)` | `originalToVirtualSpans({ pos, end }, feature)`, an array |
 
-What `fallbackToAnyMatch` allowed is now always returned, with the fidelity `Approximate`; skip those results if you
-do not want them. `translateOffset` and `binarySearch` are no longer exported.
+```ts
+// before
+for (const [sourceOffset] of map.toSourceLocation(offset, data => isHoverEnabled(data))) { /* ... */ }
+
+// after
+const { position, fidelity } = map.virtualToOriginalPositionForFeature(offset, SpanMapFeature.Hover);
+if (fidelity !== SpanMapFidelity.None) { /* ... */ }
+```
+
+- The two directions differ: a place in the generated code has one place in the source, a place in the source any number in
+  the generated code.
+- Always check `fidelity` on the way to the source. Generated text that no segment covers has a position too, the end of the
+  segment before it, with the fidelity `None`. A range that starts or ends in such text, or goes over several segments, is
+  `Approximate`.
+- The end of a segment does not belong to it, unless it is the last segment. If two segments touch, their common offset is the
+  start of the second one (in Volar.js 2, the end of the first one came first):
+
+  ```ts
+  // source:    a b      `a` is 0-1, `b` is 2-3
+  // generated: ab       `a` is 0-1, `b` is 1-2
+  map.virtualToOriginalPosition(1).position; // 2, the start of `b`; before: 1, the end of `a`
+  ```
+- A position in an `Atom` maps to the start of its source range, and so does the end of the last segment if that is an `Atom`:
+
+  ```ts
+  // source:    name     generated: renamed (one atom)
+  map.virtualToOriginalPosition(3).position; // 0; before: 3
+  map.virtualToOriginalPosition(7).position; // 0; before: 4
+  ```
+- `feature` is required on the way to the generated code. `SpanMapFeature.All` finds the segments with any feature, not those
+  with `features: 0`: omit `features` if a segment should be found.
+- `translateOffset` and `binarySearch` are no longer exported.
+
+Results of service plugins are mapped by Volar.js, with two rules of its own on top:
+
+- The end of a segment is a place in the source, also if generated text follows it or the segment is the last one and an atom.
+  An inlay hint behind a word, or a completion that inserts at the cursor behind it, appears behind the word in the source.
+- A range over several segments maps only if its first and its last character are in segments. A formatting or completion edit
+  that starts or ends in generated text is dropped instead of applied at a guessed place.
 
 ### Linked mappings
 
