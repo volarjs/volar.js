@@ -65,7 +65,7 @@ function createVfileLanguagePlugin(
 		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
 		...plugin,
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},
 	};
@@ -226,7 +226,7 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 				}
 			},
 			typescript: {
-				extraFileExtensions: [{ extension: 'tpl', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+				extraFileExtensions: ['.tpl'],
 				getServiceScript: root => ({
 					code: root,
 					extension: '.ts',

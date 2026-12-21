@@ -83,8 +83,7 @@ export function createLanguageServicePlugin(
 					const pluginInfo = { ...info, languageService };
 					const { languagePlugins, setup } = createPluginCallback(ts, pluginInfo);
 					const extensions = languagePlugins
-						.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
-						.flat();
+						.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 
 					const { proxy, initialize } = createProxyLanguageService(pluginInfo.languageService);
 					pluginInfo.languageService = proxy;

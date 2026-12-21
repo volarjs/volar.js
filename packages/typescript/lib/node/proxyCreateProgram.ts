@@ -94,8 +94,7 @@ export function proxyCreateProgram(
 				state;
 			const originalHost = options.host;
 			const pluginExtensions = languagePlugins
-				.map(plugin => plugin.typescript?.extraFileExtensions.map(({ extension }) => `.${extension}`) ?? [])
-				.flat();
+				.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 
 			// TypeScript prefers `getSourceFileByPath` over `getSourceFile` when reusing an old
 			// program (e.g. `tsc --watch`), which would bypass the wrapper below.

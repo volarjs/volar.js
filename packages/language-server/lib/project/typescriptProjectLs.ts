@@ -11,6 +11,7 @@ import {
 import {
 	createLanguageServiceHost,
 	createSys,
+	getExtraFileExtensions,
 	resolveFileLanguageId,
 	type TypeScriptProjectHost,
 } from '@volar/typescript';
@@ -201,7 +202,7 @@ export async function createTypeScriptLS(
 			sys,
 			uriConverter.asFileName(workspaceFolder),
 			tsconfig,
-			languagePlugins.map(plugin => plugin.typescript?.extraFileExtensions ?? []).flat(),
+			getExtraFileExtensions(languagePlugins),
 		);
 		const newFileNames = new Set(commandLine.fileNames);
 		if (oldFileNames.size !== newFileNames.size || [...oldFileNames].some(fileName => !newFileNames.has(fileName))) {

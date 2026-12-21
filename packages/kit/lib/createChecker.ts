@@ -15,7 +15,12 @@ import {
 	type ProjectContext,
 	type SourceScript,
 } from '@volar/language-service';
-import { createLanguageServiceHost, resolveFileLanguageId, type TypeScriptProjectHost } from '@volar/typescript';
+import {
+	createLanguageServiceHost,
+	getExtraFileExtensions,
+	resolveFileLanguageId,
+	type TypeScriptProjectHost,
+} from '@volar/typescript';
 import * as path from 'typesafe-path/posix';
 import * as ts from 'typescript';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -43,7 +48,7 @@ export function createTypeScriptChecker(
 				undefined,
 				tsconfigPath,
 				undefined,
-				languagePlugins.map(plugin => plugin.typescript?.extraFileExtensions ?? []).flat(),
+				getExtraFileExtensions(languagePlugins),
 			);
 		},
 		includeProjectReference,
@@ -132,7 +137,7 @@ function createTypeScriptCheckerWorker(
 		if (configFileName) {
 			tsconfigs.add(asPosix(configFileName));
 		}
-		const extraFileExtensions = languagePlugins.map(plugin => plugin.typescript?.extraFileExtensions ?? []).flat();
+		const extraFileExtensions = getExtraFileExtensions(languagePlugins);
 		projectReferences?.forEach(visit);
 
 		function visit(ref: ts.ResolvedProjectReference | undefined) {

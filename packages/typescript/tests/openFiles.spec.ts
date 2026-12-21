@@ -52,7 +52,7 @@ it('keeps all that the plugin generated for the open files only', { timeout: 60_
 			}
 		},
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			getServiceScript: code => ({ code, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},
 	};

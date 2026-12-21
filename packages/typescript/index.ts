@@ -42,7 +42,8 @@ declare module '@volar/language-core' {
  * The following options available to all situations.
  */
 interface TypeScriptGenericOptions {
-	extraFileExtensions: ts.FileExtensionInfo[];
+	/** The file extensions that TypeScript should also take as source files, including the leading dot (e.g. `['.vue']`). */
+	extraFileExtensions: string[];
 	resolveHiddenExtensions?: boolean;
 	getServiceScript(root: VirtualCode): TypeScriptServiceScript | undefined;
 }

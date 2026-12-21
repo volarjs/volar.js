@@ -208,8 +208,7 @@ export function createDecoratedHost(
 		getTargetScript: (fileName: string) => TargetScript | undefined,
 	) {
 		const pluginExtensions = languagePlugins
-			.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
-			.flat();
+			.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 		return {
 			getTargetScript,
 			pluginExtensions,

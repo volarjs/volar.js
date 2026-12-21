@@ -39,7 +39,7 @@ const plugin = {
 		}
 		: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 };
@@ -91,7 +91,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 			};
 		},
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},
 	}];

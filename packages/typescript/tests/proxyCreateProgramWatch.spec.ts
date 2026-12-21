@@ -37,7 +37,7 @@ const plugin: LanguagePlugin<string> = {
 			}
 			: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({
 			code: root,
 			extension: '.ts',

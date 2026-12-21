@@ -30,7 +30,7 @@ const languagePlugin: LanguagePlugin<string> = {
 		}
 	},
 	typescript: {
-		extraFileExtensions: [{ extension: 'tpl', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.tpl'],
 		getServiceScript: code => ({
 			code,
 			extension: '.ts',

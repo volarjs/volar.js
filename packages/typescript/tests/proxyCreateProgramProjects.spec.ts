@@ -10,7 +10,7 @@ import { proxyCreateProgram, releaseRemovedProjects } from '../lib/node/proxyCre
 const plugin: LanguagePlugin<string> = {
 	getLanguageId: () => undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: () => undefined,
 	},
 };
@@ -83,7 +83,7 @@ const { proxyCreateProgram } = require(${JSON.stringify(require.resolve('../lib/
 const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
 	getLanguageId: () => undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: () => undefined,
 	},
 }]);
@@ -136,7 +136,7 @@ const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
 		? { id: 'main', languageId: 'typescript', snapshot, mappings: [] }
 		: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 }]);

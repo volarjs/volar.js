@@ -24,7 +24,7 @@ class VfileCode implements VirtualCode {
 class VfilePlugin implements LanguagePlugin<string> {
 	generated = 0;
 	typescript = {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript(root: VirtualCode) {
 			const code = root.embeddedCodes?.find(({ id }) => id === 'script');
 			return code && { code, extension: '.ts', scriptKind: ts.ScriptKind.TS };

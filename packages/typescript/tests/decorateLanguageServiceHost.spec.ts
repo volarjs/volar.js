@@ -25,7 +25,7 @@ function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin<
 				}
 				: undefined,
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			resolveHiddenExtensions,
 			getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},

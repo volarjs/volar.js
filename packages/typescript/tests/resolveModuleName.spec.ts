@@ -9,7 +9,7 @@ import { createResolveModuleName } from '../lib/resolveModuleName';
 const languagePlugin: LanguagePlugin<string> = {
 	getLanguageId: () => undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vue', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vue'],
 		getServiceScript: () => ({ code: undefined as any, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 };

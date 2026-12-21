@@ -39,8 +39,7 @@ export function createLanguageServiceHost(
 	projectHost: TypeScriptProjectHost,
 ) {
 	const pluginExtensions = languagePlugins
-		.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
-		.flat();
+		.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 
 	let lastProjectVersion: number | string | undefined;
 	let tsProjectVersion = 0;

@@ -16,8 +16,9 @@ keeps. A script, and the code generated from it, never changes.
 | `updateVirtualCode(id, code, snapshot, ctx)` | `createVirtualCode(id, languageId, snapshot, ctx, old)` |
 | `disposeVirtualCode(id, code)` | removed |
 | `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
+| `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
 
-A plugin that only has `createVirtualCode` works as it is, as long as it never changes a virtual code after it returned it.
+A plugin without the first two keeps its `createVirtualCode` as it is, as long as it never changes a virtual code after it returned it.
 
 ```ts
 // 2.4
@@ -69,6 +70,7 @@ projects with the same options one plugin object instead of keeping codes in the
 | `sourceScript.targetIds`, `isAssociationDirty` | removed: `getScript(id)` is always up to date |
 | `setup({ language, project })` | `setup({ project })` |
 | `createTypeScriptChecker(…).language` in `@volar/kit` | `.getScript` |
+| the `extraFileExtensions` of the plugins, given to TypeScript to parse a tsconfig | `getExtraFileExtensions(plugins)` of `@volar/typescript` |
 | `project.typescript.getExtraServiceScript(fileName)` | also has the `sourceScript` it was made from |
 
 ```ts
@@ -131,11 +133,11 @@ over the files of a project when the service script is enough.
 
 ## Known plugins
 
-What we found in their published code.
+What we found in their published code. Those with file extensions of their own also change `extraFileExtensions`.
 
 | | To change |
 | --- | --- |
-| Astro | `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`. Nothing in the TypeScript plugin |
+| Astro | `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `extraFileExtensions` |
 | MDX | nothing |
 | Glint | `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin |
 | CSS Modules Kit | `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |

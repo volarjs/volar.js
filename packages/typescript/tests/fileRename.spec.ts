@@ -35,7 +35,7 @@ const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin<s
 			}
 			: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 });
