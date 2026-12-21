@@ -95,4 +95,54 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		expect(root.snapshot.getText(0, root.snapshot.getLength())).toBe(text);
 		expect([...virtualCodes.keys()]).toEqual([uri.toString()]);
 	});
+
+	it('makes no edit over source text that the formatter did not see', async () => {
+		const uri = URI.parse('file:///a.vfile');
+		// the generator blanks `[code]`, and maps what is around it
+		const text = 'a   b [code] c   d';
+		const segment = (start: number, end: number): SpanMapSegment => ({
+			virtualStart: start,
+			virtualEnd: end,
+			originalStart: start,
+			originalEnd: end,
+			kind: SpanMapKind.Verbatim,
+		});
+		const languagePlugin: LanguagePlugin<URI> = {
+			getLanguageId: () => 'vfile',
+			createVirtualCode: (_id, _languageId, snapshot) => {
+				const source = snapshot.getText(0, snapshot.getLength());
+				const start = source.indexOf('[');
+				const end = source.indexOf(']') + 1;
+				return {
+					id: 'root',
+					languageId: 'inner',
+					snapshot: snapshotOf(source.slice(0, start) + ' '.repeat(end - start) + source.slice(end)),
+					mappings: [segment(0, start), segment(end, source.length)],
+				};
+			},
+		};
+		const format = async (getEdits: (document: TextDocument) => [start: number, end: number, newText: string][]) => {
+			const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
+			const service = createLanguageService(language, [{
+				capabilities: { documentFormattingProvider: true },
+				create: () => ({
+					provideDocumentFormattingEdits: document =>
+						getEdits(document).map(([start, end, newText]) => ({
+							range: { start: document.positionAt(start), end: document.positionAt(end) },
+							newText,
+						})),
+				}),
+			}], { workspaceFolders: [] });
+			language.scripts.set(uri, snapshotOf(text), 'vfile');
+			const edits = await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: true },
+				undefined,
+				undefined,
+			);
+			return TextDocument.applyEdits(TextDocument.create(uri.toString(), 'vfile', 0, text), edits ?? []);
+		};
+		expect(await format(document => [[0, text.length, document.getText().replace(/ +/g, ' ')]])).toBe(text);
+		expect(await format(() => [[1, 4, ' '], [14, 17, ' ']])).toBe('a b [code] c d');
+	});
 });
