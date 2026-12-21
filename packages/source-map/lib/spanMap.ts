@@ -38,7 +38,7 @@ export enum SpanMapFidelity {
 
 /**
  * A half-open virtual range mapped to a half-open original range, as `SpanMapSegment` of TS 7.1. The segments of one map
- * are disjoint in the virtual text and lie inside both texts.
+ * are disjoint in the virtual text and lie inside both texts, and a verbatim one has the same text in both.
  */
 export interface SpanMapSegment {
 	readonly virtualStart: number;
@@ -291,23 +291,37 @@ function toVirtual(position: number, segment: SpanMapSegment, isEnd: boolean) {
 	return isEnd ? virtualEnd : virtualStart;
 }
 
-/** What is wrong with the `segments` of a `SpanMap` between two texts of these lengths; undefined if nothing is. */
+/** What is wrong with the `segments` of a `SpanMap` between two texts; undefined if nothing is. */
 export function getSegmentError(
 	segments: readonly SpanMapSegment[],
-	virtualLength: number,
-	originalLength: number,
+	virtualText: string,
+	originalText: string,
 ): string | undefined {
 	let previous: SpanMapSegment | undefined;
 	for (const segment of segments) {
-		const { virtualStart, virtualEnd, originalStart, originalEnd } = segment;
-		if (!(0 <= virtualStart && virtualStart <= virtualEnd && virtualEnd <= virtualLength)) {
-			return `${describe(segment)} is outside the generated text, which has the length ${virtualLength}`;
+		const { virtualStart, virtualEnd, originalStart, originalEnd, kind } = segment;
+		if (!(0 <= virtualStart && virtualStart <= virtualEnd && virtualEnd <= virtualText.length)) {
+			return `${describe(segment)} is outside the generated text, which has the length ${virtualText.length}`;
 		}
-		if (!(0 <= originalStart && originalStart <= originalEnd && originalEnd <= originalLength)) {
-			return `${describe(segment)} is outside the source text, which has the length ${originalLength}`;
+		if (!(0 <= originalStart && originalStart <= originalEnd && originalEnd <= originalText.length)) {
+			return `${describe(segment)} is outside the source text, which has the length ${originalText.length}`;
 		}
 		if (previous && virtualStart < previous.virtualEnd) {
 			return `${describe(segment)} overlaps ${describe(previous)} in the generated text`;
+		}
+		if (kind === SpanMapKind.Verbatim) {
+			const generated = virtualText.slice(virtualStart, virtualEnd);
+			const source = originalText.slice(originalStart, originalEnd);
+			if (generated !== source) {
+				let i = 0;
+				while (generated[i] === source[i]) {
+					i++;
+				}
+				const [actual, expected] = [generated, source].map(text => JSON.stringify(text.slice(i, i + 20)));
+				return `${
+					describe(segment)
+				} is verbatim, but the generated text has ${actual} where the source has ${expected}`;
+			}
 		}
 		previous = segment;
 	}

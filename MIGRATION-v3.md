@@ -43,7 +43,8 @@ const mappings: SpanMapSegment[] = [{
 ```
 
 - A mapping with several offsets becomes one segment per offset.
-- `kind` is `Verbatim` if both ranges hold the same text, else `Atom`.
+- `kind` is `Verbatim` if both ranges hold the same text, else `Atom`; see
+  [Verbatim segments hold the same text](#verbatim-segments-hold-the-same-text).
 - `features` are the language features that use the segment, all of them if it is omitted:
 
 | `CodeInformation` | `SpanMapFeature` |
@@ -78,6 +79,27 @@ mappings: [atom(source.expression, generated.expression), verbatim(source.user, 
 
 // after: the names; a range from `user` to `name` still maps, through both of them
 mappings: [verbatim(source.user, generated.user), verbatim(source.name, generated.name)],
+```
+
+### Verbatim segments hold the same text
+
+A `Verbatim` segment whose two texts differ is an error of `language.maps.get` too:
+
+> Invalid mappings of the virtual code "template" of file:///a.pug: the segment { … } is verbatim, but the generated text has
+> "class" where the source has ".".
+
+An offset inside such a segment has no counterpart, but it mapped to one, and an edit went there as an exact one. Compare the
+texts, not only their lengths, where the generator may write something else than the source: a decoded entity, another quote, a
+name for a shorthand.
+
+```ts
+// source: .    generated: class
+
+// before
+{ originalStart: 1, originalEnd: 2, virtualStart: 7, virtualEnd: 12, kind: SpanMapKind.Verbatim }
+
+// after: the two stand for each other as a whole
+{ originalStart: 1, originalEnd: 2, virtualStart: 7, virtualEnd: 12, kind: SpanMapKind.Atom }
 ```
 
 ### Reading a map
