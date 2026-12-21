@@ -55,10 +55,11 @@ function transformSourceMap(
 		if (!matches.length) {
 			return;
 		}
-		const [serviceScript, , sourceScript] = getServiceScript(language, matches[0].fileName);
+		const [serviceScript, targetScript, sourceScript] = getServiceScript(language, matches[0].fileName);
 		return {
 			virtualFile: matches[0],
 			serviceScript: serviceScript!,
+			targetScript: targetScript!,
 			sourceScript: sourceScript!,
 			// tsc's `getLineAndCharacterOfPosition` reads only `text`; the other member is the language service's.
 			sourceFileLike: {
@@ -79,7 +80,14 @@ function transformSourceMap(
 			}
 			const virtualOffset = getOffsetInFile(ts, source.virtualFile, segment[2], segment[3]);
 			const sourceOffset = virtualOffset !== undefined
-				? toSourceOffset(source.sourceScript, language, source.serviceScript, virtualOffset, isDefinitionEnabled)
+				? toSourceOffset(
+					source.sourceScript,
+					language,
+					source.serviceScript,
+					source.targetScript,
+					virtualOffset,
+					isDefinitionEnabled,
+				)
 				: undefined;
 			if (sourceOffset) {
 				const { line, character } = ts.getLineAndCharacterOfPosition(source.sourceFileLike, sourceOffset[1]);

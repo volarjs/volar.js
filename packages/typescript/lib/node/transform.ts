@@ -51,12 +51,13 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 			&& diagnostic.start !== undefined
 			&& diagnostic.length !== undefined
 		) {
-			const [serviceScript] = getServiceScript(language, diagnostic.file.fileName);
+			const [serviceScript, targetScript] = getServiceScript(language, diagnostic.file.fileName);
 			if (serviceScript) {
 				const [sourceSpanFileName, sourceSpan] = transformTextSpan(
 					undefined,
 					language,
 					serviceScript,
+					targetScript,
 					{
 						start: diagnostic.start,
 						length: diagnostic.length,
@@ -98,11 +99,11 @@ export function fillSourceFileText(language: Language<string>, sourceFile: ts.So
 		return;
 	}
 	transformedSourceFile.add(sourceFile);
-	const [serviceScript] = getServiceScript(language, sourceFile.fileName);
+	const [serviceScript, targetScript] = getServiceScript(language, sourceFile.fileName);
 	if (serviceScript && !serviceScript.preventLeadingOffset) {
-		const sourceScript = language.scripts.fromVirtualCode(serviceScript.code);
-		sourceFile.text = sourceScript.snapshot.getText(0, sourceScript.snapshot.getLength())
-			+ sourceFile.text.substring(sourceScript.snapshot.getLength());
+		const { snapshot } = targetScript;
+		sourceFile.text = snapshot.getText(0, snapshot.getLength())
+			+ sourceFile.text.substring(snapshot.getLength());
 	}
 }
 
@@ -228,10 +229,10 @@ export function transformSpan(
 	if (!fileName || !textSpan) {
 		return;
 	}
-	const [serviceScript] = getServiceScript(language, fileName);
+	const [serviceScript, targetScript] = getServiceScript(language, fileName);
 	if (serviceScript) {
 		const [sourceSpanFileName, sourceSpan] =
-			transformTextSpan(undefined, language, serviceScript, textSpan, fallbackToAnyMatch, filter) ?? [];
+			transformTextSpan(undefined, language, serviceScript, targetScript, textSpan, fallbackToAnyMatch, filter) ?? [];
 		if (sourceSpan && sourceSpanFileName) {
 			return {
 				fileName: sourceSpanFileName,
@@ -251,12 +252,14 @@ export function transformTextChange(
 	sourceScript: SourceScript<string> | undefined,
 	language: Language<string>,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	textChange: ts.TextChange,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
 ): [string, ts.TextChange] | undefined {
 	const [sourceSpanFileName, sourceSpan] =
-		transformTextSpan(sourceScript, language, serviceScript, textChange.span, fallbackToAnyMatch, filter) ?? [];
+		transformTextSpan(sourceScript, language, serviceScript, targetScript, textChange.span, fallbackToAnyMatch, filter)
+			?? [];
 	if (sourceSpan && sourceSpanFileName) {
 		return [sourceSpanFileName, {
 			newText: textChange.newText,
@@ -270,6 +273,7 @@ export function transformTextSpan(
 	sourceScript: SourceScript<string> | undefined,
 	language: Language<string>,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	textSpan: ts.TextSpan,
 	fallbackToAnyMatch: boolean,
 	filter: (data: CodeInformation) => boolean,
@@ -281,6 +285,7 @@ export function transformTextSpan(
 			sourceScript,
 			language,
 			serviceScript,
+			targetScript,
 			start,
 			end,
 			fallbackToAnyMatch,
@@ -298,10 +303,11 @@ export function toSourceOffset(
 	sourceScript: SourceScript<string> | undefined,
 	language: Language<string>,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	for (const source of toSourceOffsets(sourceScript, language, serviceScript, position, filter)) {
+	for (const source of toSourceOffsets(sourceScript, language, serviceScript, targetScript, position, filter)) {
 		return source;
 	}
 }
@@ -310,6 +316,7 @@ export function* toSourceRanges(
 	sourceScript: SourceScript<string> | undefined,
 	language: Language<string>,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	start: number,
 	end: number,
 	fallbackToAnyMatch: boolean,
@@ -319,8 +326,8 @@ export function* toSourceRanges(
 		const map = language.maps.get(serviceScript.code, sourceScript);
 		for (
 			const [sourceStart, sourceEnd] of map.toSourceRange(
-				start - getMappingOffset(language, serviceScript),
-				end - getMappingOffset(language, serviceScript),
+				start - getMappingOffset(serviceScript, targetScript),
+				end - getMappingOffset(serviceScript, targetScript),
 				fallbackToAnyMatch,
 				filter,
 			)
@@ -329,11 +336,11 @@ export function* toSourceRanges(
 		}
 	}
 	else {
-		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code)) {
+		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code, targetScript)) {
 			for (
 				const [sourceStart, sourceEnd] of map.toSourceRange(
-					start - getMappingOffset(language, serviceScript),
-					end - getMappingOffset(language, serviceScript),
+					start - getMappingOffset(serviceScript, targetScript),
+					end - getMappingOffset(serviceScript, targetScript),
 					fallbackToAnyMatch,
 					filter,
 				)
@@ -348,21 +355,24 @@ export function* toSourceOffsets(
 	sourceScript: SourceScript<string> | undefined,
 	language: Language<string>,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, offset: number]> {
 	if (sourceScript) {
 		const map = language.maps.get(serviceScript.code, sourceScript);
-		for (const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(language, serviceScript))) {
+		for (
+			const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
+		) {
 			if (filter(mapping.data)) {
 				yield [sourceScript.id, sourceOffset];
 			}
 		}
 	}
 	else {
-		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code)) {
+		for (const [sourceScript, map] of language.maps.forEach(serviceScript.code, targetScript)) {
 			for (
-				const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(language, serviceScript))
+				const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
 			) {
 				if (filter(mapping.data)) {
 					yield [sourceScript.id, sourceOffset];
@@ -375,12 +385,13 @@ export function* toSourceOffsets(
 export function toGeneratedRange(
 	language: Language,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	sourceScript: SourceScript<string>,
 	start: number,
 	end: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	for (const result of toGeneratedRanges(language, serviceScript, sourceScript, start, end, filter)) {
+	for (const result of toGeneratedRanges(language, serviceScript, targetScript, sourceScript, start, end, filter)) {
 		return result;
 	}
 }
@@ -388,6 +399,7 @@ export function toGeneratedRange(
 export function* toGeneratedRanges(
 	language: Language,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	sourceScript: SourceScript<string>,
 	start: number,
 	end: number,
@@ -396,8 +408,8 @@ export function* toGeneratedRanges(
 	const map = language.maps.get(serviceScript.code, sourceScript);
 	for (const [generateStart, generateEnd] of map.toGeneratedRange(start, end, true, filter)) {
 		yield [
-			generateStart + getMappingOffset(language, serviceScript),
-			generateEnd + getMappingOffset(language, serviceScript),
+			generateStart + getMappingOffset(serviceScript, targetScript),
+			generateEnd + getMappingOffset(serviceScript, targetScript),
 		] as const;
 	}
 }
@@ -405,11 +417,14 @@ export function* toGeneratedRanges(
 export function toGeneratedOffset(
 	language: Language,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	sourceScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	for (const [generateOffset] of toGeneratedOffsets(language, serviceScript, sourceScript, position, filter)) {
+	for (
+		const [generateOffset] of toGeneratedOffsets(language, serviceScript, targetScript, sourceScript, position, filter)
+	) {
 		return generateOffset;
 	}
 }
@@ -417,6 +432,7 @@ export function toGeneratedOffset(
 export function* toGeneratedOffsets(
 	language: Language,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	sourceScript: SourceScript<string>,
 	position: number,
 	filter: (data: CodeInformation) => boolean,
@@ -424,15 +440,15 @@ export function* toGeneratedOffsets(
 	const map = language.maps.get(serviceScript.code, sourceScript);
 	for (const [generateOffset, mapping] of map.toGeneratedLocation(position)) {
 		if (filter(mapping.data)) {
-			yield [generateOffset + getMappingOffset(language, serviceScript), mapping] as const;
+			yield [generateOffset + getMappingOffset(serviceScript, targetScript), mapping] as const;
 		}
 	}
 }
 
-export function getMappingOffset(language: Language, serviceScript: TypeScriptServiceScript) {
+/** `targetScript` is the script that `serviceScript` was read from. */
+export function getMappingOffset(serviceScript: TypeScriptServiceScript, targetScript: SourceScript<string>) {
 	if (serviceScript.preventLeadingOffset) {
 		return 0;
 	}
-	const sourceScript = language.scripts.fromVirtualCode(serviceScript.code);
-	return sourceScript.snapshot.getLength();
+	return targetScript.snapshot.getLength();
 }

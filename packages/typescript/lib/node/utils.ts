@@ -8,8 +8,8 @@ export function getServiceScript(language: Language<string>, fileName: string):
 	| [serviceScript: undefined, sourceScript: undefined, targetScript: undefined]
 {
 	const sourceScript = language.scripts.get(fileName);
-	if (sourceScript?.targetIds.size) {
-		for (const targetId of sourceScript.targetIds) {
+	if (sourceScript) {
+		for (const targetId of language.scripts.getTargetIds(fileName)) {
 			const targetScript = language.scripts.get(targetId);
 			if (targetScript?.generated) {
 				const serviceScript = targetScript.generated.languagePlugin.typescript?.getServiceScript(

@@ -135,7 +135,9 @@ export function register(
 							targetVirtualFile.languageId,
 							targetVirtualFile.snapshot,
 						);
-						for (const [targetScript, targetSourceMap] of context.language.maps.forEach(targetVirtualFile)) {
+						for (
+							const [targetScript, targetSourceMap] of context.language.maps.forEach(targetVirtualFile, sourceScript)
+						) {
 							const sourceDocument = context.documents.get(
 								targetScript.id,
 								targetScript.languageId,
@@ -159,7 +161,7 @@ export function register(
 						}
 
 						if (apiName === 'provideDefinition' && !foundTargetSelectionRange) {
-							for (const [targetScript] of context.language.maps.forEach(targetVirtualFile)) {
+							for (const [targetScript] of context.language.maps.forEach(targetVirtualFile, sourceScript)) {
 								if (targetScript.id.toString() !== uri.toString()) {
 									return {
 										...link,

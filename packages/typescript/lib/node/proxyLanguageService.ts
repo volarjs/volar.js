@@ -18,6 +18,7 @@ import {
 	isSignatureHelpEnabled,
 	isTypeDefinitionEnabled,
 	type Language,
+	type SourceScript,
 } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
@@ -212,7 +213,10 @@ function getFormattingEditsForDocument(
 			}
 			const edits = getFormattingEditsForDocument(targetScript.id, options);
 			return edits
-				.map(edit => transformTextChange(sourceScript, language, serviceScript, edit, false, isFormattingEnabled)?.[1])
+				.map(edit =>
+					transformTextChange(sourceScript, language, serviceScript, targetScript, edit, false, isFormattingEnabled)
+						?.[1]
+				)
 				.filter(edit => !!edit);
 		}
 		else {
@@ -231,12 +235,21 @@ function getFormattingEditsForRange(
 			return [];
 		}
 		if (serviceScript) {
-			const generatedRange = toGeneratedRange(language, serviceScript, sourceScript, start, end, isFormattingEnabled);
+			const generatedRange = toGeneratedRange(
+				language,
+				serviceScript,
+				targetScript,
+				sourceScript,
+				start,
+				end,
+				isFormattingEnabled,
+			);
 			if (generatedRange !== undefined) {
 				const edits = getFormattingEditsForRange(targetScript.id, generatedRange[0], generatedRange[1], options);
 				return edits
 					.map(edit =>
-						transformTextChange(sourceScript, language, serviceScript, edit, false, isFormattingEnabled)?.[1]
+						transformTextChange(sourceScript, language, serviceScript, targetScript, edit, false, isFormattingEnabled)
+							?.[1]
 					)
 					.filter(edit => !!edit);
 			}
@@ -258,12 +271,20 @@ function getFormattingEditsAfterKeystroke(
 			return [];
 		}
 		if (serviceScript) {
-			const generatePosition = toGeneratedOffset(language, serviceScript, sourceScript, position, isFormattingEnabled);
+			const generatePosition = toGeneratedOffset(
+				language,
+				serviceScript,
+				targetScript,
+				sourceScript,
+				position,
+				isFormattingEnabled,
+			);
 			if (generatePosition !== undefined) {
 				const edits = getFormattingEditsAfterKeystroke(targetScript.id, generatePosition, key, options);
 				return edits
 					.map(edit =>
-						transformTextChange(sourceScript, language, serviceScript, edit, false, isFormattingEnabled)?.[1]
+						transformTextChange(sourceScript, language, serviceScript, targetScript, edit, false, isFormattingEnabled)
+							?.[1]
 					)
 					.filter(edit => !!edit);
 			}
@@ -297,6 +318,7 @@ function getLinkedEditingRangeAtPosition(
 			const generatePosition = toGeneratedOffset(
 				language,
 				serviceScript,
+				targetScript,
 				sourceScript,
 				position,
 				isLinkedEditingEnabled,
@@ -307,7 +329,15 @@ function getLinkedEditingRangeAtPosition(
 					return {
 						ranges: info.ranges
 							.map(span =>
-								transformTextSpan(sourceScript, language, serviceScript, span, false, isLinkedEditingEnabled)?.[1]
+								transformTextSpan(
+									sourceScript,
+									language,
+									serviceScript,
+									targetScript,
+									span,
+									false,
+									isLinkedEditingEnabled,
+								)?.[1]
 							)
 							.filter(span => !!span),
 						wordPattern: info.wordPattern,
@@ -334,6 +364,7 @@ function prepareCallHierarchy(
 			const generatePosition = toGeneratedOffset(
 				language,
 				serviceScript,
+				targetScript,
 				sourceScript,
 				position,
 				isCallHierarchyEnabled,
@@ -368,6 +399,7 @@ function provideCallHierarchyIncomingCalls(
 			const generatePosition = toGeneratedOffset(
 				language,
 				serviceScript,
+				targetScript,
 				sourceScript,
 				position,
 				isCallHierarchyEnabled,
@@ -407,6 +439,7 @@ function provideCallHierarchyOutgoingCalls(
 			const generatePosition = toGeneratedOffset(
 				language,
 				serviceScript,
+				targetScript,
 				sourceScript,
 				position,
 				isCallHierarchyEnabled,
@@ -424,7 +457,15 @@ function provideCallHierarchyOutgoingCalls(
 				const fromSpans = call.fromSpans
 					.map(span =>
 						serviceScript
-							? transformTextSpan(sourceScript, language, serviceScript, span, true, isCallHierarchyEnabled)?.[1]
+							? transformTextSpan(
+								sourceScript,
+								language,
+								serviceScript,
+								targetScript,
+								span,
+								true,
+								isCallHierarchyEnabled,
+							)?.[1]
 							: span
 					)
 					.filter(span => !!span);
@@ -461,11 +502,26 @@ function getQuickInfoAtPosition(
 		if (serviceScript) {
 			const infos: ts.QuickInfo[] = [];
 			for (
-				const [generatePosition] of toGeneratedOffsets(language, serviceScript, sourceScript, position, isHoverEnabled)
+				const [generatePosition] of toGeneratedOffsets(
+					language,
+					serviceScript,
+					targetScript,
+					sourceScript,
+					position,
+					isHoverEnabled,
+				)
 			) {
 				const info = getQuickInfoAtPosition(targetScript.id, generatePosition, ...args);
 				if (info) {
-					const textSpan = transformTextSpan(sourceScript, language, serviceScript, info.textSpan, true, isHoverEnabled)
+					const textSpan = transformTextSpan(
+						sourceScript,
+						language,
+						serviceScript,
+						targetScript,
+						info.textSpan,
+						true,
+						isHoverEnabled,
+					)
 						?.[1];
 					if (textSpan) {
 						infos.push({
@@ -533,6 +589,7 @@ function getSignatureHelpItems(
 			const generatePosition = toGeneratedOffset(
 				language,
 				serviceScript,
+				targetScript,
 				sourceScript,
 				position,
 				isSignatureHelpEnabled,
@@ -544,6 +601,7 @@ function getSignatureHelpItems(
 						sourceScript,
 						language,
 						serviceScript,
+						targetScript,
 						result.applicableSpan,
 						true,
 						isSignatureHelpEnabled,
@@ -629,6 +687,7 @@ function getApplicableRefactors(
 				const generatePosition = toGeneratedOffset(
 					language,
 					serviceScript,
+					targetScript,
 					sourceScript,
 					positionOrRange,
 					isCodeActionsEnabled,
@@ -649,6 +708,7 @@ function getApplicableRefactors(
 					const [generatedStart, generatedEnd] of toGeneratedRanges(
 						language,
 						serviceScript,
+						targetScript,
 						sourceScript,
 						positionOrRange.pos,
 						positionOrRange.end,
@@ -703,6 +763,7 @@ function getEditsForRefactor(
 				const generatePosition = toGeneratedOffset(
 					language,
 					serviceScript,
+					targetScript,
 					sourceScript,
 					positionOrRange,
 					isCodeActionsEnabled,
@@ -724,6 +785,7 @@ function getEditsForRefactor(
 					const [generatedStart, generatedEnd] of toGeneratedRanges(
 						language,
 						serviceScript,
+						targetScript,
 						sourceScript,
 						positionOrRange.pos,
 						positionOrRange.end,
@@ -789,7 +851,14 @@ function getRenameInfo(
 		if (serviceScript) {
 			let failed: ts.RenameInfoFailure | undefined;
 			for (
-				const [generateOffset] of toGeneratedOffsets(language, serviceScript, sourceScript, position, isRenameEnabled)
+				const [generateOffset] of toGeneratedOffsets(
+					language,
+					serviceScript,
+					targetScript,
+					sourceScript,
+					position,
+					isRenameEnabled,
+				)
 			) {
 				const info = getRenameInfo(targetScript.id, generateOffset, options);
 				if (info.canRename) {
@@ -797,6 +866,7 @@ function getRenameInfo(
 						sourceScript,
 						language,
 						serviceScript,
+						targetScript,
 						info.triggerSpan,
 						false,
 						isRenameEnabled,
@@ -835,7 +905,15 @@ function getCodeFixesAtPosition(
 			return [];
 		}
 		if (serviceScript) {
-			const generateRange = toGeneratedRange(language, serviceScript, sourceScript, start, end, isCodeActionsEnabled);
+			const generateRange = toGeneratedRange(
+				language,
+				serviceScript,
+				targetScript,
+				sourceScript,
+				start,
+				end,
+				isCodeActionsEnabled,
+			);
 			if (generateRange !== undefined) {
 				fixes = getCodeFixesAtPosition(
 					targetScript.id,
@@ -882,7 +960,7 @@ function getEncodedSemanticClassifications(
 					endOfLineState: 0,
 				};
 			}
-			const mappingOffset = getMappingOffset(language, serviceScript);
+			const mappingOffset = getMappingOffset(serviceScript, targetScript);
 			const start = mapped.start + mappingOffset;
 			const end = mapped.end + mappingOffset;
 			const result = getEncodedSemanticClassifications(targetScript.id, { start, length: end - start }, format);
@@ -893,6 +971,7 @@ function getEncodedSemanticClassifications(
 						sourceScript,
 						language,
 						serviceScript,
+						targetScript,
 						result.spans[i],
 						result.spans[i] + result.spans[i + 1],
 						false,
@@ -1196,6 +1275,7 @@ function getCompletionsAtPosition(
 				const [generatedOffset, mapping] of toGeneratedOffsets(
 					language,
 					serviceScript,
+					targetScript,
 					sourceScript,
 					position,
 					isCompletionEnabled,
@@ -1218,6 +1298,7 @@ function getCompletionsAtPosition(
 							sourceScript,
 							language,
 							serviceScript,
+							targetScript,
 							entry.replacementSpan,
 							false,
 							isCompletionEnabled,
@@ -1228,6 +1309,7 @@ function getCompletionsAtPosition(
 						sourceScript,
 						language,
 						serviceScript,
+						targetScript,
 						result.optionalReplacementSpan,
 						false,
 						isCompletionEnabled,
@@ -1270,7 +1352,14 @@ function getCompletionEntryDetails(
 			return undefined;
 		}
 		if (serviceScript) {
-			const generatePosition = toGeneratedOffset(language, serviceScript, sourceScript, position, isCompletionEnabled);
+			const generatePosition = toGeneratedOffset(
+				language,
+				serviceScript,
+				targetScript,
+				sourceScript,
+				position,
+				isCompletionEnabled,
+			);
 			if (generatePosition !== undefined) {
 				details = getCompletionEntryDetails(
 					targetScript.id,
@@ -1312,7 +1401,7 @@ function provideInlayHints(
 			if (!mapped) {
 				return [];
 			}
-			const mappingOffset = getMappingOffset(language, serviceScript);
+			const mappingOffset = getMappingOffset(serviceScript, targetScript);
 			const start = mapped.start + mappingOffset;
 			const end = mapped.end + mappingOffset;
 			const result = provideInlayHints(targetScript.id, { start, length: end - start }, preferences);
@@ -1322,6 +1411,7 @@ function provideInlayHints(
 					sourceScript,
 					language,
 					serviceScript,
+					targetScript,
 					hint.position,
 					isInlayHintsEnabled,
 				);
@@ -1379,9 +1469,16 @@ function linkedCodeFeatureWorker<T>(
 	const [serviceScript, targetScript, sourceScript] = getServiceScript(language, fileName);
 	if (serviceScript) {
 		for (
-			const [generatedOffset, mapping] of toGeneratedOffsets(language, serviceScript, sourceScript, position, filter)
+			const [generatedOffset, mapping] of toGeneratedOffsets(
+				language,
+				serviceScript,
+				targetScript,
+				sourceScript,
+				position,
+				filter,
+			)
 		) {
-			if (isNameInMappedCode(language, languageService, serviceScript, targetScript.id, generatedOffset, mapping)) {
+			if (isNameInMappedCode(languageService, serviceScript, targetScript, targetScript.id, generatedOffset, mapping)) {
 				process(targetScript.id, generatedOffset);
 			}
 		}
@@ -1405,7 +1502,7 @@ function linkedCodeFeatureWorker<T>(
 		for (const ref of getLinkedCodes(result)) {
 			processedFilePositions.add(ref[0] + ':' + ref[1]);
 
-			const [serviceScript] = getServiceScript(language, ref[0]);
+			const [serviceScript, targetScript] = getServiceScript(language, ref[0]);
 			if (!serviceScript) {
 				continue;
 			}
@@ -1415,7 +1512,7 @@ function linkedCodeFeatureWorker<T>(
 				continue;
 			}
 
-			const mappingOffset = getMappingOffset(language, serviceScript);
+			const mappingOffset = getMappingOffset(serviceScript, targetScript);
 			for (const linkedCodeOffset of linkedCodeMap.getLinkedOffsets(ref[1] - mappingOffset)) {
 				process(ref[0], linkedCodeOffset + mappingOffset);
 			}
@@ -1437,14 +1534,14 @@ function linkedCodeFeatureWorker<T>(
  * that reaches into its code, is the source position's.
  */
 function isNameInMappedCode(
-	language: Language<string>,
 	languageService: ts.LanguageService,
 	serviceScript: TypeScriptServiceScript,
+	targetScript: SourceScript<string>,
 	fileName: string,
 	generatedOffset: number,
 	mapping: CodeMapping,
 ) {
-	const mappingOffset = getMappingOffset(language, serviceScript);
+	const mappingOffset = getMappingOffset(serviceScript, targetScript);
 	const offset = generatedOffset - mappingOffset;
 	const lengths = mapping.generatedLengths ?? mapping.lengths;
 	const edges: [start: number, end: number][] = [];

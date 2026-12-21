@@ -39,3 +39,28 @@ What `createVirtualCode` returns:
   same `snapshot` object: what was computed for it is then kept.
 
 There is nothing to dispose: a plugin that keeps a cache by file ID can drop it.
+
+## For users of `Language`
+
+A `SourceScript` is one version of a file, and never changes: `language.scripts.get(id)` returns another object once the
+file, or a file its code is generated from too, has changed. Read a script once and pass it on, instead of its ID.
+
+| 2.4 | 2.5 |
+| --- | --- |
+| `language.scripts.fromVirtualCode(code)` | the script the code was read from |
+| `language.maps.forEach(code)` | `language.maps.forEach(code, sourceScript)` |
+| `sourceScript.targetIds` | `language.scripts.getTargetIds(sourceScript.id)` |
+| `sourceScript.associatedIds` | `sourceScript.associatedScripts` |
+| `sourceScript.isAssociationDirty` | removed, `language.scripts.get(id)` is always up to date |
+
+The functions of `@volar/typescript/lib/node/transform` that take a `serviceScript` take the script it was read from
+after it, the `targetScript` that `getServiceScript` returns:
+
+```ts
+// 2.4
+const [serviceScript, targetScript, sourceScript] = getServiceScript(language, fileName);
+toGeneratedOffset(language, serviceScript, sourceScript, position, filter);
+
+// 2.5
+toGeneratedOffset(language, serviceScript, targetScript, sourceScript, position, filter);
+```

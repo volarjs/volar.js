@@ -39,29 +39,40 @@ export interface Language<T = unknown> {
 			plugins?: LanguagePlugin<T>[],
 		): SourceScript<T> | undefined;
 		delete(id: T): void;
-		fromVirtualCode(virtualCode: VirtualCode): SourceScript<T>;
+		/** The scripts whose code was generated from the script too, see `CodegenContext.getAssociatedScript`. */
+		getTargetIds(id: T): ReadonlySet<T>;
 	};
 	maps: {
-		get(virtualCode: VirtualCode, sourceScript: SourceScript<T>): Mapper;
-		forEach(virtualCode: VirtualCode): Generator<[sourceScript: SourceScript<T>, map: Mapper]>;
+		get(virtualCode: VirtualCode, sourceScript: ScriptVersion<T>): Mapper;
+		/** `sourceScript` is the script that `virtualCode` was read from. Also yields the scripts associated with it. */
+		forEach(
+			virtualCode: VirtualCode,
+			sourceScript: SourceScript<T>,
+		): Generator<[sourceScript: ScriptVersion<T>, map: Mapper]>;
 	};
 	linkedCodeMaps: {
 		get(virtualCode: VirtualCode): LinkedCodeMap | undefined;
 	};
 }
 
-export interface SourceScript<T = unknown> {
-	id: T;
-	languageId: string;
-	snapshot: IScriptSnapshot;
-	targetIds: Set<T>;
-	associatedIds: Set<T>;
-	associatedOnly: boolean;
-	isAssociationDirty?: boolean;
-	generated?: {
-		root: VirtualCode;
-		languagePlugin: LanguagePlugin<T>;
-		embeddedCodes: Map<string, VirtualCode>;
+export interface ScriptVersion<T = unknown> {
+	readonly id: T;
+	readonly languageId: string;
+	readonly snapshot: IScriptSnapshot;
+}
+
+/**
+ * One version of a script with the code generated from it. It never changes: `scripts.get` returns another object once the
+ * script, or a script associated with it, has changed.
+ */
+export interface SourceScript<T = unknown> extends ScriptVersion<T> {
+	readonly associatedOnly: boolean;
+	/** The scripts that `generated` was generated from too, in the version that was used. */
+	readonly associatedScripts: ReadonlyMap<T, ScriptVersion<T>>;
+	readonly generated?: {
+		readonly root: VirtualCode;
+		readonly languagePlugin: LanguagePlugin<T>;
+		readonly embeddedCodes: ReadonlyMap<string, VirtualCode>;
 	};
 }
 

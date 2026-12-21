@@ -234,8 +234,8 @@ export function transformDiagnostic(
 					virtualCode.languageId,
 					virtualCode.snapshot,
 				);
-				for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-					const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
+				for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
+					const sourceDocument = context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot);
 					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 					const range = getSourceRange(
 						docs,

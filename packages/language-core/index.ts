@@ -4,15 +4,15 @@ export * from './lib/linkedCodeMap';
 export * from './lib/types';
 export * from './lib/utils';
 
-import { SourceMap } from '@volar/source-map';
+import { type Mapping, SourceMap } from '@volar/source-map';
 import { LinkedCodeMap } from './lib/linkedCodeMap';
 import type {
-	CodegenContext,
-	IScriptSnapshot,
+	CodeMapping,
 	Language,
 	LanguagePlugin,
 	Mapper,
 	MapperFactory,
+	ScriptVersion,
 	SourceScript,
 	VirtualCode,
 } from './lib/types';
@@ -25,27 +25,23 @@ export function createLanguage<T>(
 	sync: (id: T, includeFsFiles: boolean, shouldRegister: boolean) => void,
 	onAssociationDirty?: (targetId: T) => void,
 ) {
-	const virtualCodeToSourceScriptMap = new WeakMap<VirtualCode, SourceScript<T>>();
-	const virtualCodeToSourceMap = new WeakMap<IScriptSnapshot, WeakMap<IScriptSnapshot, Mapper>>();
-	const virtualCodeToLinkedCodeMap = new WeakMap<IScriptSnapshot, [IScriptSnapshot, LinkedCodeMap | undefined]>();
+	const associatedToTargetIds = new Map<T, Set<T>>();
+	const noIds: ReadonlySet<T> = new Set();
+	// A code is never changed, so what is made of its mappings holds for as long as they are used.
+	const mappers = new WeakMap<CodeMapping[], Mapper>();
+	const linkedCodeMaps = new WeakMap<Mapping[], LinkedCodeMap>();
 	const language: Language<T> = {
 		mapperFactory: defaultMapperFactory,
 		plugins,
 		scripts: {
-			fromVirtualCode(virtualCode) {
-				return virtualCodeToSourceScriptMap.get(virtualCode)!;
-			},
 			get(id, includeFsFiles = true, shouldRegister = false) {
 				sync(id, includeFsFiles, shouldRegister);
-				const result = scriptRegistry.get(id);
-				// The sync function provider may not always call the set function due to caching, so it is necessary to explicitly check isAssociationDirty.
-				if (result?.isAssociationDirty) {
-					this.set(id, result.snapshot, result.languageId);
-				}
-				return scriptRegistry.get(id);
+				const script = scriptRegistry.get(id);
+				// The sync function provider may not always call the set function due to caching.
+				return script && isAssociationDirty(script) ? this.set(id, script.snapshot, script.languageId) : script;
 			},
 			set(id, snapshot, languageId, _plugins = plugins) {
-				const scriptPlugins = filterPluginsByExtension(id, plugins);
+				const scriptPlugins = filterPluginsByExtension(id, _plugins);
 				if (!languageId) {
 					for (const plugin of scriptPlugins) {
 						languageId = plugin.getLanguageId?.(id);
@@ -58,125 +54,94 @@ export function createLanguage<T>(
 					console.warn(`languageId not found for ${String(id)}`);
 					return;
 				}
-				let associatedOnly = false;
-				for (const plugin of scriptPlugins) {
-					if (plugin.isAssociatedFileOnly?.(id, languageId)) {
-						associatedOnly = true;
-						break;
+				const old = scriptRegistry.get(id);
+				const associatedOnly = scriptPlugins.some(plugin => plugin.isAssociatedFileOnly?.(id, languageId));
+				if (
+					old?.snapshot === snapshot
+					&& old.languageId === languageId
+					&& old.associatedOnly === associatedOnly
+					&& !isAssociationDirty(old)
+				) {
+					return old;
+				}
+				// Known without its code first, for a plugin that reads this script again while it generates the code.
+				const base = {
+					id: old?.id ?? id,
+					languageId,
+					snapshot,
+					associatedOnly,
+					associatedScripts: new Map<T, ScriptVersion<T>>(),
+				};
+				scriptRegistry.set(id, base);
+				if (old) {
+					for (const associatedId of old.associatedScripts.keys()) {
+						associatedToTargetIds.get(associatedId)?.delete(old.id);
+					}
+					if (old.snapshot !== snapshot || old.languageId !== languageId) {
+						triggerTargetsDirty(old);
 					}
 				}
-				if (scriptRegistry.has(id)) {
-					const sourceScript = scriptRegistry.get(id)!;
-					if (sourceScript.languageId !== languageId || sourceScript.associatedOnly !== associatedOnly) {
-						this.delete(id);
-						triggerTargetsDirty(sourceScript);
-						return this.set(id, snapshot, languageId);
-					}
-					else if (associatedOnly) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
+				if (associatedOnly) {
+					return base;
+				}
+				for (const languagePlugin of scriptPlugins) {
+					const associatedScripts = new Map<T, ScriptVersion<T>>();
+					const root = generate(
+						languagePlugin,
+						base,
+						associatedScripts,
+						old?.generated?.languagePlugin === languagePlugin && old.languageId === languageId
+							? old.generated.root
+							: undefined,
+					);
+					if (root) {
+						const embeddedCodes = new Map<string, VirtualCode>();
+						const script: SourceScript<T> = {
+							...base,
+							associatedScripts,
+							generated: { root, languagePlugin, embeddedCodes },
+						};
+						for (const code of forEachEmbeddedCode(root)) {
+							embeddedCodes.set(code.id, code);
 						}
-					}
-					else if (sourceScript.isAssociationDirty || sourceScript.snapshot !== snapshot) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
-						}
-						if (sourceScript.generated) {
-							const newVirtualCode = generate(
-								sourceScript.generated.languagePlugin,
-								sourceScript,
-								sourceScript.generated.root,
-							);
-							if (newVirtualCode) {
-								sourceScript.generated.root = newVirtualCode;
-								sourceScript.generated.embeddedCodes.clear();
-								for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-									virtualCodeToSourceScriptMap.set(code, sourceScript);
-									sourceScript.generated.embeddedCodes.set(code.id, code);
-								}
-								return sourceScript;
-							}
-							else {
-								this.delete(id);
-								return;
-							}
-						}
-					}
-					else {
-						// not changed
-						return sourceScript;
+						scriptRegistry.set(id, script);
+						return script;
 					}
 				}
-				else {
-					// created
-					const sourceScript: SourceScript<T> = {
-						id: id,
-						languageId,
-						snapshot,
-						associatedIds: new Set(),
-						targetIds: new Set(),
-						associatedOnly,
-					};
-					scriptRegistry.set(id, sourceScript);
-					if (associatedOnly) {
-						return sourceScript;
-					}
-					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
-						const virtualCode = generate(languagePlugin, sourceScript);
-						if (virtualCode) {
-							sourceScript.generated = {
-								root: virtualCode,
-								languagePlugin,
-								embeddedCodes: new Map(),
-							};
-							for (const code of forEachEmbeddedCode(virtualCode)) {
-								virtualCodeToSourceScriptMap.set(code, sourceScript);
-								sourceScript.generated.embeddedCodes.set(code.id, code);
-							}
-							break;
-						}
-					}
-
-					return sourceScript;
-				}
+				return base;
 			},
 			delete(id) {
-				const sourceScript = scriptRegistry.get(id);
-				if (sourceScript) {
+				const script = scriptRegistry.get(id);
+				if (script) {
+					for (const associatedId of script.associatedScripts.keys()) {
+						associatedToTargetIds.get(associatedId)?.delete(script.id);
+					}
 					scriptRegistry.delete(id);
-					triggerTargetsDirty(sourceScript);
+					triggerTargetsDirty(script);
 				}
+			},
+			getTargetIds(id) {
+				const script = scriptRegistry.get(id);
+				return script && associatedToTargetIds.get(script.id) || noIds;
 			},
 		},
 		maps: {
 			get(virtualCode, sourceScript) {
-				let mapCache = virtualCodeToSourceMap.get(virtualCode.snapshot);
-				if (!mapCache) {
-					virtualCodeToSourceMap.set(
-						virtualCode.snapshot,
-						mapCache = new WeakMap(),
-					);
+				const mappings = virtualCode.associatedScriptMappings?.get(sourceScript.id) ?? virtualCode.mappings;
+				let mapper = mappers.get(mappings);
+				if (!mapper) {
+					mappers.set(mappings, mapper = language.mapperFactory(mappings));
 				}
-				if (!mapCache.has(sourceScript.snapshot)) {
-					const mappings = virtualCode.associatedScriptMappings?.get(sourceScript.id) ?? virtualCode.mappings;
-					mapCache.set(
-						sourceScript.snapshot,
-						language.mapperFactory(mappings),
-					);
-				}
-				return mapCache.get(sourceScript.snapshot)!;
+				return mapper;
 			},
-			*forEach(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
+			*forEach(virtualCode, sourceScript) {
 				yield [
 					sourceScript,
 					this.get(virtualCode, sourceScript),
 				];
 				if (virtualCode.associatedScriptMappings) {
 					for (const [relatedScriptId] of virtualCode.associatedScriptMappings) {
-						const relatedSourceScript = scriptRegistry.get(relatedScriptId as T);
+						const relatedSourceScript = sourceScript.associatedScripts.get(relatedScriptId as T);
 						if (relatedSourceScript) {
 							yield [
 								relatedSourceScript,
@@ -188,64 +153,71 @@ export function createLanguage<T>(
 			},
 		},
 		linkedCodeMaps: {
-			get(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
-				let mapCache = virtualCodeToLinkedCodeMap.get(virtualCode.snapshot);
-				if (mapCache?.[0] !== sourceScript.snapshot) {
-					virtualCodeToLinkedCodeMap.set(
-						virtualCode.snapshot,
-						mapCache = [
-							sourceScript.snapshot,
-							virtualCode.linkedCodeMappings
-								? new LinkedCodeMap(virtualCode.linkedCodeMappings)
-								: undefined,
-						],
-					);
+			get({ linkedCodeMappings }) {
+				if (!linkedCodeMappings) {
+					return;
 				}
-				return mapCache[1];
+				let map = linkedCodeMaps.get(linkedCodeMappings);
+				if (!map) {
+					linkedCodeMaps.set(linkedCodeMappings, map = new LinkedCodeMap(linkedCodeMappings));
+				}
+				return map;
 			},
 		},
 	};
 
 	return language;
 
-	function generate(languagePlugin: LanguagePlugin<T>, sourceScript: SourceScript<T>, old?: VirtualCode) {
+	function generate(
+		languagePlugin: LanguagePlugin<T>,
+		{ id, languageId, snapshot }: ScriptVersion<T>,
+		associatedScripts: Map<T, ScriptVersion<T>>,
+		old: VirtualCode | undefined,
+	) {
 		return languagePlugin.createVirtualCode?.(
-			sourceScript.id,
-			sourceScript.languageId,
-			sourceScript.snapshot,
-			prepareCreateVirtualCode(sourceScript),
+			id,
+			languageId,
+			snapshot,
+			{
+				getAssociatedScript(associatedId) {
+					sync(associatedId, true, true);
+					const script = scriptRegistry.get(associatedId);
+					if (script) {
+						let targetIds = associatedToTargetIds.get(script.id);
+						if (!targetIds) {
+							associatedToTargetIds.set(script.id, targetIds = new Set());
+						}
+						targetIds.add(id);
+						// Not the script itself, which keeps the code of its version, and the scripts that code is made from.
+						associatedScripts.set(script.id, {
+							id: script.id,
+							languageId: script.languageId,
+							snapshot: script.snapshot,
+						});
+					}
+					return script;
+				},
+			},
 			old,
 		);
 	}
 
-	function triggerTargetsDirty(sourceScript: SourceScript<T>) {
-		sourceScript.targetIds.forEach(id => {
-			const sourceScript = scriptRegistry.get(id);
-			if (sourceScript) {
-				sourceScript.isAssociationDirty = true;
-				onAssociationDirty?.(sourceScript.id);
+	function isAssociationDirty(script: SourceScript<T>) {
+		for (const { id, snapshot, languageId } of script.associatedScripts.values()) {
+			const associated = scriptRegistry.get(id);
+			if (associated?.snapshot !== snapshot || associated.languageId !== languageId) {
+				return true;
 			}
-		});
+		}
+		return false;
 	}
 
-	function prepareCreateVirtualCode(sourceScript: SourceScript<T>): CodegenContext<T> {
-		for (const id of sourceScript.associatedIds) {
-			scriptRegistry.get(id)?.targetIds.delete(sourceScript.id);
+	function triggerTargetsDirty(script: ScriptVersion<T>) {
+		for (const targetId of [...associatedToTargetIds.get(script.id) ?? []]) {
+			if (scriptRegistry.has(targetId)) {
+				onAssociationDirty?.(targetId);
+			}
 		}
-		sourceScript.associatedIds.clear();
-		sourceScript.isAssociationDirty = false;
-		return {
-			getAssociatedScript(id) {
-				sync(id, true, true);
-				const relatedSourceScript = scriptRegistry.get(id);
-				if (relatedSourceScript) {
-					relatedSourceScript.targetIds.add(sourceScript.id);
-					sourceScript.associatedIds.add(relatedSourceScript.id);
-				}
-				return relatedSourceScript;
-			},
-		};
 	}
 }
 

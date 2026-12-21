@@ -94,11 +94,11 @@ export function register(context: LanguageServiceContext) {
 						virtualCode.languageId,
 						virtualCode.snapshot,
 					);
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
+					for (const [mappedScript, map] of context.language.maps.forEach(virtualCode, sourceScript)) {
 						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
+							mappedScript.id,
+							mappedScript.languageId,
+							mappedScript.snapshot,
 						);
 						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
