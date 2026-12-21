@@ -77,7 +77,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		};
 
 		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
 		const sourceScript = language.scripts.set(uri, snapshotOf(text), 'vfile')!;
 		const root = sourceScript.generated!.root;
 

@@ -30,7 +30,6 @@ export function createSimpleProject(languagePlugins: LanguagePlugin<URI>[]): Lan
 				language,
 				server.languageServicePlugins,
 				createLanguageServiceEnvironment(server, server.workspaceFolders.all),
-				{},
 			);
 		},
 		getLanguageService() {

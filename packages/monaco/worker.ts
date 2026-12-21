@@ -4,12 +4,10 @@ import {
 	createLanguageService,
 	createUriMap,
 	type IScriptSnapshot,
-	type Language,
 	type LanguagePlugin,
 	type LanguageService,
 	type LanguageServiceEnvironment,
 	type LanguageServicePlugin,
-	type ProjectContext,
 	type ProviderResult,
 } from '@volar/language-service';
 import type * as monaco from 'monaco-types';
@@ -22,16 +20,11 @@ export function createSimpleWorkerLanguageService({
 	workerContext,
 	languagePlugins,
 	languageServicePlugins,
-	setup,
 }: {
 	env: LanguageServiceEnvironment;
 	workerContext: monaco.worker.IWorkerContext<any>;
 	languagePlugins: LanguagePlugin<URI>[];
 	languageServicePlugins: LanguageServicePlugin[];
-	setup?(options: {
-		language: Language<URI>;
-		project: ProjectContext;
-	}): void;
 }) {
 	const snapshots = new Map<monaco.worker.IMirrorModel, readonly [number, IScriptSnapshot]>();
 	const language = createLanguage<URI>(
@@ -58,15 +51,12 @@ export function createSimpleWorkerLanguageService({
 			}
 		},
 	);
-	const project: ProjectContext = {};
-	setup?.({ language, project });
 
 	return new WorkerLanguageService(
 		createLanguageService(
 			language,
 			languageServicePlugins,
 			env,
-			project,
 		),
 	);
 }

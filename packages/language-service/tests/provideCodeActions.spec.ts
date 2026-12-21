@@ -81,7 +81,7 @@ describe(`Test provideCodeActions()`, () => {
 		};
 
 		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
 		language.scripts.set(uri, snapshotOf(text), 'test');
 
 		const actions = await service.getCodeActions(uri, {
@@ -136,7 +136,7 @@ describe(`Test provideCodeActions()`, () => {
 		};
 
 		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
 		language.scripts.set(uri, snapshotOf(text), 'test');
 
 		const actions = await service.getCodeActions(uri, {
