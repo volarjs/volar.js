@@ -93,6 +93,9 @@ do not want them. `translateOffset` and `binarySearch` are no longer exported.
 ## `@volar/vscode`
 
 - `activateTsVersionStatusItem`, `getTsdk`, `activateTsConfigStatusItem` and `activateReloadProjects` are removed.
+- `GetVirtualCodeRequest`, which Volar Labs sends, answers `SpanMapSegment` objects, and `currentLabsVersion` moved with
+  it. A Volar Labs built for Volar.js 2.4 lists an extension built on Volar.js 3 as incompatible, and the other way
+  around: use the Volar Labs of the same major version.
 
 ## `@volar/monaco`
 
