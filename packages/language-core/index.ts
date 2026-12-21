@@ -22,8 +22,7 @@ export const defaultMapperFactory: MapperFactory = segments => new SpanMap(segme
 export function createLanguage<T>(
 	plugins: LanguagePlugin<T>[],
 	scriptRegistry: Map<T, SourceScript<T>>,
-	sync: (id: T, includeFsFiles: boolean, shouldRegister: boolean) => void,
-	onAssociationDirty?: (targetId: T) => void,
+	sync: (id: T) => void,
 ) {
 	const virtualCodeToSourceScriptMap = new WeakMap<VirtualCode, SourceScript<T>>();
 	const virtualCodeToSourceMap = new WeakMap<IScriptSnapshot, WeakMap<IScriptSnapshot, Mapper>>();
@@ -35,8 +34,8 @@ export function createLanguage<T>(
 			fromVirtualCode(virtualCode) {
 				return virtualCodeToSourceScriptMap.get(virtualCode)!;
 			},
-			get(id, includeFsFiles = true, shouldRegister = false) {
-				sync(id, includeFsFiles, shouldRegister);
+			get(id) {
+				sync(id);
 				const result = scriptRegistry.get(id);
 				// The sync function provider may not always call the set function due to caching, so it is necessary to explicitly check isAssociationDirty.
 				if (result?.isAssociationDirty) {
@@ -45,9 +44,8 @@ export function createLanguage<T>(
 				return scriptRegistry.get(id);
 			},
 			set(id, snapshot, languageId, _plugins = plugins) {
-				const scriptPlugins = filterPluginsByExtension(id, plugins);
 				if (!languageId) {
-					for (const plugin of scriptPlugins) {
+					for (const plugin of filterPluginsByExtension(id, plugins)) {
 						languageId = plugin.getLanguageId?.(id);
 						if (languageId) {
 							break;
@@ -58,25 +56,12 @@ export function createLanguage<T>(
 					console.warn(`languageId not found for ${String(id)}`);
 					return;
 				}
-				let associatedOnly = false;
-				for (const plugin of scriptPlugins) {
-					if (plugin.isAssociatedFileOnly?.(id, languageId)) {
-						associatedOnly = true;
-						break;
-					}
-				}
 				if (scriptRegistry.has(id)) {
 					const sourceScript = scriptRegistry.get(id)!;
-					if (sourceScript.languageId !== languageId || sourceScript.associatedOnly !== associatedOnly) {
+					if (sourceScript.languageId !== languageId) {
 						this.delete(id);
 						triggerTargetsDirty(sourceScript);
 						return this.set(id, snapshot, languageId);
-					}
-					else if (associatedOnly) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
-						}
 					}
 					else if (sourceScript.isAssociationDirty || sourceScript.snapshot !== snapshot) {
 						if (sourceScript.snapshot !== snapshot) {
@@ -117,12 +102,8 @@ export function createLanguage<T>(
 						snapshot,
 						associatedIds: new Set(),
 						targetIds: new Set(),
-						associatedOnly,
 					};
 					scriptRegistry.set(id, sourceScript);
-					if (associatedOnly) {
-						return sourceScript;
-					}
 					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
 						const virtualCode = languagePlugin.createVirtualCode?.(
 							id,
@@ -220,7 +201,6 @@ export function createLanguage<T>(
 			const sourceScript = scriptRegistry.get(id);
 			if (sourceScript) {
 				sourceScript.isAssociationDirty = true;
-				onAssociationDirty?.(sourceScript.id);
 			}
 		});
 	}
@@ -233,7 +213,7 @@ export function createLanguage<T>(
 		sourceScript.isAssociationDirty = false;
 		return {
 			getAssociatedScript(id) {
-				sync(id, true, true);
+				sync(id);
 				const relatedSourceScript = scriptRegistry.get(id);
 				if (relatedSourceScript) {
 					relatedSourceScript.targetIds.add(sourceScript.id);
