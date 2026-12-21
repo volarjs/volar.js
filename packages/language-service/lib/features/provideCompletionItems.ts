@@ -94,55 +94,54 @@ export function register(context: LanguageServiceContext) {
 						virtualCode.languageId,
 						virtualCode.snapshot,
 					);
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					const map = context.language.maps.get(virtualCode);
+					const sourceDocument = context.documents.get(
+						sourceScript.id,
+						sourceScript.languageId,
+						sourceScript.snapshot,
+					);
+					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-						for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
-							if (!cacheData.plugin.provideCompletionItems) {
-								continue;
-							}
-
-							cacheData.list = await cacheData.plugin.provideCompletionItems(
-								embeddedDocument,
-								mapped,
-								completionContext,
-								token,
-							);
-
-							if (!cacheData.list) {
-								continue;
-							}
-
-							for (const item of cacheData.list.items) {
-								if (cacheData.plugin.resolveCompletionItem) {
-									item.data = {
-										uri: uri.toString(),
-										original: {
-											additionalTextEdits: item.additionalTextEdits,
-											textEdit: item.textEdit,
-											data: item.data,
-										},
-										pluginIndex: pluginIndex,
-										embeddedDocumentUri: embeddedDocument.uri,
-									} satisfies ServiceCompletionData;
-								}
-								else {
-									delete item.data;
-								}
-							}
-
-							cacheData.list = transformCompletionList(
-								cacheData.list,
-								range => getSourceRange(docs, range),
-								embeddedDocument,
-								context,
-							);
+					for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
+						if (!cacheData.plugin.provideCompletionItems) {
+							continue;
 						}
+
+						cacheData.list = await cacheData.plugin.provideCompletionItems(
+							embeddedDocument,
+							mapped,
+							completionContext,
+							token,
+						);
+
+						if (!cacheData.list) {
+							continue;
+						}
+
+						for (const item of cacheData.list.items) {
+							if (cacheData.plugin.resolveCompletionItem) {
+								item.data = {
+									uri: uri.toString(),
+									original: {
+										additionalTextEdits: item.additionalTextEdits,
+										textEdit: item.textEdit,
+										data: item.data,
+									},
+									pluginIndex: pluginIndex,
+									embeddedDocumentUri: embeddedDocument.uri,
+								} satisfies ServiceCompletionData;
+							}
+							else {
+								delete item.data;
+							}
+						}
+
+						cacheData.list = transformCompletionList(
+							cacheData.list,
+							range => getSourceRange(docs, range),
+							embeddedDocument,
+							context,
+						);
 					}
 				}
 				else {

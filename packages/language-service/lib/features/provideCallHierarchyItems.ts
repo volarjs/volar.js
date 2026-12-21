@@ -289,43 +289,42 @@ export function register(context: LanguageServiceContext) {
 			virtualCode.languageId,
 			virtualCode.snapshot,
 		);
-		for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-			const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-			const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+		const map = context.language.maps.get(virtualCode);
+		const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
+		const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-			let range = getSourceRange(docs, tsItem.range);
-			if (!range) {
-				// TODO: <script> range
-				range = {
-					start: sourceDocument.positionAt(0),
-					end: sourceDocument.positionAt(sourceDocument.getText().length),
-				};
-			}
-
-			const selectionRange = getSourceRange(docs, tsItem.selectionRange);
-			if (!selectionRange) {
-				continue;
-			}
-
-			const vueRanges = tsRanges.map(tsRange => getSourceRange(docs, tsRange)).filter(range => !!range);
-			const vueItem: T = {
-				...tsItem,
-				name: tsItem.name === embeddedDocument.uri.substring(embeddedDocument.uri.lastIndexOf('/') + 1)
-					? sourceDocument.uri.substring(sourceDocument.uri.lastIndexOf('/') + 1)
-					: tsItem.name,
-				uri: sourceDocument.uri,
-				// TS Bug: `range: range` not works
-				range: {
-					start: range.start,
-					end: range.end,
-				},
-				selectionRange: {
-					start: selectionRange.start,
-					end: selectionRange.end,
-				},
+		let range = getSourceRange(docs, tsItem.range);
+		if (!range) {
+			// TODO: <script> range
+			range = {
+				start: sourceDocument.positionAt(0),
+				end: sourceDocument.positionAt(sourceDocument.getText().length),
 			};
-
-			return [vueItem, vueRanges];
 		}
+
+		const selectionRange = getSourceRange(docs, tsItem.selectionRange);
+		if (!selectionRange) {
+			return;
+		}
+
+		const vueRanges = tsRanges.map(tsRange => getSourceRange(docs, tsRange)).filter(range => !!range);
+		const vueItem: T = {
+			...tsItem,
+			name: tsItem.name === embeddedDocument.uri.substring(embeddedDocument.uri.lastIndexOf('/') + 1)
+				? sourceDocument.uri.substring(sourceDocument.uri.lastIndexOf('/') + 1)
+				: tsItem.name,
+			uri: sourceDocument.uri,
+			// TS Bug: `range: range` not works
+			range: {
+				start: range.start,
+				end: range.end,
+			},
+			selectionRange: {
+				start: selectionRange.start,
+				end: selectionRange.end,
+			},
+		};
+
+		return [vueItem, vueRanges];
 	}
 }

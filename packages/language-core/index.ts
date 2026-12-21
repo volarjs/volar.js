@@ -5,7 +5,6 @@ export * from './lib/utils';
 
 import { SpanMap } from '@volar/source-map';
 import type {
-	CodegenContext,
 	IScriptSnapshot,
 	Language,
 	LanguagePlugin,
@@ -33,11 +32,6 @@ export function createLanguage<T>(
 			},
 			get(id) {
 				sync(id);
-				const result = scriptRegistry.get(id);
-				// The sync function provider may not always call the set function due to caching, so it is necessary to explicitly check isAssociationDirty.
-				if (result?.isAssociationDirty) {
-					this.set(id, result.snapshot, result.languageId);
-				}
 				return scriptRegistry.get(id);
 			},
 			set(id, snapshot, languageId, _plugins = plugins) {
@@ -57,20 +51,15 @@ export function createLanguage<T>(
 					const sourceScript = scriptRegistry.get(id)!;
 					if (sourceScript.languageId !== languageId) {
 						this.delete(id);
-						triggerTargetsDirty(sourceScript);
 						return this.set(id, snapshot, languageId);
 					}
-					else if (sourceScript.isAssociationDirty || sourceScript.snapshot !== snapshot) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
-						}
-						const codegenCtx = prepareCreateVirtualCode(sourceScript);
+					else if (sourceScript.snapshot !== snapshot) {
+						sourceScript.snapshot = snapshot;
 						if (sourceScript.generated) {
 							const { updateVirtualCode, createVirtualCode } = sourceScript.generated.languagePlugin;
 							const newVirtualCode = updateVirtualCode
-								? updateVirtualCode(id, sourceScript.generated.root, snapshot, codegenCtx)
-								: createVirtualCode?.(id, languageId, snapshot, codegenCtx);
+								? updateVirtualCode(id, sourceScript.generated.root, snapshot)
+								: createVirtualCode?.(id, languageId, snapshot);
 							if (newVirtualCode) {
 								sourceScript.generated.root = newVirtualCode;
 								sourceScript.generated.embeddedCodes.clear();
@@ -97,17 +86,10 @@ export function createLanguage<T>(
 						id: id,
 						languageId,
 						snapshot,
-						associatedIds: new Set(),
-						targetIds: new Set(),
 					};
 					scriptRegistry.set(id, sourceScript);
 					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
-						const virtualCode = languagePlugin.createVirtualCode?.(
-							id,
-							languageId,
-							snapshot,
-							prepareCreateVirtualCode(sourceScript),
-						);
+						const virtualCode = languagePlugin.createVirtualCode?.(id, languageId, snapshot);
 						if (virtualCode) {
 							sourceScript.generated = {
 								root: virtualCode,
@@ -130,12 +112,12 @@ export function createLanguage<T>(
 				if (sourceScript) {
 					sourceScript.generated?.languagePlugin.disposeVirtualCode?.(id, sourceScript.generated.root);
 					scriptRegistry.delete(id);
-					triggerTargetsDirty(sourceScript);
 				}
 			},
 		},
 		maps: {
-			get(virtualCode, sourceScript) {
+			get(virtualCode) {
+				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
 				let mapCache = virtualCodeToSourceMap.get(virtualCode.snapshot);
 				if (!mapCache) {
 					virtualCodeToSourceMap.set(
@@ -144,64 +126,17 @@ export function createLanguage<T>(
 					);
 				}
 				if (!mapCache.has(sourceScript.snapshot)) {
-					const mappings = virtualCode.associatedScriptMappings?.get(sourceScript.id) ?? virtualCode.mappings;
 					mapCache.set(
 						sourceScript.snapshot,
-						language.mapperFactory(mappings),
+						language.mapperFactory(virtualCode.mappings),
 					);
 				}
 				return mapCache.get(sourceScript.snapshot)!;
-			},
-			*forEach(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
-				yield [
-					sourceScript,
-					this.get(virtualCode, sourceScript),
-				];
-				if (virtualCode.associatedScriptMappings) {
-					for (const [relatedScriptId] of virtualCode.associatedScriptMappings) {
-						const relatedSourceScript = scriptRegistry.get(relatedScriptId as T);
-						if (relatedSourceScript) {
-							yield [
-								relatedSourceScript,
-								this.get(virtualCode, relatedSourceScript),
-							];
-						}
-					}
-				}
 			},
 		},
 	};
 
 	return language;
-
-	function triggerTargetsDirty(sourceScript: SourceScript<T>) {
-		sourceScript.targetIds.forEach(id => {
-			const sourceScript = scriptRegistry.get(id);
-			if (sourceScript) {
-				sourceScript.isAssociationDirty = true;
-			}
-		});
-	}
-
-	function prepareCreateVirtualCode(sourceScript: SourceScript<T>): CodegenContext<T> {
-		for (const id of sourceScript.associatedIds) {
-			scriptRegistry.get(id)?.targetIds.delete(sourceScript.id);
-		}
-		sourceScript.associatedIds.clear();
-		sourceScript.isAssociationDirty = false;
-		return {
-			getAssociatedScript(id) {
-				sync(id);
-				const relatedSourceScript = scriptRegistry.get(id);
-				if (relatedSourceScript) {
-					relatedSourceScript.targetIds.add(sourceScript.id);
-					sourceScript.associatedIds.add(relatedSourceScript.id);
-				}
-				return relatedSourceScript;
-			},
-		};
-	}
 }
 
 function filterPluginsByExtension<T>(id: T, plugins: LanguagePlugin<T>[]) {

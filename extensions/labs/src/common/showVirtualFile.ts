@@ -27,7 +27,7 @@ export const virtualDocUriToSourceDocUri = new Map<string, { fileUri: string; vi
 export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	const subscriptions: vscode.Disposable[] = [];
 	const docChangeEvent = new vscode.EventEmitter<vscode.Uri>();
-	const virtualUriToSourceMap = new Map<string, [string, SpanMap][]>();
+	const virtualUriToSourceMap = new Map<string, [sourceUri: string, map: SpanMap]>();
 	const virtualDocuments = new Map<string, TextDocument>();
 	const diagnosticCollection = vscode.languages.createDiagnosticCollection('volar-labs');
 
@@ -105,40 +105,25 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 		}),
 		vscode.languages.registerHoverProvider({ scheme: VOLAR_VIRTUAL_CODE_SCHEME }, {
 			provideHover(document: vscode.TextDocument, position: vscode.Position, _token: vscode.CancellationToken) {
-				const maps = virtualUriToSourceMap.get(document.uri.toString());
-				if (!maps) {
+				const source = virtualUriToSourceMap.get(document.uri.toString());
+				if (!source) {
 					return;
 				}
-
-				const data: {
-					uri: string;
-					mapped: MappedPosition;
-				}[] = [];
-
-				for (const [sourceUri, map] of maps) {
-					const mapped = map.virtualToOriginalPositions(document.offsetAt(position))[0];
-					if (mapped) {
-						data.push({
-							uri: sourceUri,
-							mapped,
-						});
-					}
-				}
-
-				if (data.length === 0) {
+				const [sourceUri, map] = source;
+				const mapped = map.virtualToOriginalPositions(document.offsetAt(position))[0];
+				if (!mapped) {
 					return;
 				}
-
-				return new vscode.Hover(data.map(data =>
+				return new vscode.Hover(
 					[
-						data.uri,
+						sourceUri,
 						'',
 						'',
 						'```json',
-						JSON.stringify(describeMappedPosition(data.mapped), null, 2),
+						JSON.stringify(describeMappedPosition(mapped), null, 2),
 						'```',
-					].join('\n')
-				));
+					].join('\n'),
+				);
 			},
 		}),
 		vscode.workspace.registerTextDocumentContentProvider(
@@ -146,7 +131,7 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 			{
 				onDidChange: docChangeEvent.event,
 				async provideTextDocumentContent(uri: vscode.Uri): Promise<string | undefined> {
-					virtualUriToSourceMap.set(uri.toString(), []);
+					virtualUriToSourceMap.delete(uri.toString());
 
 					const source = virtualDocUriToSourceDocUri.get(uri.toString());
 					if (!source) {
@@ -173,16 +158,11 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 						source,
 					);
 
-					Object.entries(virtualCode.mappings).forEach(([sourceUri, mappings]) => {
-						virtualUriToSourceMap.get(uri.toString())?.push([
-							sourceUri,
-							new SpanMap(mappings),
-						]);
-						if (!sourceDocUriToVirtualDocUris.has(sourceUri)) {
-							sourceDocUriToVirtualDocUris.set(sourceUri, new Set());
-						}
-						sourceDocUriToVirtualDocUris.get(sourceUri)?.add(uri.toString());
-					});
+					virtualUriToSourceMap.set(uri.toString(), [source.fileUri, new SpanMap(virtualCode.mappings)]);
+					if (!sourceDocUriToVirtualDocUris.has(source.fileUri)) {
+						sourceDocUriToVirtualDocUris.set(source.fileUri, new Set());
+					}
+					sourceDocUriToVirtualDocUris.get(source.fileUri)?.add(uri.toString());
 					virtualDocuments.set(uri.toString(), TextDocument.create('', '', 0, virtualCode.content));
 
 					clearTimeout(updateDecorationsTimeout);
@@ -226,19 +206,17 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	}
 
 	function updateDecorations() {
-		for (const [_, sources] of virtualUriToSourceMap) {
-			for (const [sourceUri] of sources) {
-				const sourceEditor = vscode.window.visibleTextEditors.find(editor =>
-					editor.document.uri.toString() === sourceUri
-				);
-				if (sourceEditor) {
-					sourceEditor.setDecorations(mappingDecorationType, []);
-					sourceEditor.setDecorations(mappingSelectionDecorationType, []);
-					sourceEditor.setDecorations(mappingCursorDecorationType, []);
-				}
+		for (const [_, [sourceUri]] of virtualUriToSourceMap) {
+			const sourceEditor = vscode.window.visibleTextEditors.find(editor =>
+				editor.document.uri.toString() === sourceUri
+			);
+			if (sourceEditor) {
+				sourceEditor.setDecorations(mappingDecorationType, []);
+				sourceEditor.setDecorations(mappingSelectionDecorationType, []);
+				sourceEditor.setDecorations(mappingCursorDecorationType, []);
 			}
 		}
-		for (const [virtualUri, sources] of virtualUriToSourceMap) {
+		for (const [virtualUri, [sourceUri, map]] of virtualUriToSourceMap) {
 			const virtualEditor = vscode.window.visibleTextEditors.find(editor =>
 				editor.document.uri.toString() === virtualUri
 			);
@@ -247,86 +225,76 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 			let virtualRanges3: vscode.Range[] = [];
 
 			if (virtualEditor) {
-				for (const [sourceUri, map] of sources) {
-					const sourceEditor = vscode.window.visibleTextEditors.find(editor =>
-						editor.document.uri.toString() === sourceUri
+				const sourceEditor = vscode.window.visibleTextEditors.find(editor =>
+					editor.document.uri.toString() === sourceUri
+				);
+				if (sourceEditor) {
+					const toOriginalRange = (start: number, end: number) =>
+						new vscode.Range(
+							sourceEditor.document.positionAt(start),
+							sourceEditor.document.positionAt(end),
+						);
+					const toVirtualRange = (start: number, end: number) =>
+						new vscode.Range(
+							getGeneratedPosition(virtualUri, start),
+							getGeneratedPosition(virtualUri, end),
+						);
+					sourceEditor.setDecorations(
+						mappingDecorationType,
+						map.segments.map(segment => toOriginalRange(segment.originalStart, segment.originalEnd)),
 					);
-					if (sourceEditor) {
-						const toOriginalRange = (start: number, end: number) =>
-							new vscode.Range(
-								sourceEditor.document.positionAt(start),
-								sourceEditor.document.positionAt(end),
+					virtualRanges1 = map.segments.map(segment => toVirtualRange(segment.virtualStart, segment.virtualEnd));
+
+					/**
+					 * selection
+					 */
+					if (vscode.window.activeTextEditor) {
+						const selection = vscode.window.activeTextEditor.selection;
+						const startOffset = vscode.window.activeTextEditor.document.offsetAt(selection.start);
+						const endOffset = vscode.window.activeTextEditor.document.offsetAt(selection.end);
+
+						if (vscode.window.activeTextEditor === sourceEditor) {
+							const mappedStarts = map.originalToVirtualPositions(startOffset);
+							const mappedEnds = map.originalToVirtualPositions(endOffset);
+
+							sourceEditor.setDecorations(
+								mappingSelectionDecorationType,
+								mappedStarts.map(({ segment }) => toOriginalRange(segment.originalStart, segment.originalEnd)),
 							);
-						const toVirtualRange = (start: number, end: number) =>
-							new vscode.Range(
-								getGeneratedPosition(virtualUri, start),
-								getGeneratedPosition(virtualUri, end),
+
+							virtualRanges2 = mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd));
+							virtualRanges3 = mappedStarts.map(({ position, segment }) =>
+								toVirtualRange(
+									position,
+									mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
+								)
 							);
-						sourceEditor.setDecorations(
-							mappingDecorationType,
-							map.segments.map(segment => toOriginalRange(segment.originalStart, segment.originalEnd)),
-						);
-						virtualRanges1 = virtualRanges1.concat(
-							map.segments.map(segment => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
-						);
 
-						/**
-						 * selection
-						 */
-						if (vscode.window.activeTextEditor) {
-							const selection = vscode.window.activeTextEditor.selection;
-							const startOffset = vscode.window.activeTextEditor.document.offsetAt(selection.start);
-							const endOffset = vscode.window.activeTextEditor.document.offsetAt(selection.end);
-
-							if (vscode.window.activeTextEditor === sourceEditor) {
-								const mappedStarts = map.originalToVirtualPositions(startOffset);
-								const mappedEnds = map.originalToVirtualPositions(endOffset);
-
-								sourceEditor.setDecorations(
-									mappingSelectionDecorationType,
-									mappedStarts.map(({ segment }) => toOriginalRange(segment.originalStart, segment.originalEnd)),
-								);
-
-								virtualRanges2 = virtualRanges2.concat(
-									mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
-								);
-								virtualRanges3 = virtualRanges3.concat(
-									mappedStarts.map(({ position, segment }) =>
-										toVirtualRange(
-											position,
-											mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
-										)
-									),
-								);
-
-								if (virtualRanges3.length) {
-									virtualEditor.revealRange(virtualRanges3[0]);
-								}
+							if (virtualRanges3.length) {
+								virtualEditor.revealRange(virtualRanges3[0]);
 							}
-							else if (vscode.window.activeTextEditor === virtualEditor) {
-								const mappedStarts = map.virtualToOriginalPositions(startOffset);
-								const mappedEnds = map.virtualToOriginalPositions(endOffset);
+						}
+						else if (vscode.window.activeTextEditor === virtualEditor) {
+							const mappedStarts = map.virtualToOriginalPositions(startOffset);
+							const mappedEnds = map.virtualToOriginalPositions(endOffset);
 
-								const sourceRanges2 = mappedStarts.map(({ segment }) =>
-									toOriginalRange(segment.originalStart, segment.originalEnd)
-								);
-								const sourceRanges3 = mappedStarts.map(({ position, segment }) =>
-									toOriginalRange(
-										position,
-										mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
-									)
-								);
+							const sourceRanges2 = mappedStarts.map(({ segment }) =>
+								toOriginalRange(segment.originalStart, segment.originalEnd)
+							);
+							const sourceRanges3 = mappedStarts.map(({ position, segment }) =>
+								toOriginalRange(
+									position,
+									mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
+								)
+							);
 
-								sourceEditor.setDecorations(mappingSelectionDecorationType, sourceRanges2);
-								sourceEditor.setDecorations(mappingCursorDecorationType, sourceRanges3);
+							sourceEditor.setDecorations(mappingSelectionDecorationType, sourceRanges2);
+							sourceEditor.setDecorations(mappingCursorDecorationType, sourceRanges3);
 
-								virtualRanges2 = virtualRanges2.concat(
-									mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
-								);
+							virtualRanges2 = mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd));
 
-								if (sourceRanges3.length) {
-									sourceEditor.revealRange(sourceRanges3[0]);
-								}
+							if (sourceRanges3.length) {
+								sourceEditor.revealRange(sourceRanges3[0]);
 							}
 						}
 					}

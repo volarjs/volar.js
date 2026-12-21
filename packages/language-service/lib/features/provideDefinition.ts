@@ -45,8 +45,6 @@ export function register(
 						link.originSelectionRange = originSelectionRange;
 					}
 
-					let foundTargetSelectionRange = false;
-
 					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(link.targetUri));
 					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
 					const targetVirtualFile = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
@@ -57,45 +55,35 @@ export function register(
 							targetVirtualFile.languageId,
 							targetVirtualFile.snapshot,
 						);
-						for (const [targetScript, targetSourceMap] of context.language.maps.forEach(targetVirtualFile)) {
-							const sourceDocument = context.documents.get(
-								targetScript.id,
-								targetScript.languageId,
-								targetScript.snapshot,
-							);
-							const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, targetSourceMap];
+						const map = context.language.maps.get(targetVirtualFile);
+						const sourceDocument = context.documents.get(
+							sourceScript.id,
+							sourceScript.languageId,
+							sourceScript.snapshot,
+						);
+						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-							const targetSelectionRange = getSourceRange(docs, link.targetSelectionRange);
-							if (!targetSelectionRange) {
-								continue;
-							}
-
-							foundTargetSelectionRange = true;
-
-							let targetRange = getSourceRange(docs, link.targetRange);
-
+						const targetSelectionRange = getSourceRange(docs, link.targetSelectionRange);
+						if (targetSelectionRange) {
 							link.targetUri = sourceDocument.uri;
 							// loose range mapping to for template slots, slot properties
-							link.targetRange = targetRange ?? targetSelectionRange;
+							link.targetRange = getSourceRange(docs, link.targetRange) ?? targetSelectionRange;
 							link.targetSelectionRange = targetSelectionRange;
 						}
-
-						if (apiName === 'provideDefinition' && !foundTargetSelectionRange) {
-							for (const [targetScript] of context.language.maps.forEach(targetVirtualFile)) {
-								if (targetScript.id.toString() !== uri.toString()) {
-									return {
-										...link,
-										targetUri: targetScript.id.toString(),
-										targetRange: {
-											start: { line: 0, character: 0 },
-											end: { line: 0, character: 0 },
-										},
-										targetSelectionRange: {
-											start: { line: 0, character: 0 },
-											end: { line: 0, character: 0 },
-										},
-									};
-								}
+						else if (apiName === 'provideDefinition') {
+							if (sourceScript.id.toString() !== uri.toString()) {
+								return {
+									...link,
+									targetUri: sourceScript.id.toString(),
+									targetRange: {
+										start: { line: 0, character: 0 },
+										end: { line: 0, character: 0 },
+									},
+									targetSelectionRange: {
+										start: { line: 0, character: 0 },
+										end: { line: 0, character: 0 },
+									},
+								};
 							}
 							return;
 						}

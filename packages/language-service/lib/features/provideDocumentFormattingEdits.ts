@@ -1,5 +1,4 @@
 import {
-	type CodegenContext,
 	findOverlapCodeRange,
 	forEachEmbeddedCode,
 	isFormattingEnabled,
@@ -50,7 +49,7 @@ export function register(context: LanguageServiceContext) {
 		const endOffset = document.offsetAt(range.end);
 
 		for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-			const map = context.language.maps.get(code, sourceScript);
+			const map = context.language.maps.get(code);
 			if (map) {
 				const embeddedRange = findOverlapCodeRange(startOffset, endOffset, map, SpanMapFeature.Formatting);
 				if (embeddedRange) {
@@ -73,9 +72,6 @@ export function register(context: LanguageServiceContext) {
 		// while one that caches virtual codes by ID does not overwrite the document's own.
 		const { languagePlugin } = sourceScript.generated;
 		const tempId = sourceScript.id.with({ fragment: 'volar-formatting' });
-		const codegenCtx: CodegenContext<URI> = {
-			getAssociatedScript: id => context.language.scripts.get(id),
-		};
 		let tempVirtualFile: VirtualCode | undefined;
 
 		try {
@@ -86,7 +82,6 @@ export function register(context: LanguageServiceContext) {
 				tempId,
 				sourceScript.languageId,
 				tempSourceSnapshot,
-				codegenCtx,
 			);
 			if (!tempVirtualFile) {
 				return;
@@ -183,8 +178,8 @@ export function register(context: LanguageServiceContext) {
 					tempSourceSnapshot = stringToSnapshot(newText);
 					const previousVirtualFile: VirtualCode = tempVirtualFile;
 					tempVirtualFile = languagePlugin.updateVirtualCode
-						? languagePlugin.updateVirtualCode(tempId, previousVirtualFile, tempSourceSnapshot, codegenCtx)
-						: languagePlugin.createVirtualCode?.(tempId, sourceScript.languageId, tempSourceSnapshot, codegenCtx);
+						? languagePlugin.updateVirtualCode(tempId, previousVirtualFile, tempSourceSnapshot)
+						: languagePlugin.createVirtualCode?.(tempId, sourceScript.languageId, tempSourceSnapshot);
 					if (!tempVirtualFile) {
 						languagePlugin.disposeVirtualCode?.(tempId, previousVirtualFile);
 						break;

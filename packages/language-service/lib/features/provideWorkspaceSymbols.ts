@@ -41,17 +41,16 @@ export function register(context: LanguageServiceContext) {
 								virtualCode.languageId,
 								virtualCode.snapshot,
 							);
-							for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-								const sourceDocument = context.documents.get(
-									sourceScript.id,
-									sourceScript.languageId,
-									sourceScript.snapshot,
-								);
-								const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-								const range = getSourceRange(docs, loc.range);
-								if (range) {
-									return { uri: sourceDocument.uri, range };
-								}
+							const map = context.language.maps.get(virtualCode);
+							const sourceDocument = context.documents.get(
+								sourceScript.id,
+								sourceScript.languageId,
+								sourceScript.snapshot,
+							);
+							const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+							const range = getSourceRange(docs, loc.range);
+							if (range) {
+								return { uri: sourceDocument.uri, range };
 							}
 						}
 						else {

@@ -24,43 +24,36 @@ export function transformDocumentLinkTarget(_target: string, context: LanguageSe
 			virtualCode.languageId,
 			virtualCode.snapshot,
 		);
-		for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-			if (!map.segments.some(segment => isDocumentLinkEnabled(segment.features))) {
-				continue;
-			}
+		const map = context.language.maps.get(virtualCode);
+		if (!map.segments.some(segment => isDocumentLinkEnabled(segment.features))) {
+			return target;
+		}
 
-			const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-			const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-			const startLine = Number(embeddedRange[1]) - 1;
-			const startCharacter = Number(embeddedRange[3] ?? 1) - 1;
+		const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
+		const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+		const startLine = Number(embeddedRange[1]) - 1;
+		const startCharacter = Number(embeddedRange[3] ?? 1) - 1;
 
-			if (embeddedRange[5] !== undefined) {
-				const endLine = Number(embeddedRange[5]) - 1;
-				const endCharacter = Number(embeddedRange[7] ?? 1) - 1;
-				const sourceRange = getSourceRange(docs, {
-					start: { line: startLine, character: startCharacter },
-					end: { line: endLine, character: endCharacter },
+		if (embeddedRange[5] !== undefined) {
+			const endLine = Number(embeddedRange[5]) - 1;
+			const endCharacter = Number(embeddedRange[7] ?? 1) - 1;
+			const sourceRange = getSourceRange(docs, {
+				start: { line: startLine, character: startCharacter },
+				end: { line: endLine, character: endCharacter },
+			});
+			if (sourceRange) {
+				target = target.with({
+					fragment: 'L' + (sourceRange.start.line + 1) + ',' + (sourceRange.start.character + 1)
+						+ '-L' + (sourceRange.end.line + 1) + ',' + (sourceRange.end.character + 1),
 				});
-				if (sourceRange) {
-					target = target.with({
-						fragment: 'L' + (sourceRange.start.line + 1) + ',' + (sourceRange.start.character + 1)
-							+ '-L' + (sourceRange.end.line + 1) + ',' + (sourceRange.end.character + 1),
-					});
-					break;
-				}
 			}
-			else {
-				let mapped = false;
-				for (const sourcePos of getSourcePositions(docs, { line: startLine, character: startCharacter })) {
-					mapped = true;
-					target = target.with({
-						fragment: 'L' + (sourcePos.line + 1) + ',' + (sourcePos.character + 1),
-					});
-					break;
-				}
-				if (mapped) {
-					break;
-				}
+		}
+		else {
+			for (const sourcePos of getSourcePositions(docs, { line: startLine, character: startCharacter })) {
+				target = target.with({
+					fragment: 'L' + (sourcePos.line + 1) + ',' + (sourcePos.character + 1),
+				});
+				break;
 			}
 		}
 	}
@@ -363,12 +356,8 @@ export function transformWorkspaceEdit(
 		const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
 		if (sourceScript && virtualCode) {
-			for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
-				// TODO: check capability?
-				const uri = sourceScript.id.toString();
-				sourceResult.changeAnnotations[uri] = tsAnno;
-				break;
-			}
+			// TODO: check capability?
+			sourceResult.changeAnnotations[sourceScript.id.toString()] = tsAnno;
 		}
 		else {
 			sourceResult.changeAnnotations[tsUri] = tsAnno;
@@ -391,31 +380,30 @@ export function transformWorkspaceEdit(
 			for (const tsEdit of tsEdits) {
 				unmappedEdits.add(tsEdit);
 			}
-			for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-				const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-				const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-				for (const tsEdit of tsEdits) {
-					if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
-						const range = getSourceRange(docs, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
+			const map = context.language.maps.get(virtualCode);
+			const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
+			const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+			for (const tsEdit of tsEdits) {
+				if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
+					const range = getSourceRange(docs, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
 
-						if (range) {
-							unmappedEdits.delete(tsEdit);
-							sourceResult.changes[sourceDocument.uri] ??= [];
-							sourceResult.changes[sourceDocument.uri].push({
-								newText: tsEdit.newText,
-								range,
-							});
-							hasResult = true;
-						}
+					if (range) {
+						unmappedEdits.delete(tsEdit);
+						sourceResult.changes[sourceDocument.uri] ??= [];
+						sourceResult.changes[sourceDocument.uri].push({
+							newText: tsEdit.newText,
+							range,
+						});
+						hasResult = true;
 					}
-					else {
-						const range = getSourceRange(docs, tsEdit.range);
-						if (range) {
-							unmappedEdits.delete(tsEdit);
-							sourceResult.changes[sourceDocument.uri] ??= [];
-							sourceResult.changes[sourceDocument.uri].push({ newText: tsEdit.newText, range });
-							hasResult = true;
-						}
+				}
+				else {
+					const range = getSourceRange(docs, tsEdit.range);
+					if (range) {
+						unmappedEdits.delete(tsEdit);
+						sourceResult.changes[sourceDocument.uri] ??= [];
+						sourceResult.changes[sourceDocument.uri].push({ newText: tsEdit.newText, range });
+						hasResult = true;
 					}
 				}
 			}
@@ -444,49 +432,48 @@ export function transformWorkspaceEdit(
 					for (const tsEdit of tsDocEdit.edits) {
 						unmappedEdits.add(tsEdit);
 					}
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					const map = context.language.maps.get(virtualCode);
+					const sourceDocument = context.documents.get(
+						sourceScript.id,
+						sourceScript.languageId,
+						sourceScript.snapshot,
+					);
+					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-						sourceEdit = {
-							textDocument: {
-								uri: sourceDocument.uri,
-								version: versions[sourceDocument.uri] ?? null,
-							},
-							edits: [],
-						} satisfies vscode.TextDocumentEdit;
-						for (const tsEdit of tsDocEdit.edits) {
-							if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
-								// fix https://github.com/johnsoncodehk/volar/issues/1091
-								const range = getSourceRange(docs, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
-								if (range) {
-									unmappedEdits.delete(tsEdit);
-									sourceEdit.edits.push({
-										annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
-										newText: tsEdit.newText,
-										range,
-									});
-								}
-							}
-							else {
-								const range = getSourceRange(docs, tsEdit.range);
-								if (range) {
-									unmappedEdits.delete(tsEdit);
-									sourceEdit.edits.push({
-										annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
-										newText: tsEdit.newText,
-										range,
-									});
-								}
+					sourceEdit = {
+						textDocument: {
+							uri: sourceDocument.uri,
+							version: versions[sourceDocument.uri] ?? null,
+						},
+						edits: [],
+					} satisfies vscode.TextDocumentEdit;
+					for (const tsEdit of tsDocEdit.edits) {
+						if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
+							// fix https://github.com/johnsoncodehk/volar/issues/1091
+							const range = getSourceRange(docs, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
+							if (range) {
+								unmappedEdits.delete(tsEdit);
+								sourceEdit.edits.push({
+									annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
+									newText: tsEdit.newText,
+									range,
+								});
 							}
 						}
-						if (!sourceEdit.edits.length) {
-							sourceEdit = undefined;
+						else {
+							const range = getSourceRange(docs, tsEdit.range);
+							if (range) {
+								unmappedEdits.delete(tsEdit);
+								sourceEdit.edits.push({
+									annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
+									newText: tsEdit.newText,
+									range,
+								});
+							}
 						}
+					}
+					if (!sourceEdit.edits.length) {
+						sourceEdit = undefined;
 					}
 				}
 				else {
@@ -501,17 +488,15 @@ export function transformWorkspaceEdit(
 				const sourceScript = decoded && context.language.scripts.get(decoded[0]);
 				const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
-				if (virtualCode) {
-					for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
-						// TODO: check capability?
-						sourceEdit = {
-							kind: 'rename',
-							oldUri: sourceScript.id.toString(),
-							newUri: tsDocEdit.newUri, /* TODO: remove .ts? */
-							options: tsDocEdit.options,
-							annotationId: tsDocEdit.annotationId,
-						} satisfies vscode.RenameFile;
-					}
+				if (sourceScript && virtualCode) {
+					// TODO: check capability?
+					sourceEdit = {
+						kind: 'rename',
+						oldUri: sourceScript.id.toString(),
+						newUri: tsDocEdit.newUri, /* TODO: remove .ts? */
+						options: tsDocEdit.options,
+						annotationId: tsDocEdit.annotationId,
+					} satisfies vscode.RenameFile;
 				}
 				else {
 					sourceEdit = tsDocEdit;
@@ -522,16 +507,14 @@ export function transformWorkspaceEdit(
 				const sourceScript = decoded && context.language.scripts.get(decoded[0]);
 				const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
 
-				if (virtualCode) {
-					for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
-						// TODO: check capability?
-						sourceEdit = {
-							kind: 'delete',
-							uri: sourceScript.id.toString(),
-							options: tsDocEdit.options,
-							annotationId: tsDocEdit.annotationId,
-						} satisfies vscode.DeleteFile;
-					}
+				if (sourceScript && virtualCode) {
+					// TODO: check capability?
+					sourceEdit = {
+						kind: 'delete',
+						uri: sourceScript.id.toString(),
+						options: tsDocEdit.options,
+						annotationId: tsDocEdit.annotationId,
+					} satisfies vscode.DeleteFile;
 				}
 				else {
 					sourceEdit = tsDocEdit;
