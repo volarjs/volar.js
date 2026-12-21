@@ -48,13 +48,13 @@ importers:
         specifier: ^1.82.0
         version: 1.109.0
       '@volar/language-server':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../../packages/language-server
       '@volar/source-map':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../../packages/source-map
       '@volar/vscode':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../../packages/vscode
       '@vscode/vsce':
         specifier: ~3.7.1
@@ -66,7 +66,7 @@ importers:
   packages/jsdelivr:
     dependencies:
       '@volar/language-service':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-service
       vscode-uri:
         specifier: ^3.0.8
@@ -75,16 +75,16 @@ importers:
   packages/language-core:
     dependencies:
       '@volar/source-map':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../source-map
 
   packages/language-server:
     dependencies:
       '@volar/language-core':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-core
       '@volar/language-service':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-service
       request-light:
         specifier: ^0.7.0
@@ -105,7 +105,7 @@ importers:
   packages/language-service:
     dependencies:
       '@volar/language-core':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-core
       vscode-languageserver-protocol:
         specifier: ^3.17.5
@@ -120,7 +120,7 @@ importers:
   packages/monaco:
     dependencies:
       '@volar/language-service':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-service
       monaco-languageserver-types:
         specifier: ^0.4.0
@@ -141,10 +141,10 @@ importers:
   packages/test-utils:
     dependencies:
       '@volar/language-core':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-core
       '@volar/language-server':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-server
       vscode-languageserver-textdocument:
         specifier: ^1.0.11
@@ -166,7 +166,7 @@ importers:
         specifier: ^1.82.0
         version: 1.109.0
       '@volar/language-server':
-        specifier: 3.0.0-alpha.1
+        specifier: 3.0.0-alpha.2
         version: link:../language-server
 
 packages:

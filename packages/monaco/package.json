@@ -1,6 +1,6 @@
 {
 	"name": "@volar/monaco",
-	"version": "3.0.0-alpha.1",
+	"version": "3.0.0-alpha.2",
 	"license": "MIT",
 	"type": "module",
 	"files": [
@@ -13,7 +13,7 @@
 		"directory": "packages/monaco"
 	},
 	"dependencies": {
-		"@volar/language-service": "3.0.0-alpha.1",
+		"@volar/language-service": "3.0.0-alpha.2",
 		"monaco-languageserver-types": "^0.4.0",
 		"monaco-types": "^0.1.0",
 		"vscode-uri": "^3.0.8"
