@@ -87,6 +87,23 @@ for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, types
 			expect(getSourceRange(docs, range, undefined, SpanMapFidelity.Atom)).toBeUndefined();
 		});
 
+		it('maps a range up to the text of the source that generated text is in front of', () => {
+			// `_` stands for a content that the generator left out
+			const element: DocumentsAndMap = [
+				TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
+				TextDocument.create('file:///generated', 'generated', 0, '<a>_</a>'),
+				mapperFactory([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
+					virtualStart,
+					virtualEnd,
+					originalStart,
+					originalEnd: originalStart + virtualEnd - virtualStart,
+					kind: SpanMapKind.Verbatim,
+				}))),
+			];
+			const rangeTo = (character: number) => ({ start: { line: 0, character: 0 }, end: { line: 0, character } });
+			expect(getSourceRange(element, rangeTo(4))).toEqual(rangeTo(10));
+		});
+
 		it('maps a range that ends with generated text up to an empty segment, which says where it ends', () => {
 			// `</ul>` stands for no text of the source, and the empty segment for the end of the element
 			const element: DocumentsAndMap = [
