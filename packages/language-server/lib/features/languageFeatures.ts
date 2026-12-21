@@ -860,7 +860,17 @@ export function register(
 				batch.delete(uri);
 				continue;
 			}
-			await updateDiagnostics(project, URI.parse(uri), document.version, token);
+			try {
+				await updateDiagnostics(project, URI.parse(uri), document.version, token);
+			}
+			catch (error) {
+				// nobody awaits the batch, and an unhandled rejection would end the server
+				server.connection.console.error(
+					`Failed to update the diagnostics of ${uri}: ${
+						error instanceof Error ? error.stack ?? error.message : String(error)
+					}`,
+				);
+			}
 			if (token.isCancellationRequested) {
 				break;
 			}
@@ -888,30 +898,25 @@ export function register(
 		}
 	}
 
-	function worker<T>(uri: URI, token: vscode.CancellationToken, cb: (languageService: LanguageService) => T) {
-		return new Promise<T | undefined>(resolve => {
-			server.env.timer.setImmediate(async () => {
-				if (token.isCancellationRequested) {
-					resolve(undefined);
-					return;
-				}
-				const languageService = await getLanguageService(
-					server.connection,
-					server.project,
-					decodeEmbeddedDocumentUri(uri)?.[0] ?? uri,
-				);
-				if (!languageService) {
-					resolve(undefined);
-					return;
-				}
-				const result = await cb(languageService);
-				if (token.isCancellationRequested) {
-					resolve(undefined);
-					return;
-				}
-				resolve(result);
-			});
-		});
+	/** The result of `cb` in a later macrotask, so that a cancellation that is on its way arrives before. */
+	async function worker<T>(uri: URI, token: vscode.CancellationToken, cb: (languageService: LanguageService) => T) {
+		await new Promise<void>(resolve => server.env.timer.setImmediate(resolve));
+		if (token.isCancellationRequested) {
+			return;
+		}
+		const languageService = await getLanguageService(
+			server.connection,
+			server.project,
+			decodeEmbeddedDocumentUri(uri)?.[0] ?? uri,
+		);
+		if (!languageService) {
+			return;
+		}
+		const result = await cb(languageService);
+		if (token.isCancellationRequested) {
+			return;
+		}
+		return result;
 	}
 
 	function handleCompletionItem(initializeParams: vscode.InitializeParams, item: vscode.CompletionItem) {
