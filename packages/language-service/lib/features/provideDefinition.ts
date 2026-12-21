@@ -64,23 +64,28 @@ export function register(
 							link.targetRange = getSourceRange(docs, link.targetRange) ?? targetSelectionRange;
 							link.targetSelectionRange = targetSelectionRange;
 						}
-						else if (apiName === 'provideDefinition') {
-							if (sourceScript.id.toString() !== uri.toString()) {
-								return {
-									...link,
-									targetUri: sourceScript.id.toString(),
-									targetRange: {
-										start: { line: 0, character: 0 },
-										end: { line: 0, character: 0 },
-									},
-									targetSelectionRange: {
-										start: { line: 0, character: 0 },
-										end: { line: 0, character: 0 },
-									},
-								};
-							}
+						else if (sourceScript.id.toString() !== uri.toString()) {
+							// the generated code is about the file as a whole, as is the default export of a component
+							return {
+								...link,
+								targetUri: sourceScript.id.toString(),
+								targetRange: {
+									start: { line: 0, character: 0 },
+									end: { line: 0, character: 0 },
+								},
+								targetSelectionRange: {
+									start: { line: 0, character: 0 },
+									end: { line: 0, character: 0 },
+								},
+							};
+						}
+						else {
 							return;
 						}
+					}
+					else if (decoded) {
+						// the script or its virtual code is gone
+						return;
 					}
 
 					return link;

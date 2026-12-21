@@ -8,7 +8,13 @@ import {
 import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import {
+	createLanguage,
+	createLanguageService,
+	createUriMap,
+	encodeEmbeddedDocumentUri,
+	type LanguageServicePlugin,
+} from '../index';
 import { NoneCancellationToken } from '../lib/utils/cancellation';
 
 // Every result of the service plugin points at `count` in the generated code; the caller has to get it at `count`
@@ -143,4 +149,29 @@ it('maps the edit that resolving a completion item adds', async () => {
 	expect(await service.resolveCompletionItem(items[0])).toMatchObject({
 		textEdit: { range: sourceRange, newText: 'counter' },
 	});
+});
+
+it.each(
+	[
+		['getDefinition', 'definitionProvider', 'provideDefinition'],
+		['getDeclaration', 'declarationProvider', 'provideDeclaration'],
+		['getTypeDefinition', 'typeDefinitionProvider', 'provideTypeDefinition'],
+		['getImplementations', 'implementationProvider', 'provideImplementation'],
+	] as const,
+)('%s has no link into generated code', async (request, capability, provide) => {
+	const other = URI.parse('file:///b.test');
+	language.scripts.set(other, snapshotOf(source), 'test');
+	const unmapped = { start: { line: 0, character: 3 }, end: { line: 0, character: 12 } };
+	const getTargets = async (targetUri: URI) => {
+		const service = createService({ [capability]: true }, () => ({
+			[provide]: () => [{ targetUri: targetUri.toString(), targetRange: unmapped, targetSelectionRange: unmapped }],
+		}));
+		const links = await service[request](uri, sourceRange.start) ?? [];
+		return links.map(link => [link.targetUri, link.targetSelectionRange.start]);
+	};
+	expect(await getTargets(encodeEmbeddedDocumentUri(other, 'root'))).toEqual([
+		[other.toString(), { line: 0, character: 0 }],
+	]);
+	expect(await getTargets(encodeEmbeddedDocumentUri(uri, 'root'))).toEqual([]);
+	expect(await getTargets(encodeEmbeddedDocumentUri(other, 'gone'))).toEqual([]);
 });
