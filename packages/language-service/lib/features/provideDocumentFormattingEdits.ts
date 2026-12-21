@@ -1,9 +1,11 @@
 import {
+	createMapper,
 	findOverlapCodeRange,
 	forEachEmbeddedCode,
 	isFormattingEnabled,
 	type SourceScript,
 	SpanMapFeature,
+	type SpanMapSegment,
 	type VirtualCode,
 } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
@@ -39,9 +41,18 @@ export function register(context: LanguageServiceContext) {
 
 		if (!sourceScript.generated) {
 			return onTypeParams
-				? (await tryFormat(document, document, sourceScript, undefined, 0, onTypeParams.position, onTypeParams.ch))
+				? (await tryFormat(
+					document,
+					document,
+					sourceScript,
+					undefined,
+					undefined,
+					0,
+					onTypeParams.position,
+					onTypeParams.ch,
+				))
 					?.edits
-				: (await tryFormat(document, document, sourceScript, undefined, 0, range, undefined))?.edits;
+				: (await tryFormat(document, document, sourceScript, undefined, undefined, 0, range, undefined))?.edits;
 		}
 
 		const embeddedRanges = new Map<string, { start: number; end: number }>(); // TODO: Formatting of upper-level virtual code may cause offset of lower-level selection range
@@ -124,18 +135,20 @@ export function register(context: LanguageServiceContext) {
 							code.languageId,
 							code.snapshot,
 						),
-						context.language.mapperFactory(code.mappings),
+						createMapper(context.language.mapperFactory, sourceScript.id, tempSourceSnapshot, code),
 					];
 
+					const firstSegment = docs[2].segments[0];
 					let embeddedResult: Awaited<ReturnType<typeof tryFormat>> | undefined;
 
 					if (onTypeParams) {
-						for (const embeddedPosition of getGeneratedPositions(docs, onTypeParams.position)) {
+						for (const embeddedPosition of getGeneratedPositions(docs, onTypeParams.position, SpanMapFeature.All)) {
 							embeddedResult = await tryFormat(
 								docs[0],
 								docs[1],
 								sourceScript,
 								code,
+								firstSegment,
 								depth,
 								embeddedPosition,
 								onTypeParams.ch,
@@ -149,6 +162,7 @@ export function register(context: LanguageServiceContext) {
 							docs[1],
 							sourceScript,
 							code,
+							firstSegment,
 							depth,
 							{
 								start: docs[1].positionAt(currentRange.start),
@@ -213,6 +227,7 @@ export function register(context: LanguageServiceContext) {
 			document: TextDocument,
 			sourceScript: SourceScript<URI>,
 			virtualCode: VirtualCode | undefined,
+			firstSegment: SpanMapSegment | undefined,
 			embeddedLevel: number,
 			rangeOrPosition: vscode.Range | vscode.Position,
 			ch?: string,
@@ -233,8 +248,7 @@ export function register(context: LanguageServiceContext) {
 					level: embeddedLevel,
 					initialIndentLevel: 0,
 				};
-				if (virtualCode.mappings.length) {
-					const firstSegment = virtualCode.mappings[0]!;
+				if (firstSegment) {
 					const startOffset = firstSegment.originalStart;
 					const startPosition = sourceDocument.positionAt(startOffset);
 					codeOptions.initialIndentLevel = computeInitialIndent(

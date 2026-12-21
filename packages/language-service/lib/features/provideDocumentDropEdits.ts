@@ -1,3 +1,4 @@
+import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { DataTransferItem, LanguageServiceContext } from '../types';
@@ -17,7 +18,7 @@ export function register(context: LanguageServiceContext) {
 			uri,
 			() => position,
 			function*(docs) {
-				for (const mappedPosition of getGeneratedPositions(docs, position)) {
+				for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.All)) {
 					yield mappedPosition;
 				}
 			},

@@ -4,7 +4,7 @@ import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import { getGeneratedRange, languageFeatureWorker } from '../utils/featureWorkers';
+import { getGeneratedRanges, languageFeatureWorker } from '../utils/featureWorkers';
 import { transformLocations, transformWorkspaceEdit } from '../utils/transform';
 import type { ServiceDiagnosticData } from './provideDiagnostics';
 
@@ -37,7 +37,7 @@ export function register(context: LanguageServiceContext) {
 				const _codeActionContext: vscode.CodeActionContext = {
 					diagnostics: transformLocations(
 						codeActionContext.diagnostics,
-						range => getGeneratedRange(docs, range),
+						range => [...getGeneratedRanges(docs, range, SpanMapFeature.All)][0],
 					),
 					only: codeActionContext.only,
 				};

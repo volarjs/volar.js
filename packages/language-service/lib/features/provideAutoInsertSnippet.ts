@@ -18,7 +18,7 @@ export function register(context: LanguageServiceContext) {
 			() => ({ selection, change }),
 			function*(docs) {
 				for (const mappedPosition of getGeneratedPositions(docs, selection, SpanMapFeature.AutoInsert)) {
-					for (const mapped of docs[2].originalToVirtualPositions(change.rangeOffset)) {
+					for (const mapped of docs[2].originalToVirtualPositions(change.rangeOffset, SpanMapFeature.All)) {
 						yield {
 							selection: mappedPosition,
 							change: {
