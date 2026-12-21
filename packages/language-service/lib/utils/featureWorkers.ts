@@ -228,9 +228,13 @@ export function getSourceRange(
 		? [toOriginalPosition(map, pos, feature), toOriginalPosition(map, end, feature)]
 		: [lookUp(map, pos, feature)];
 	if (places.every(place => place.fidelity !== SpanMapFidelity.None)) {
+		// behind generated text, the map gives the end of the segment before that text
+		const endsWithSegment = map.virtualToOriginalPosition(end - 1).fidelity !== SpanMapFidelity.None;
 		return {
 			start: sourceDocument.positionAt(mapped.range.pos),
-			end: sourceDocument.positionAt(mapped.range.end),
+			end: sourceDocument.positionAt(
+				endsWithSegment ? mapped.range.end : Math.max(mapped.range.pos, places[places.length - 1].position),
+			),
 		};
 	}
 }
