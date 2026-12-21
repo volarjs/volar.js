@@ -180,6 +180,7 @@ Results of service plugins are mapped by Volar.js, with two rules of its own on 
   An inlay hint behind a word, or a completion that inserts at the cursor behind it, appears behind the word in the source.
 - A range over several segments maps only if it starts and ends at places in the source, inside a segment or at its edge. A
   formatting or completion edit that starts or ends in generated text is dropped instead of applied at a guessed place.
+  Where generated text is in front of its end, it goes to the start of the segment there, not only to the end of the one before.
 
 ### Linked mappings
 
@@ -316,6 +317,9 @@ const map = language.maps.get(virtualCode);
 - A declaration, type definition or implementation in generated code that has no place in the source no longer gives a link
   into the generated document, which an editor cannot open. As for a definition, the link goes to the start of the file, or is
   left out if that is the file of the request.
+- `transformSelectionRanges` returns one entry per selection range, `undefined` for one without a place in the source. It left
+  those out, so that the entries behind them belonged to the wrong cursors. A service plugin gives an empty range at the cursor
+  for them, as the protocol asks for one range per cursor.
 - `getDefinition` and its siblings, and `getReferences`, return `undefined` if no service plugin has an answer, as the other
   requests do. They returned an empty array.
 
