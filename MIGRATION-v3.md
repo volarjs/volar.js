@@ -132,8 +132,8 @@ Results of service plugins are mapped by Volar.js, with two rules of its own on 
 
 - The end of a segment is a place in the source, also if generated text follows it or the segment is the last one and an atom.
   An inlay hint behind a word, or a completion that inserts at the cursor behind it, appears behind the word in the source.
-- A range over several segments maps only if its first and its last character are in segments. A formatting or completion edit
-  that starts or ends in generated text is dropped instead of applied at a guessed place.
+- A range over several segments maps only if it starts and ends at places in the source, inside a segment or at its edge. A
+  formatting or completion edit that starts or ends in generated text is dropped instead of applied at a guessed place.
 
 ### Linked mappings
 
