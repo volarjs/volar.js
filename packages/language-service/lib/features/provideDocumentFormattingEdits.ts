@@ -177,7 +177,9 @@ export function register(context: LanguageServiceContext) {
 
 					for (const textEdit of embeddedResult.edits) {
 						const range = getSourceRange(docs, textEdit.range);
-						if (range) {
+						// The formatter wrote `newText` for the generated text of the range. Where the source has other text there,
+						// like a part that the generator left out or blanked, the edit would delete it.
+						if (range && docs[0].getText(range) === docs[1].getText(textEdit.range)) {
 							edits.push({
 								newText: textEdit.newText,
 								range,
