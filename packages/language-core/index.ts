@@ -66,65 +66,38 @@ export function createLanguage<T>(
 					console.warn(`languageId not found for ${String(id)}`);
 					return;
 				}
-				if (scriptRegistry.has(id)) {
-					const sourceScript = scriptRegistry.get(id)!;
-					if (sourceScript.languageId !== languageId) {
-						this.delete(id);
-						return this.set(id, snapshot, languageId, _plugins);
+				const existing = scriptRegistry.get(id);
+				if (existing?.languageId === languageId) {
+					if (existing.snapshot === snapshot) {
+						return existing;
 					}
-					else if (sourceScript.snapshot !== snapshot) {
-						sourceScript.snapshot = snapshot;
-						if (sourceScript.generated) {
-							const { updateVirtualCode, createVirtualCode } = sourceScript.generated.languagePlugin;
-							const newVirtualCode = updateVirtualCode
-								? updateVirtualCode(id, sourceScript.generated.root, snapshot)
-								: createVirtualCode?.(id, languageId, snapshot);
-							if (newVirtualCode) {
-								sourceScript.generated.root = newVirtualCode;
-								sourceScript.generated.embeddedCodes.clear();
-								for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-									virtualCodeToSourceScriptMap.set(code, sourceScript);
-									sourceScript.generated.embeddedCodes.set(code.id, code);
-								}
-								return sourceScript;
-							}
-							else {
-								this.delete(id);
-								return;
-							}
+					if (existing.generated) {
+						const { languagePlugin, root } = existing.generated;
+						const { updateVirtualCode, createVirtualCode } = languagePlugin;
+						const newRoot = updateVirtualCode
+							? updateVirtualCode(id, root, snapshot)
+							: createVirtualCode?.(id, languageId, snapshot);
+						if (newRoot) {
+							existing.snapshot = snapshot;
+							setGenerated(existing, languagePlugin, newRoot);
+							return existing;
 						}
 					}
-					else {
-						// not changed
-						return sourceScript;
+				}
+				if (existing) {
+					this.delete(id);
+				}
+				const sourceScript: SourceScript<T> = { id, languageId, snapshot };
+				for (const languagePlugin of _plugins) {
+					const root = languagePlugin.createVirtualCode?.(id, languageId, snapshot);
+					if (root) {
+						setGenerated(sourceScript, languagePlugin, root);
+						break;
 					}
 				}
-				else {
-					// created
-					const sourceScript: SourceScript<T> = {
-						id: id,
-						languageId,
-						snapshot,
-					};
-					scriptRegistry.set(id, sourceScript);
-					for (const languagePlugin of _plugins) {
-						const virtualCode = languagePlugin.createVirtualCode?.(id, languageId, snapshot);
-						if (virtualCode) {
-							sourceScript.generated = {
-								root: virtualCode,
-								languagePlugin,
-								embeddedCodes: new Map(),
-							};
-							for (const code of forEachEmbeddedCode(virtualCode)) {
-								virtualCodeToSourceScriptMap.set(code, sourceScript);
-								sourceScript.generated.embeddedCodes.set(code.id, code);
-							}
-							break;
-						}
-					}
-
-					return sourceScript;
-				}
+				// last, so that a script whose plugin threw is not taken for one without generated code
+				scriptRegistry.set(id, sourceScript);
+				return sourceScript;
 			},
 			delete(id) {
 				const sourceScript = scriptRegistry.get(id);
@@ -156,6 +129,15 @@ export function createLanguage<T>(
 	};
 
 	return language;
+
+	function setGenerated(sourceScript: SourceScript<T>, languagePlugin: LanguagePlugin<T>, root: VirtualCode) {
+		const embeddedCodes = new Map<string, VirtualCode>();
+		for (const code of forEachEmbeddedCode(root)) {
+			virtualCodeToSourceScriptMap.set(code, sourceScript);
+			embeddedCodes.set(code.id, code);
+		}
+		sourceScript.generated = { root, languagePlugin, embeddedCodes };
+	}
 }
 
 export function* forEachEmbeddedCode(virtualCode: VirtualCode): Generator<VirtualCode> {

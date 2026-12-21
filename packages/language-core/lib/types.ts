@@ -29,8 +29,8 @@ export interface Language<T = unknown> {
 		get(id: T): SourceScript<T> | undefined;
 		/**
 		 * `plugins` are the plugins that may map this script, in order; all plugins of the language if omitted.
-		 * They are asked for the language ID if there is none, and for the virtual code when the script is created. A script
-		 * keeps the plugin that created its virtual code; `delete` it first to hand it to another one.
+		 * They are asked for the language ID if there is none, and for the virtual code. A script with generated code keeps the
+		 * plugin that made it as long as that has some for the new content; `delete` the script first to hand it to another one.
 		 */
 		set(
 			id: T,

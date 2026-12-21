@@ -45,3 +45,49 @@ describe('the plugins that the host names for a script', () => {
 		expect([script?.languageId, script?.generated?.languagePlugin]).toEqual(['y', b]);
 	});
 });
+
+describe('a script whose content changes', () => {
+	// has generated code only for a text that is not empty, and throws for `!`
+	const plugin: LanguagePlugin<string> = {
+		getLanguageId: () => 'x',
+		createVirtualCode(_id, _languageId, snapshot) {
+			const text = snapshot.getText(0, snapshot.getLength());
+			if (text === '!') {
+				throw new Error('no virtual code');
+			}
+			return text ? { id: 'root', languageId: 'x', snapshot, mappings: [] } : undefined;
+		},
+	};
+
+	it('is returned if it has no generated code', () => {
+		const language = createLanguage<string>([], new Map(), () => {});
+		language.scripts.set('/foo', createSnapshot('a'), 'x');
+		const changed = createSnapshot('b');
+		const script = language.scripts.set('/foo', changed, 'x');
+		expect(script).toEqual({ id: '/foo', languageId: 'x', snapshot: changed });
+		expect(language.scripts.get('/foo')).toBe(script);
+	});
+
+	it('has generated code whenever its plugin has some for the content', () => {
+		const language = createLanguage([plugin], new Map(), () => {});
+		const isGenerated = (text: string) => {
+			const script = language.scripts.set('/foo', createSnapshot(text));
+			expect(language.scripts.get('/foo')).toBe(script);
+			return !!script?.generated;
+		};
+		expect(['a', '', 'b', 'c', ''].map(isGenerated)).toEqual([true, false, true, true, false]);
+	});
+
+	it('is generated again after its plugin threw', () => {
+		const language = createLanguage([plugin], new Map(), () => {});
+		const throwing = createSnapshot('!');
+		// a new script, and one with generated code
+		for (const before of [undefined, language.scripts.set('/bar', createSnapshot('a'))]) {
+			const id = before?.id ?? '/foo';
+			expect(() => language.scripts.set(id, throwing)).toThrow('no virtual code');
+			expect(() => language.scripts.set(id, throwing)).toThrow('no virtual code');
+			expect(language.scripts.get(id)).toBe(before);
+			expect(before?.snapshot).not.toBe(throwing);
+		}
+	});
+});
