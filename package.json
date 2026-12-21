@@ -2,8 +2,8 @@
 	"private": true,
 	"packageManager": "pnpm@9.4.0",
 	"scripts": {
-		"build": "node node_modules/typescript-7/bin/tsc -b",
-		"watch": "node node_modules/typescript-7/bin/tsc -b -w",
+		"build": "node node_modules/typescript-7/bin/tsc -b . extensions/labs",
+		"watch": "node node_modules/typescript-7/bin/tsc -b -w . extensions/labs",
 		"watch:labs": "cd extensions/labs && npm run watch",
 		"test": "vitest run",
 		"format": "dprint fmt",
