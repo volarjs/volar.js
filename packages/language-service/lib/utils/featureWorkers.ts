@@ -200,9 +200,9 @@ export function* forEachEmbeddedDocument(
 /**
  * The source range of `range`; none if it maps with less than `fidelity`.
  *
- * Stricter than the map for a range over several segments: its first and its last character have to be in a segment that
- * takes part in `feature`. The map gives an edge in generated text the nearest place in the source, which is a guess: an
- * edit must not go there.
+ * Stricter than the map for a range over several segments: both of its edges have to be places in the source, as for
+ * `toOriginalPosition`. The map gives an edge in generated text the nearest place, which is a guess: an edit must not go
+ * there.
  */
 export function getSourceRange(
 	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
@@ -214,17 +214,20 @@ export function getSourceRange(
 	const end = embeddedDocument.offsetAt(range.end);
 	if (pos >= end) {
 		const mapped = toOriginalPosition(map, pos, feature);
-		if (mapped.fidelity <= fidelity && mapped.fidelity !== SpanMapFidelity.None) {
+		if (mapped.fidelity !== SpanMapFidelity.None && mapped.fidelity <= fidelity) {
 			const position = sourceDocument.positionAt(mapped.position);
 			return { start: position, end: position };
 		}
 		return;
 	}
 	const mapped = map.virtualToOriginalSpan({ pos, end });
-	if (
-		mapped.fidelity <= fidelity
-		&& [pos, end - 1].every(position => lookUp(map, position, feature).fidelity !== SpanMapFidelity.None)
-	) {
+	if (mapped.fidelity === SpanMapFidelity.None || mapped.fidelity > fidelity) {
+		return;
+	}
+	const places = mapped.fidelity === SpanMapFidelity.Approximate
+		? [toOriginalPosition(map, pos, feature), toOriginalPosition(map, end, feature)]
+		: [lookUp(map, pos, feature)];
+	if (places.every(place => place.fidelity !== SpanMapFidelity.None)) {
 		return {
 			start: sourceDocument.positionAt(mapped.range.pos),
 			end: sourceDocument.positionAt(mapped.range.end),
