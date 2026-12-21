@@ -1,5 +1,5 @@
-import type { CodeInformation, HoverParams, SelectionRangeParams } from '@volar/language-server';
-import { SourceMap } from '@volar/source-map';
+import type { HoverParams, SelectionRangeParams } from '@volar/language-server';
+import { type MappedPosition, SpanMap, SpanMapFeature, SpanMapFidelity, SpanMapKind } from '@volar/source-map';
 import { type DocumentDiagnosticParams, type LabsInfo, TextDocument } from '@volar/vscode';
 import * as vscode from 'vscode';
 import { VOLAR_VIRTUAL_CODE_SCHEME } from '../views/virtualCodesView';
@@ -27,7 +27,7 @@ export const virtualDocUriToSourceDocUri = new Map<string, { fileUri: string; vi
 export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	const subscriptions: vscode.Disposable[] = [];
 	const docChangeEvent = new vscode.EventEmitter<vscode.Uri>();
-	const virtualUriToSourceMap = new Map<string, [string, SourceMap<CodeInformation>][]>();
+	const virtualUriToSourceMap = new Map<string, [string, SpanMap][]>();
 	const virtualDocuments = new Map<string, TextDocument>();
 	const diagnosticCollection = vscode.languages.createDiagnosticCollection('volar-labs');
 
@@ -112,16 +112,16 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 
 				const data: {
 					uri: string;
-					mapping: any;
+					mapped: MappedPosition;
 				}[] = [];
 
 				for (const [sourceUri, map] of maps) {
-					for (const source of map.toSourceLocation(document.offsetAt(position))) {
+					const mapped = map.virtualToOriginalPositions(document.offsetAt(position))[0];
+					if (mapped) {
 						data.push({
 							uri: sourceUri,
-							mapping: source,
+							mapped,
 						});
-						break;
 					}
 				}
 
@@ -135,7 +135,7 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 						'',
 						'',
 						'```json',
-						JSON.stringify(data.mapping, null, 2),
+						JSON.stringify(describeMappedPosition(data.mapped), null, 2),
 						'```',
 					].join('\n')
 				));
@@ -176,7 +176,7 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 					Object.entries(virtualCode.mappings).forEach(([sourceUri, mappings]) => {
 						virtualUriToSourceMap.get(uri.toString())?.push([
 							sourceUri,
-							new SourceMap(mappings),
+							new SpanMap(mappings),
 						]);
 						if (!sourceDocUriToVirtualDocUris.has(sourceUri)) {
 							sourceDocUriToVirtualDocUris.set(sourceUri, new Set());
@@ -252,28 +252,22 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 						editor.document.uri.toString() === sourceUri
 					);
 					if (sourceEditor) {
-						const mappingDecorationRanges = map.mappings
-							.map(mapping =>
-								mapping.sourceOffsets.map((offset, i) =>
-									new vscode.Range(
-										sourceEditor.document.positionAt(offset),
-										sourceEditor.document.positionAt(offset + mapping.lengths[i]),
-									)
-								)
-							)
-							.flat();
-						sourceEditor.setDecorations(mappingDecorationType, mappingDecorationRanges);
+						const toOriginalRange = (start: number, end: number) =>
+							new vscode.Range(
+								sourceEditor.document.positionAt(start),
+								sourceEditor.document.positionAt(end),
+							);
+						const toVirtualRange = (start: number, end: number) =>
+							new vscode.Range(
+								getGeneratedPosition(virtualUri, start),
+								getGeneratedPosition(virtualUri, end),
+							);
+						sourceEditor.setDecorations(
+							mappingDecorationType,
+							map.segments.map(segment => toOriginalRange(segment.originalStart, segment.originalEnd)),
+						);
 						virtualRanges1 = virtualRanges1.concat(
-							map.mappings
-								.map(mapping =>
-									mapping.generatedOffsets.map((offset, i) =>
-										new vscode.Range(
-											getGeneratedPosition(virtualUri, offset),
-											getGeneratedPosition(virtualUri, offset + (mapping.generatedLengths ?? mapping.lengths)[i]),
-										)
-									)
-								)
-								.flat(),
+							map.segments.map(segment => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
 						);
 
 						/**
@@ -285,43 +279,22 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 							const endOffset = vscode.window.activeTextEditor.document.offsetAt(selection.end);
 
 							if (vscode.window.activeTextEditor === sourceEditor) {
-								const mappedStarts = [...map.toGeneratedLocation(startOffset)];
-								const mappedEnds = [...map.toGeneratedLocation(endOffset)];
+								const mappedStarts = map.originalToVirtualPositions(startOffset);
+								const mappedEnds = map.originalToVirtualPositions(endOffset);
 
 								sourceEditor.setDecorations(
 									mappingSelectionDecorationType,
-									mappedStarts
-										.map(([_, mapping]) =>
-											mapping.sourceOffsets.map((offset, i) =>
-												new vscode.Range(
-													sourceEditor.document.positionAt(offset),
-													sourceEditor.document.positionAt(offset + mapping.lengths[i]),
-												)
-											)
-										)
-										.flat(),
+									mappedStarts.map(({ segment }) => toOriginalRange(segment.originalStart, segment.originalEnd)),
 								);
 
 								virtualRanges2 = virtualRanges2.concat(
-									mappedStarts
-										.map(([_, mapping]) =>
-											mapping.generatedOffsets.map((offset, i) =>
-												new vscode.Range(
-													getGeneratedPosition(virtualUri, offset),
-													getGeneratedPosition(virtualUri, offset + (mapping.generatedLengths ?? mapping.lengths)[i]),
-												)
-											)
-										)
-										.flat(),
+									mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
 								);
 								virtualRanges3 = virtualRanges3.concat(
-									mappedStarts.map(mapped =>
-										new vscode.Range(
-											getGeneratedPosition(virtualUri, mapped[0]),
-											getGeneratedPosition(
-												virtualUri,
-												mappedEnds.find(mapped2 => mapped[1] === mapped2[1])?.[0] ?? mapped[0],
-											),
+									mappedStarts.map(({ position, segment }) =>
+										toVirtualRange(
+											position,
+											mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
 										)
 									),
 								);
@@ -331,25 +304,16 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 								}
 							}
 							else if (vscode.window.activeTextEditor === virtualEditor) {
-								const mappedStarts = [...map.toSourceLocation(startOffset)];
-								const mappedEnds = [...map.toSourceLocation(endOffset)];
+								const mappedStarts = map.virtualToOriginalPositions(startOffset);
+								const mappedEnds = map.virtualToOriginalPositions(endOffset);
 
-								const sourceRanges2 = mappedStarts
-									.map(([_, mapping]) =>
-										mapping.sourceOffsets.map((offset, i) =>
-											new vscode.Range(
-												sourceEditor.document.positionAt(offset),
-												sourceEditor.document.positionAt(offset + mapping.lengths[i]),
-											)
-										)
-									)
-									.flat();
-								const sourceRanges3 = mappedStarts.map(mapped =>
-									new vscode.Range(
-										sourceEditor.document.positionAt(mapped[0]),
-										sourceEditor.document.positionAt(
-											mappedEnds.find(mapped2 => mapped[1] === mapped2[1])?.[0] ?? mapped[0],
-										),
+								const sourceRanges2 = mappedStarts.map(({ segment }) =>
+									toOriginalRange(segment.originalStart, segment.originalEnd)
+								);
+								const sourceRanges3 = mappedStarts.map(({ position, segment }) =>
+									toOriginalRange(
+										position,
+										mappedEnds.find(mappedEnd => mappedEnd.segment === segment)?.position ?? position,
 									)
 								);
 
@@ -357,16 +321,7 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 								sourceEditor.setDecorations(mappingCursorDecorationType, sourceRanges3);
 
 								virtualRanges2 = virtualRanges2.concat(
-									mappedStarts
-										.map(([_, mapping]) =>
-											mapping.generatedOffsets.map((offset, i) =>
-												new vscode.Range(
-													getGeneratedPosition(virtualUri, offset),
-													getGeneratedPosition(virtualUri, offset + (mapping.generatedLengths ?? mapping.lengths)[i]),
-												)
-											)
-										)
-										.flat(),
+									mappedStarts.map(({ segment }) => toVirtualRange(segment.virtualStart, segment.virtualEnd)),
 								);
 
 								if (sourceRanges3.length) {
@@ -388,4 +343,29 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 		const position = document.positionAt(offset);
 		return new vscode.Position(position.line, position.character);
 	}
+}
+
+function describeMappedPosition({ position, fidelity, segment }: MappedPosition) {
+	return {
+		position,
+		fidelity: SpanMapFidelity[fidelity],
+		segment: {
+			...segment,
+			kind: SpanMapKind[segment.kind],
+			features: describeFeatures(segment.features),
+		},
+	};
+}
+
+function describeFeatures(features: SpanMapFeature) {
+	if (features === SpanMapFeature.All || features === SpanMapFeature.None) {
+		return SpanMapFeature[features];
+	}
+	const names: string[] = [];
+	for (let bit = 1; bit < SpanMapFeature.All; bit <<= 1) {
+		if (features & bit) {
+			names.push(SpanMapFeature[bit]);
+		}
+	}
+	return names;
 }
