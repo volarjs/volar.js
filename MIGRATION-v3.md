@@ -62,7 +62,8 @@ The callbacks of `CodeInformation` (`shouldReport`, `shouldHighlight`, `shouldRe
 ### Segments do not overlap
 
 As in a content mapper, the segments of one virtual code are disjoint in the generated text and lie inside both texts. Their
-order does not matter. `language.maps.get` throws for others, so every request for the file fails with an error like this:
+order does not matter. `language.maps.get` throws for others, so every request for the file fails with an error like this,
+and the language server goes on with the other files:
 
 > Invalid mappings of the virtual code "template" of file:///a.vue: the segment { virtualStart: 3, virtualEnd: 7,
 > originalStart: 4, originalEnd: 8 } overlaps the segment { virtualStart: 0, virtualEnd: 4, … } in the generated text.
@@ -100,6 +101,29 @@ name for a shorthand.
 
 // after: the two stand for each other as a whole
 { originalStart: 1, originalEnd: 2, virtualStart: 7, virtualEnd: 12, kind: SpanMapKind.Atom }
+```
+
+A generator that blanks parts of the source with spaces, as for the code blocks of Markdown, keeps the length but not the text.
+It maps the parts that it kept, each with a segment of its own, and leaves out the blanked ones. One `Atom` over the whole text
+would lose the positions inside.
+
+```ts
+// before: one segment over the whole file
+const mappings = [verbatim(0, source.length)];
+
+// after: `blanked` are the ranges that the generator overwrote, in order
+const mappings: SpanMapSegment[] = [];
+let start = 0;
+for (const range of [...blanked, { start: source.length, end: source.length }]) {
+	if (start < range.start) {
+		mappings.push(verbatim(start, range.start));
+	}
+	start = range.end;
+}
+
+function verbatim(start: number, end: number): SpanMapSegment {
+	return { originalStart: start, originalEnd: end, virtualStart: start, virtualEnd: end, kind: SpanMapKind.Verbatim };
+}
 ```
 
 ### Reading a map
