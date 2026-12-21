@@ -214,6 +214,11 @@ const map = language.maps.get(virtualCode);
 - `createVirtualCode` and `updateVirtualCode` no longer receive a `CodegenContext`; see
   [One source per virtual code](#one-source-per-virtual-code).
 
+## `createLanguageService`
+
+- `getDefinition` and its siblings, and `getReferences`, return `undefined` if no service plugin has an answer, as the other
+  requests do. They returned an empty array.
+
 ## `createLanguage`
 
 - The `sync` callback receives only the script id, and `language.scripts.get` takes only the script id. The removed
