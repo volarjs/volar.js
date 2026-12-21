@@ -38,12 +38,7 @@ import * as completionResolve from './features/resolveCompletionItem';
 import * as documentLinkResolve from './features/resolveDocumentLink';
 import * as inlayHintResolve from './features/resolveInlayHint';
 import * as workspaceSymbolResolve from './features/resolveWorkspaceSymbol';
-import type {
-	LanguageServiceContext,
-	LanguageServiceEnvironment,
-	LanguageServicePlugin,
-	ProjectContext,
-} from './types';
+import type { LanguageServiceContext, LanguageServiceEnvironment, LanguageServicePlugin } from './types';
 import { NoneCancellationToken } from './utils/cancellation';
 import { createUriMap, type UriMap } from './utils/uriMap';
 
@@ -55,13 +50,11 @@ export function createLanguageService(
 	language: Language<URI>,
 	plugins: LanguageServicePlugin[],
 	env: LanguageServiceEnvironment,
-	project: ProjectContext,
 ) {
 	const documentVersions = createUriMap<number>();
 	const snapshot2Doc = new WeakMap<IScriptSnapshot, UriMap<TextDocument>>();
 	const context: LanguageServiceContext = {
 		language,
-		project,
 		getLanguageService: () => langaugeService,
 		documents: {
 			get(uri, languageId, snapshot) {

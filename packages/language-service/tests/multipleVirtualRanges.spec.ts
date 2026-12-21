@@ -96,7 +96,7 @@ const servicePlugin: LanguageServicePlugin = {
 const uri = URI.parse('file:///a.test');
 const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
 language.scripts.set(uri, snapshotOf(source), 'test');
-const languageService = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+const languageService = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
 
 function startsOf(ranges: vscode.Range[] | undefined) {
 	return ranges?.map(range => range.start.character).sort((a, b) => a - b);

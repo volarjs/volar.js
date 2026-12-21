@@ -216,6 +216,34 @@ const map = language.maps.get(virtualCode);
 
 ## `createLanguageService`
 
+- The fourth parameter `project`, `LanguageServiceContext.project` and the type `ProjectContext` are removed. Volar.js' own
+  TypeScript project was their producer, and `volar-service-typescript` its reader: that package and
+  `volar-service-typescript-twoslash-queries` stay on version 0.0.x, for Volar.js 2.4.
+
+  A service plugin that needs something of its host takes it as an argument when it is created. A host with several projects
+  creates the plugins of each language service on their own:
+
+  ```ts
+  // before
+  declare module '@volar/language-service' {
+  	interface ProjectContext { myLang?: MyLangProject }
+  }
+  const plugin: LanguageServicePlugin = {
+  	capabilities: { hoverProvider: true },
+  	create: context => ({ provideHover: document => context.project.myLang?.hover(document) }),
+  };
+  createLanguageService(language, [plugin], env, { myLang });
+
+  // after
+  const createPlugin = (myLang: MyLangProject): LanguageServicePlugin => ({
+  	capabilities: { hoverProvider: true },
+  	create: () => ({ provideHover: document => myLang.hover(document) }),
+  });
+  createLanguageService(language, [createPlugin(myLang)], env);
+  ```
+
+  Plugins that do not know each other share it as before with `provide` and `context.inject`: one plugin of the language service
+  provides `myLang/project`, and the others inject it.
 - `getDefinition` and its siblings, and `getReferences`, return `undefined` if no service plugin has an answer, as the other
   requests do. They returned an empty array.
 
@@ -240,4 +268,5 @@ const map = language.maps.get(virtualCode);
 
 ## `@volar/monaco`
 
-- `createTypeScriptWorkerLanguageService` is removed; `createSimpleWorkerLanguageService` stays.
+- `createTypeScriptWorkerLanguageService` is removed; `createSimpleWorkerLanguageService` stays, without its option `setup`. What
+  `setup` received as `language` is `languageService.context.language` of the result.

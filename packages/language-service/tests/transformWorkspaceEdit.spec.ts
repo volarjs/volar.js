@@ -54,7 +54,7 @@ const languagePlugin: LanguagePlugin<URI> = {
 };
 const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
 language.scripts.set(uri, snapshotOf('source'), 'test');
-const { context } = createLanguageService(language, [], { workspaceFolders: [] }, {});
+const { context } = createLanguageService(language, [], { workspaceFolders: [] });
 const embeddedUri = context.encodeEmbeddedDocumentUri(uri, 'inner').toString();
 
 const mappedEdit: vscode.TextEdit = {

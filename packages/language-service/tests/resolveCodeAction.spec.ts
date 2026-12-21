@@ -82,7 +82,7 @@ describe(`Test resolveCodeAction()`, () => {
 		};
 
 		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
 
 		// Every edit to the file makes Volar hand out a fresh internal document, whose
 		// version counts up from 0 and has nothing to do with the version the client

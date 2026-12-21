@@ -129,7 +129,6 @@ describe('at the end of a file that ends with an atom', () => {
 			language,
 			[{ capabilities: { inlayHintProvider: {}, completionProvider: {} }, create: () => instance }],
 			{ workspaceFolders: [] },
-			{},
 		);
 	}
 

@@ -65,7 +65,6 @@ function createService(
 			create: context => instance(context.encodeEmbeddedDocumentUri(uri, 'root').toString()),
 		}],
 		{ workspaceFolders: [] },
-		{},
 	);
 }
 
