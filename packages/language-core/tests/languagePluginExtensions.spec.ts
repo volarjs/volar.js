@@ -9,16 +9,10 @@ function createSnapshot(text: string): IScriptSnapshot {
 	};
 }
 
-function createPlugin<T>(name: string, extensions?: string[]): LanguagePlugin<T> & { calls: T[] } {
-	const calls: T[] = [];
+function createPlugin<T>(name: string, extensions?: string[]): LanguagePlugin<T> {
 	return {
-		calls,
 		extensions,
 		getLanguageId: () => name,
-		isAssociatedFileOnly(id) {
-			calls.push(id);
-			return false;
-		},
 		createVirtualCode(_id, _languageId, snapshot): VirtualCode {
 			return { id: name, languageId: name, snapshot, mappings: [] };
 		},
@@ -83,16 +77,6 @@ describe('LanguagePlugin.extensions', () => {
 		const plugins = [declined, createPlugin<string>('md', ['.md', '.vue']), createPlugin<string>('sfc', ['.vue'])];
 
 		expect(getGenerated(plugins, '/src/foo.vue')).toEqual({ languageId: 'md', plugin: 'md' });
-	});
-
-	it('asks only routed plugins whether a script is associated only', () => {
-		const sfc = createPlugin<string>('sfc', ['.vue']);
-		const vitepress = createPlugin<string>('vitepress', ['.vue.md']);
-
-		getGenerated([sfc, vitepress], '/src/foo.vue.md');
-
-		expect(sfc.calls).toEqual([]);
-		expect(vitepress.calls).toEqual(['/src/foo.vue.md']);
 	});
 
 	it('matches Windows paths and URI ids', () => {
