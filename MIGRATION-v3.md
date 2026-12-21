@@ -100,12 +100,55 @@ property list the usages of the property and the declaration, not the usages of 
 content-mapped file in the same way. For a complete search from there, generate code in which both names are one symbol,
 or merge the results in the service plugin.
 
+### One source per virtual code
+
+A virtual code maps to the script it is generated from and to no other, as a file does in a content mapper.
+`VirtualCode.associatedScriptMappings`, `CodegenContext.getAssociatedScript` and the fields `targetIds`,
+`associatedIds` and `isAssociationDirty` of `SourceScript` are removed.
+
+A plugin that generated one virtual code from two files, for example from a component and its external template,
+generates one per file. What the code of the template needs to know about the component, it gets by importing it, so
+that the type checker connects the two files instead of the mappings:
+
+```ts
+// before: component.ts and template.html are one virtual code of component.ts
+createVirtualCode(id, languageId, snapshot, ctx) {
+	const template = ctx.getAssociatedScript(templateId);
+	return { ...code, mappings, associatedScriptMappings: new Map([[templateId, templateMappings]]) };
+}
+
+// after: template.html has a virtual code of its own, which starts with
+//   import type { Component } from './component';
+createVirtualCode(id, languageId, snapshot) {
+	return languageId === 'html' ? generateTemplate(snapshot) : generateComponent(snapshot);
+}
+```
+
+A virtual code is generated again when its own script changes, never because another file did: a generator that has to
+read the content of a second file is not supported.
+
+A service plugin that knows a place in another file returns the URI and the range of that file itself.
+
+`language.maps.forEach` is removed, and `language.maps.get` takes only the virtual code:
+
+```ts
+// before
+for (const [sourceScript, map] of language.maps.forEach(virtualCode)) { /* ... */ }
+language.maps.get(virtualCode, sourceScript);
+
+// after
+const sourceScript = language.scripts.fromVirtualCode(virtualCode);
+const map = language.maps.get(virtualCode);
+```
+
 ## Language plugins
 
 - `LanguagePlugin.typescript` is gone with `@volar/typescript`.
 - `LanguagePlugin.isAssociatedFileOnly` and `SourceScript.associatedOnly` are removed. They kept such a file out of
   the TypeScript program of Volar's TypeScript plugin. Return `undefined` from `createVirtualCode` for a file that has
   no generated code of its own.
+- `createVirtualCode` and `updateVirtualCode` no longer receive a `CodegenContext`; see
+  [One source per virtual code](#one-source-per-virtual-code).
 
 ## `createLanguage`
 
@@ -122,7 +165,7 @@ or merge the results in the service plugin.
 ## `@volar/vscode`
 
 - `activateTsVersionStatusItem`, `getTsdk`, `activateTsConfigStatusItem` and `activateReloadProjects` are removed.
-- `GetVirtualCodeRequest`, which Volar Labs sends, answers `SpanMapSegment` objects, and `currentLabsVersion` moved with
+- `GetVirtualCodeRequest`, which Volar Labs sends, answers one list of `SpanMapSegment` objects, and `currentLabsVersion` moved with
   it. A Volar Labs built for Volar.js 2.4 lists an extension built on Volar.js 3 as incompatible, and the other way
   around: use the Volar Labs of the same major version.
 

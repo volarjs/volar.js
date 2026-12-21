@@ -76,7 +76,7 @@ export async function languageFeatureWorker<T, K>(
 			const docs: DocumentsAndMap = [
 				context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 				context.documents.get(uri, virtualCode.languageId, virtualCode.snapshot),
-				context.language.maps.get(virtualCode, sourceScript),
+				context.language.maps.get(virtualCode),
 			];
 			await docsWorker(docs, false);
 		}
@@ -191,7 +191,7 @@ export function* forEachEmbeddedDocument(
 		yield [
 			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
-			context.language.maps.get(current, sourceScript),
+			context.language.maps.get(current),
 		];
 	}
 }

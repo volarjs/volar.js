@@ -132,7 +132,7 @@ export namespace GetVirtualCodeRequest {
 	};
 	export type ResponseType = {
 		content: string;
-		mappings: Record<string, readonly NormalizedSpanMapSegment[]>;
+		mappings: readonly NormalizedSpanMapSegment[];
 	};
 	export type ErrorType = never;
 	export const type = new protocol.RequestType<ParamsType, ResponseType, ErrorType>('volar/client/virtualFile');

@@ -28,8 +28,8 @@ export interface Language<T = unknown> {
 		fromVirtualCode(virtualCode: VirtualCode): SourceScript<T>;
 	};
 	maps: {
-		get(virtualCode: VirtualCode, sourceScript: SourceScript<T>): Mapper;
-		forEach(virtualCode: VirtualCode): Generator<[sourceScript: SourceScript<T>, map: Mapper]>;
+		/** The map between a virtual code and the script it is generated from, `scripts.fromVirtualCode(virtualCode)`. */
+		get(virtualCode: VirtualCode): Mapper;
 	};
 }
 
@@ -37,9 +37,6 @@ export interface SourceScript<T = unknown> {
 	id: T;
 	languageId: string;
 	snapshot: IScriptSnapshot;
-	targetIds: Set<T>;
-	associatedIds: Set<T>;
-	isAssociationDirty?: boolean;
 	generated?: {
 		root: VirtualCode;
 		languagePlugin: LanguagePlugin<T>;
@@ -52,7 +49,6 @@ export interface VirtualCode {
 	languageId: string;
 	snapshot: IScriptSnapshot;
 	mappings: SpanMapSegment[];
-	associatedScriptMappings?: Map<unknown, SpanMapSegment[]>;
 	embeddedCodes?: VirtualCode[];
 }
 
@@ -73,19 +69,15 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 	/**
 	 * Generate a virtual code.
 	 */
-	createVirtualCode?(scriptId: T, languageId: string, snapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
+	createVirtualCode?(scriptId: T, languageId: string, snapshot: IScriptSnapshot): K | undefined;
 	/**
 	 * Incremental update a virtual code. If not provide, call createVirtualCode again.
 	 */
-	updateVirtualCode?(scriptId: T, virtualCode: K, newSnapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
+	updateVirtualCode?(scriptId: T, virtualCode: K, newSnapshot: IScriptSnapshot): K | undefined;
 	/**
 	 * Cleanup a virtual code.
 	 */
 	disposeVirtualCode?(scriptId: T, virtualCode: K): void;
-}
-
-export interface CodegenContext<T = unknown> {
-	getAssociatedScript(scriptId: T): SourceScript<T> | undefined;
 }
 
 export interface IScriptSnapshot {

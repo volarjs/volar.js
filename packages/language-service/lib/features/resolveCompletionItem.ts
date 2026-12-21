@@ -30,22 +30,21 @@ export function register(context: LanguageServiceContext) {
 						virtualCode.languageId,
 						virtualCode.snapshot,
 					);
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					const map = context.language.maps.get(virtualCode);
+					const sourceDocument = context.documents.get(
+						sourceScript.id,
+						sourceScript.languageId,
+						sourceScript.snapshot,
+					);
+					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 
-						item = await plugin[1].resolveCompletionItem(item, token);
-						item = plugin[1].transformCompletionItem?.(item) ?? transformCompletionItem(
-							item,
-							embeddedRange => getSourceRange(docs, embeddedRange),
-							embeddedDocument,
-							context,
-						);
-					}
+					item = await plugin[1].resolveCompletionItem(item, token);
+					item = plugin[1].transformCompletionItem?.(item) ?? transformCompletionItem(
+						item,
+						embeddedRange => getSourceRange(docs, embeddedRange),
+						embeddedDocument,
+						context,
+					);
 				}
 			}
 			else {

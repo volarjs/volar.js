@@ -37,7 +37,7 @@ export function register(context: LanguageServiceContext) {
 							};
 						}
 						else {
-							const map = context.language.maps.get(virtualCode, sourceScript);
+							const map = context.language.maps.get(virtualCode);
 							const docs: DocumentsAndMap = [
 								context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 								context.documents.get(
