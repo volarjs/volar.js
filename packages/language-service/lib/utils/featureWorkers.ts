@@ -83,7 +83,7 @@ export async function languageFeatureWorker<T, K>(
 		}
 	}
 	else if (sourceScript.generated) {
-		for (const docs of forEachEmbeddedDocument(context, sourceScript, sourceScript.generated.root)) {
+		for (const docs of getEmbeddedDocuments(context, sourceScript, sourceScript.generated.root)) {
 			if (results.length && !combineResult) {
 				continue;
 			}
@@ -177,24 +177,25 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 	}
 }
 
-export function* forEachEmbeddedDocument(
+/**
+ * The generated documents of a script, each behind those embedded in it. They are all taken at once, as an edit of the
+ * source while a plugin is waited for changes the script: the map of a code generated before the edit does not fit it.
+ */
+export function getEmbeddedDocuments(
 	context: LanguageServiceContext,
 	sourceScript: SourceScript<URI>,
 	current: VirtualCode,
-): Generator<DocumentsAndMap> {
-	if (current.embeddedCodes) {
-		for (const embeddedCode of current.embeddedCodes) {
-			yield* forEachEmbeddedDocument(context, sourceScript, embeddedCode);
-		}
-	}
+): DocumentsAndMap[] {
+	const documents = (current.embeddedCodes ?? []).flatMap(code => getEmbeddedDocuments(context, sourceScript, code));
 	const embeddedDocumentUri = context.encodeEmbeddedDocumentUri(sourceScript.id, current.id);
 	if (!context.disabledEmbeddedDocumentUris.get(embeddedDocumentUri)) {
-		yield [
+		documents.push([
 			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
 			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
 			context.language.maps.get(current),
-		];
+		]);
 	}
+	return documents;
 }
 
 /**
