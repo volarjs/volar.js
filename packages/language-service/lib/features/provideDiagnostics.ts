@@ -46,7 +46,8 @@ export const errorMarkups = createUriMap<{
 	markup: vscode.MarkupContent;
 }[]>();
 
-export function register(context: LanguageServiceContext) {
+/** What the requests of a language service keep for the ones after them. */
+export function createState(context: LanguageServiceContext) {
 	const lastResponses = createUriMap<
 		{
 			semantic: Cache;
@@ -64,6 +65,10 @@ export function register(context: LanguageServiceContext) {
 		cacheMaps.syntactic.clear();
 	});
 
+	return { lastResponses, cacheMaps };
+}
+
+export function register(context: LanguageServiceContext, { lastResponses, cacheMaps } = createState(context)) {
 	return async (
 		uri: URI,
 		response?: (result: vscode.Diagnostic[]) => void,

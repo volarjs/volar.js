@@ -3,6 +3,7 @@ import {
 	isImplementationEnabled,
 	isTypeDefinitionEnabled,
 	type Language,
+	type SourceScript,
 } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
@@ -200,6 +201,8 @@ function createLanguageServiceBase(
 	const tokenModifiers = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenModifiers ?? [])
 		.flat();
 	const tokenTypes = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenTypes ?? []).flat();
+	const completionState = completions.createState();
+	const diagnosticsState = diagnostics.createState(context);
 	return {
 		semanticTokenLegend: {
 			tokenModifiers: [...new Set(tokenModifiers)],
@@ -229,49 +232,86 @@ function createLanguageServiceBase(
 			}
 		},
 
-		getDocumentFormattingEdits: format.register(context),
-		getFoldingRanges: foldingRanges.register(context),
-		getSelectionRanges: selectionRanges.register(context),
-		getLinkedEditingRanges: linkedEditing.register(context),
-		getDocumentSymbols: documentSymbols.register(context),
-		getDocumentColors: documentColors.register(context),
-		getColorPresentations: colorPresentations.register(context),
-		getDiagnostics: diagnostics.register(context),
-		getWorkspaceDiagnostics: workspaceDiagnostics.register(context),
-		getReferences: references.register(context),
-		getFileReferences: fileReferences.register(context),
-		getDeclaration: definition.register(context, 'provideDeclaration', isDefinitionEnabled),
-		getDefinition: definition.register(context, 'provideDefinition', isDefinitionEnabled),
-		getTypeDefinition: definition.register(context, 'provideTypeDefinition', isTypeDefinitionEnabled),
-		getImplementations: definition.register(context, 'provideImplementation', isImplementationEnabled),
-		getRenameRange: renamePrepare.register(context),
-		getRenameEdits: rename.register(context),
-		getFileRenameEdits: fileRename.register(context),
-		getSemanticTokens: semanticTokens.register(context),
-		getHover: hover.register(context),
-		getCompletionItems: completions.register(context),
-		getCodeActions: codeActions.register(context),
-		getSignatureHelp: signatureHelp.register(context),
-		getCodeLenses: codeLens.register(context),
-		getDocumentHighlights: documentHighlight.register(context),
-		getDocumentLinks: documentLink.register(context),
-		getWorkspaceSymbols: workspaceSymbol.register(context),
-		getAutoInsertSnippet: autoInsert.register(context),
-		getDocumentDropEdits: documentDrop.register(context),
-		getInlayHints: inlayHints.register(context),
-		getMoniker: moniker.register(context),
-		getInlineValue: inlineValue.register(context),
+		getDocumentFormattingEdits: perRequest(format.register),
+		getFoldingRanges: perRequest(foldingRanges.register),
+		getSelectionRanges: perRequest(selectionRanges.register),
+		getLinkedEditingRanges: perRequest(linkedEditing.register),
+		getDocumentSymbols: perRequest(documentSymbols.register),
+		getDocumentColors: perRequest(documentColors.register),
+		getColorPresentations: perRequest(colorPresentations.register),
+		getDiagnostics: perRequest(context => diagnostics.register(context, diagnosticsState)),
+		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
+		getReferences: perRequest(references.register),
+		getFileReferences: perRequest(fileReferences.register),
+		getDeclaration: perRequest(context => definition.register(context, 'provideDeclaration', isDefinitionEnabled)),
+		getDefinition: perRequest(context => definition.register(context, 'provideDefinition', isDefinitionEnabled)),
+		getTypeDefinition: perRequest(context =>
+			definition.register(context, 'provideTypeDefinition', isTypeDefinitionEnabled)
+		),
+		getImplementations: perRequest(context =>
+			definition.register(context, 'provideImplementation', isImplementationEnabled)
+		),
+		getRenameRange: perRequest(renamePrepare.register),
+		getRenameEdits: perRequest(rename.register),
+		getFileRenameEdits: perRequest(fileRename.register),
+		getSemanticTokens: perRequest(semanticTokens.register),
+		getHover: perRequest(hover.register),
+		getCompletionItems: perRequest(context => completions.register(context, completionState)),
+		getCodeActions: perRequest(codeActions.register),
+		getSignatureHelp: perRequest(signatureHelp.register),
+		getCodeLenses: perRequest(codeLens.register),
+		getDocumentHighlights: perRequest(documentHighlight.register),
+		getDocumentLinks: perRequest(documentLink.register),
+		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
+		getAutoInsertSnippet: perRequest(autoInsert.register),
+		getDocumentDropEdits: perRequest(documentDrop.register),
+		getInlayHints: perRequest(inlayHints.register),
+		getMoniker: perRequest(moniker.register),
+		getInlineValue: perRequest(inlineValue.register),
 
-		resolveCodeAction: codeActionResolve.register(context),
-		resolveCompletionItem: completionResolve.register(context),
-		resolveCodeLens: codeLensResolve.register(context),
-		resolveDocumentLink: documentLinkResolve.register(context),
-		resolveInlayHint: inlayHintResolve.register(context),
-		resolveWorkspaceSymbol: workspaceSymbolResolve.register(context),
+		resolveCodeAction: perRequest(codeActionResolve.register),
+		resolveCompletionItem: perRequest(completionResolve.register),
+		resolveCodeLens: perRequest(codeLensResolve.register),
+		resolveDocumentLink: perRequest(documentLinkResolve.register),
+		resolveInlayHint: perRequest(inlayHintResolve.register),
+		resolveWorkspaceSymbol: perRequest(workspaceSymbolResolve.register),
 
-		...hierarchy.register(context),
+		getCallHierarchyItems: perRequest(context => hierarchy.register(context).getCallHierarchyItems),
+		getTypeHierarchyItems: perRequest(context => hierarchy.register(context).getTypeHierarchyItems),
+		getCallHierarchyIncomingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyIncomingCalls),
+		getCallHierarchyOutgoingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyOutgoingCalls),
+		getTypeHierarchySupertypes: perRequest(context => hierarchy.register(context).getTypeHierarchySupertypes),
+		getTypeHierarchySubtypes: perRequest(context => hierarchy.register(context).getTypeHierarchySubtypes),
 
 		dispose: () => context.plugins.forEach(plugin => plugin[1].dispose?.()),
 		context,
 	};
+
+	// A request reads a file once, however long it waits for the plugins: they answer for the version they were given, which
+	// can only be mapped back through the code of that version.
+	function perRequest<Args extends unknown[], Result>(
+		register: (context: LanguageServiceContext) => (...args: Args) => Result,
+	) {
+		return (...args: Args) => {
+			const { scripts } = context.language;
+			const read = createUriMap<SourceScript<URI>>();
+			const language: Language<URI> = {
+				...context.language,
+				scripts: {
+					...scripts,
+					get(uri, ...options) {
+						let script = read.get(uri);
+						if (!script) {
+							script = scripts.get(uri, ...options);
+							if (script) {
+								read.set(uri, script);
+							}
+						}
+						return script;
+					},
+				},
+			};
+			return register({ ...context, language })(...args);
+		};
+	}
 }

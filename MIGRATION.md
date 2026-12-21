@@ -64,3 +64,6 @@ toGeneratedOffset(language, serviceScript, sourceScript, position, filter);
 // 2.5
 toGeneratedOffset(language, serviceScript, targetScript, sourceScript, position, filter);
 ```
+
+A request of `@volar/language-service` reads each file once. The `context` that its features are given is made for the
+request; plugins still get the one of the language service, which reads the latest version.
