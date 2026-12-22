@@ -59,7 +59,7 @@ export function assertLanguagePlugins(plugins: LanguagePlugin[]) {
 	if (index >= 0) {
 		throw new Error(
 			`Language plugin ${index + 1} of ${plugins.length} has no "languages": it is written for Volar 2.4 and needs `
-				+ `an update, see https://github.com/volarjs/volar.js/blob/master/MIGRATION.md#language-plugins`,
+				+ `an update, see https://github.com/volarjs/volar.js/blob/feat/2.5-plugin-model/MIGRATION.md#language-plugins`,
 		);
 	}
 }
