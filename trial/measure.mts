@@ -21,7 +21,7 @@ const t = performance.now();
 const runtime = await Runtime.toInstance({ processor: 'vue', root: dir, tsconfigPath: 'tsconfig.json', outDirs: '/tmp/fx-dts-out' });
 await runtime.emitOutput();
 const build = performance.now() - t;
-const file = dir + '/src/C200.vue', text = readFileSync(file, 'utf8');
+const file = dir + '/src/C75.vue', text = readFileSync(file, 'utf8');
 const heap = () => { (globalThis as any).gc(); return Math.round(process.memoryUsage().heapUsed / 1e6); };
 const before = heap(), edits: number[] = [];
 for (let i = 0; i < 15; i++) {
