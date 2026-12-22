@@ -23,7 +23,7 @@ import {
 } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
-import { dedupeDocumentSpans } from './dedupe';
+import { dedupeDocumentSpans, dedupeReferencedSymbols } from './dedupe';
 import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 import {
 	getMappingOffset,
@@ -1160,7 +1160,7 @@ function findReferences(
 						.filter(r => !!r),
 				};
 			});
-		return resolved;
+		return dedupeReferencedSymbols(resolved);
 	};
 }
 function getDefinitionAtPosition(

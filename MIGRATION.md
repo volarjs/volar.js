@@ -150,6 +150,22 @@ When `createVirtualCode` returns nothing, the file is what it is without the plu
 import of a file with an extension of your own is not found (TS2307), and if a tsconfig includes the file, TypeScript reads its
 text as TypeScript. Return a code with an empty snapshot for a file that you cannot parse.
 
+### A name with quotes in the generated code
+
+For `'card-x'` in the generated code, TypeScript gives the definition with the quotes, and the references and what to rename without
+them. Map the name in the source to both, first to the one without quotes:
+
+```ts
+const name = generated.indexOf(`'card-x'`);
+const mappings = [
+	{ sourceOffsets: [at], generatedOffsets: [name + 1], lengths: [6], data },
+	{ sourceOffsets: [at], generatedOffsets: [name], lengths: [6], generatedLengths: [8], data },
+];
+```
+
+With the first alone, "Go to Definition" leads to the start of the file; with the second alone, a rename leaves the first letter out.
+This works in 2.4 too, but there `findReferences` lists such a name twice.
+
 ### Errors that the plugin finds
 
 What the parser or compiler of your language reports can be returned with the code, on the outermost virtual code, at positions of the file:
