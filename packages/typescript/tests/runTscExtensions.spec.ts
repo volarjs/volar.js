@@ -17,7 +17,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	extraSupportedExtensions: ['.vfile'],
 	extraExtensionsToRemove: ${JSON.stringify(extraExtensionsToRemove)},
 }, () => [{
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
 		? {
 			id: 'main',

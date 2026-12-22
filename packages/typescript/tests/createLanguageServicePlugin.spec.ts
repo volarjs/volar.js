@@ -62,7 +62,7 @@ function createVfileLanguagePlugin(
 	plugin: Pick<LanguagePlugin<string>, 'createVirtualCode'>,
 ): LanguagePlugin<string> {
 	return {
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		...plugin,
 		typescript: {
 			extraFileExtensions: ['.vfile'],
@@ -199,7 +199,7 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 	// Like the one of Angular, generates the code of a TypeScript file from its template too.
 	'template-plugin': createLanguageServicePlugin(ts => ({
 		languagePlugins: [{
-			getLanguageId: fileName => fileName.endsWith('.tpl') ? 'template' : undefined,
+			languages: { template: ['.tpl'], typescript: ['.ts'] },
 			isAssociatedFileOnly: (_fileName, languageId) => languageId === 'template',
 			createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
 				const template = languageId === 'typescript' && !fileName.endsWith('.d.ts')

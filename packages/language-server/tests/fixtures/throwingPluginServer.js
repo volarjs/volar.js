@@ -10,11 +10,9 @@ connection.onInitialize(params =>
 	server.initialize(
 		params,
 		createSimpleProject([{
-			getLanguageId() {},
-			createVirtualCode(_uri, languageId) {
-				if (languageId === 'invalid') {
-					throw new Error('no virtual code');
-				}
+			languages: { invalid: [] },
+			createVirtualCode() {
+				throw new Error('no virtual code');
 			},
 		}]),
 		[{

@@ -31,7 +31,7 @@ class Root implements VirtualCode {
 function createPlugin() {
 	const calls: { text: string; old: string | undefined }[] = [];
 	const plugin: LanguagePlugin<string> = {
-		getLanguageId: id => id.endsWith('.ts') ? 'typescript' : 'template',
+		languages: { typescript: ['.ts'], template: [''] },
 		isAssociatedFileOnly: (_id, languageId) => languageId === 'template',
 		createVirtualCode(_id, _languageId, snapshot, { getAssociatedScript }, old) {
 			let text = getText({ snapshot });

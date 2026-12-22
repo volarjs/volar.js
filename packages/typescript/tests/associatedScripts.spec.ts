@@ -8,7 +8,7 @@ import { startSession } from './startSession';
 
 // Generates the code of a `.ts` file from the `.tpl` file of the same name too.
 const languagePlugin: LanguagePlugin<string> = {
-	getLanguageId: fileName => fileName.endsWith('.tpl') ? 'template' : undefined,
+	languages: { template: ['.tpl'], typescript: ['.ts'] },
 	isAssociatedFileOnly: (_fileName, languageId) => languageId === 'template',
 	createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
 		const template = languageId === 'typescript' && !fileName.endsWith('.d.ts')

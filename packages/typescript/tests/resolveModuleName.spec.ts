@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createResolveModuleName } from '../lib/resolveModuleName';
 
 const languagePlugin: LanguagePlugin<string> = {
-	getLanguageId: () => undefined,
+	languages: { vue: ['.vue'] },
 	typescript: {
 		extraFileExtensions: ['.vue'],
 		getServiceScript: () => ({ code: undefined as any, extension: '.ts', scriptKind: ts.ScriptKind.TS }),

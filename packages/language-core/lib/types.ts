@@ -25,15 +25,22 @@ export interface Mapper {
 }
 
 /**
- * What a host reads of a script. Without a `languageId`, the language plugins give it.
+ * What a host reads of a script.
  */
 export interface ScriptInput<T = unknown> {
 	readonly id: T;
 	readonly snapshot: IScriptSnapshot;
+	/** Only if the host knows it, as an editor does of its documents. Else the file name decides. */
 	readonly languageId?: string;
 }
 
 export interface ScriptVersion<T = unknown> extends ScriptInput<T> {
+	/**
+	 * The ID that a language plugin took the script for, as it is in `LanguagePlugin.languages`.
+	 *
+	 * If none did: the ID that the host gave, else the one that a plugin lists for the file name, else the one that TypeScript's
+	 * own files have, else `plaintext`.
+	 */
 	readonly languageId: string;
 }
 
@@ -119,20 +126,21 @@ export interface CodeInformation {
 
 export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode> {
 	/**
-	 * The file extensions this plugin handles, including the leading dot (e.g. `['.vue', '.vue.md']`), filled in by the host.
+	 * The languages that this plugin takes: per language ID, the extensions of its files, with the dot, as
+	 * `{ vue: ['.vue'] }`. An extension can have more than one dot.
 	 *
-	 * When set, a script is routed to this plugin only if its longest extension matched by any plugin of the language
-	 * is one of these; plugins that list the same extension keep their order. Script IDs are matched by `String(scriptId)`.
+	 * A script has one language. It is the ID that the host gave, if a plugin of the host lists it; the extensions may then be
+	 * none, as for an ID that only an editor gives. Else it is the ID with the longest extension that `String(scriptId)` ends
+	 * with, in the given case, and the first of the same length.
 	 *
-	 * When omitted, the plugin is offered every script and decides for itself in `getLanguageId` / `createVirtualCode`.
+	 * The plugins that list that ID are given the script in their order, until one returns code. If the file name has an
+	 * extension that they list for it, only those with the longest one are.
 	 */
-	extensions?: string[];
+	languages: Record<string, readonly string[]>;
 	/**
-	 * For files that are not opened in the IDE, the language ID will not be synchronized to the language server, so a hook is needed to parse the language ID of files that are known extension but not opened in the IDE.
-	 */
-	getLanguageId(scriptId: T): string | undefined;
-	/**
-	 * Generates the virtual code of a script, a pure function of the arguments before `old`.
+	 * Generates the virtual code of a script, a pure function of the arguments before `old`. `languageId` is one of `languages`.
+	 *
+	 * Returns nothing for a script that this plugin does not take after all, as one outside of its project.
 	 *
 	 * The result is never changed after it is returned: another version of the script is another result.
 	 *

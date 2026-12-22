@@ -24,7 +24,7 @@ class KeptByState {}
 let created = 0;
 
 const plugin = {
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
 		? {
 			id: 'main',
@@ -72,7 +72,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 }, (_ts, options) => {
 	const language = path.basename(path.dirname(options.options.configFilePath)) + ++states;
 	return [{
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		createVirtualCode: (_fileName, languageId, snapshot) => {
 			if (languageId !== 'vfile') {
 				return;

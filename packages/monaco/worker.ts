@@ -10,7 +10,7 @@ import {
 	type ProjectContext,
 	type ProviderResult,
 } from '@volar/language-service';
-import { createLanguageServiceHost, createSys, resolveFileLanguageId } from '@volar/typescript';
+import { createLanguageServiceHost, createSys } from '@volar/typescript';
 import type * as monaco from 'monaco-types';
 import type * as ts from 'typescript';
 import { URI } from 'vscode-uri';
@@ -92,7 +92,7 @@ export function createTypeScriptWorkerLanguageService({
 		uriConverter,
 	);
 	const getScript = createScriptReader<URI>(
-		[...languagePlugins, { getLanguageId: uri => resolveFileLanguageId(uri.path) }],
+		languagePlugins,
 		uri => {
 			const snapshot = getModelSnapshot(uri) ?? getFileSnapshot(uri);
 			return snapshot && { id: uri, snapshot };

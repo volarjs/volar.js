@@ -32,7 +32,7 @@ for (const chunk of ['foo +', 'foo', ';\n(', 'foo', ');']) {
 }
 
 const languagePlugin: LanguagePlugin<string> = {
-	getLanguageId: id => id.endsWith('.foo') ? 'foo' : undefined,
+	languages: { foo: ['.foo'] },
 	createVirtualCode: (_id, languageId) =>
 		languageId === 'foo'
 			? {

@@ -14,7 +14,7 @@ const compilerOptions: ts.CompilerOptions = {
 
 function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin<string> {
 	return {
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		createVirtualCode: (_fileName, languageId, snapshot) =>
 			languageId === 'vfile'
 				? {

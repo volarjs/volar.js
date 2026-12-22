@@ -15,7 +15,7 @@ function snapshotOf(text: string): IScriptSnapshot {
 
 // Generates the words of the file in reverse order, so a word added at the end of the file moves all of them.
 const languagePlugin: LanguagePlugin<URI> = {
-	getLanguageId: () => 'words',
+	languages: { words: ['.words'] },
 	createVirtualCode(_id, _languageId, snapshot) {
 		const text = snapshot.getText(0, snapshot.getLength());
 		let generated = '';

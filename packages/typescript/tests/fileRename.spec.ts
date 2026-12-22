@@ -12,7 +12,7 @@ const { devDependencies } = JSON.parse(fs.readFileSync(path.join(__dirname, '../
 const typescriptVersions = Object.keys(devDependencies).filter(name => /^typescript-\d+\.\d+$/.test(name));
 
 const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin<string> => ({
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) =>
 		languageId === 'vfile'
 			? {

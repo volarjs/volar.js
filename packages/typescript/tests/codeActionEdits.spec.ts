@@ -10,7 +10,7 @@ const sourceText = 'const a = 1;';
 const serviceText = sourceText + '\nconst b = 2;';
 
 const languagePlugin: LanguagePlugin<string> = {
-	getLanguageId: id => id.endsWith('.foo') ? 'foo' : undefined,
+	languages: { foo: ['.foo'] },
 	createVirtualCode: (_id, languageId) =>
 		languageId === 'foo'
 			? {

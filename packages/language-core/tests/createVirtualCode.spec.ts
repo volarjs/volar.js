@@ -42,7 +42,7 @@ function createHost(plugin: LanguagePlugin<string>) {
 function setup(getAssociatedIds: (id: string) => string[] = () => []) {
 	const calls: { text: string; old: VirtualCode | undefined; root: VirtualCode }[] = [];
 	const plugin: LanguagePlugin<string> = {
-		getLanguageId: () => 'a',
+		languages: { a: [''], b: [] },
 		createVirtualCode(id, languageId, snapshot, ctx, old) {
 			getAssociatedIds(id).forEach(ctx.getAssociatedScript);
 			const root: VirtualCode = Object.freeze({ id: 'root', languageId, snapshot, mappings: [] });
@@ -186,7 +186,7 @@ describe('getMapper', () => {
 
 	it('uses the mapper of the plugin that generated the code', () => {
 		const createPlugin = (offset: number): LanguagePlugin<string> => ({
-			getLanguageId: () => 'a',
+			languages: { a: [''], b: [] },
 			createVirtualCode: () => createCode(0),
 			createMapper: mappings => ({
 				...getMapper(setup().host.set('a', snapshot)!, { ...createCode(0), mappings: [...mappings] }),

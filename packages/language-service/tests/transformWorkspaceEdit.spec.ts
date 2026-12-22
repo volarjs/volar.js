@@ -42,7 +42,7 @@ function createVirtualCode(text: string): VirtualCode {
 
 const uri = URI.parse('file:///a.test');
 const languagePlugin: LanguagePlugin<URI> = {
-	getLanguageId: () => 'test',
+	languages: { test: ['.test'] },
 	createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
 };
 const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf('source') });

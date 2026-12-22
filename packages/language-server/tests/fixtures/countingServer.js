@@ -14,7 +14,7 @@ class Code {
 const connection = createConnection();
 const server = createServer(connection);
 const project = createSimpleProject([{
-	getLanguageId() {},
+	languages: { text: [] },
 	createVirtualCode: (_uri, _languageId, snapshot) => new Code(snapshot),
 }]);
 

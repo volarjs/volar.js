@@ -19,7 +19,7 @@ async function select(
 	const sourceDocument = TextDocument.create(uri.toString(), 'test', 0, source);
 	const cursors = marked.split('|').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('').length);
 	const languagePlugin: LanguagePlugin<URI> = {
-		getLanguageId: () => 'test',
+		languages: { test: ['.test'] },
 		createVirtualCode: () => ({
 			id: 'root',
 			languageId: 'generated',

@@ -12,7 +12,6 @@ import {
 	createLanguageServiceHost,
 	createSys,
 	getExtraFileExtensions,
-	resolveFileLanguageId,
 	type TypeScriptProjectHost,
 } from '@volar/typescript';
 import { matchFiles } from '@volar/typescript/lib/typescript/utilities';
@@ -129,7 +128,7 @@ export async function createTypeScriptLS(
 	await updateCommandLine();
 
 	const getScript = createScriptReader<URI>(
-		[...languagePlugins, { getLanguageId: uri => resolveFileLanguageId(uri.path) }],
+		languagePlugins,
 		uri => {
 			const syncedDocument = server.documents.get(uri);
 			if (syncedDocument) {

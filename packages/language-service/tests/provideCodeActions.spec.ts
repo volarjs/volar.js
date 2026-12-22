@@ -23,7 +23,7 @@ function snapshotOf(text: string): ts.IScriptSnapshot {
 
 function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin<URI> {
 	return {
-		getLanguageId: () => 'test',
+		languages: { test: ['.test'] },
 		createVirtualCode: (_id, _languageId, snapshot): VirtualCode => {
 			const text = snapshot.getText(0, snapshot.getLength());
 			return {

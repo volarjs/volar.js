@@ -61,7 +61,7 @@ export function createProcessor(
 					},
 				},
 			});
-			if (sourceScript?.generated) {
+			if (sourceScript.generated) {
 				const codes = [];
 				const embeddedDocuments = [];
 				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {

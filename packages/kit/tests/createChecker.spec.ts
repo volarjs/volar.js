@@ -52,3 +52,35 @@ it('reuses the parsed source file for all diagnostics in a document', async () =
 		fs.rmSync(directory, { recursive: true, force: true });
 	}
 });
+
+it('gives the service plugins the language of each file that it checks', async () => {
+	const { createTypeScriptInferredChecker } = await vi.importActual<typeof import('../lib/createChecker')>(
+		'../lib/createChecker.ts',
+	);
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'volar-kit-'));
+	try {
+		const fileNames = ['a.ts', 'a.mts', 'a.css', 'a.page.ts', 'a.unknown'].map(name => path.join(directory, name));
+		fileNames.forEach(fileName => fs.writeFileSync(fileName, ''));
+		const languageIds: string[] = [];
+		const checker = createTypeScriptInferredChecker(
+			[{ languages: { typescript: ['.ts'], css: ['.css'] } }, { languages: { page: ['.page.ts'] } }],
+			[{
+				capabilities: { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } },
+				create: () => ({
+					provideDiagnostics(document) {
+						languageIds.push(document.languageId);
+						return [];
+					},
+				}),
+			}],
+			() => fileNames,
+		);
+		for (const fileName of fileNames) {
+			await checker.check(fileName);
+		}
+		expect(languageIds).toEqual(['typescript', 'typescript', 'css', 'page', 'plaintext']);
+	}
+	finally {
+		fs.rmSync(directory, { recursive: true, force: true });
+	}
+});

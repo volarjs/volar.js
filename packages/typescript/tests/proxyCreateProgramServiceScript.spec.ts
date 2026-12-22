@@ -31,9 +31,7 @@ class VfilePlugin implements LanguagePlugin<string> {
 		},
 	};
 
-	getLanguageId(fileName: string) {
-		return fileName.endsWith('.vfile') ? 'vfile' : undefined;
-	}
+	languages = { vfile: ['.vfile'] };
 
 	createVirtualCode(_fileName: string, languageId: string, snapshot: IScriptSnapshot): VirtualCode | undefined {
 		if (languageId !== 'vfile') {

@@ -26,7 +26,7 @@ const lib = [
 	.join('');
 
 const plugin: LanguagePlugin<string> = {
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId) =>
 		languageId === 'vfile'
 			? {

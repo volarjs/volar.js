@@ -5,7 +5,7 @@ import { getExtraFileExtensions } from '..';
 
 it('takes the files of the plugins as source files of a tsconfig, without `allowJs`', () => {
 	const plugin: LanguagePlugin<string> = {
-		getLanguageId: () => undefined,
+		languages: { vfile: ['.vfile'] },
 		typescript: { extraFileExtensions: ['.vfile'], getServiceScript: () => undefined },
 	};
 	const files = ['/a.ts', '/b.js', '/c.vfile', '/dvfile'];

@@ -16,14 +16,48 @@ keeps. A script, and the code generated from it, never changes.
 | `updateVirtualCode(id, code, snapshot, ctx)` | `createVirtualCode(id, languageId, snapshot, ctx, old)` |
 | `disposeVirtualCode(id, code)` | removed |
 | `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
+| `getLanguageId(id)` returns `'foo'` for `*.foo` | `languages: { foo: ['.foo'] }` |
+| `extensions` | the lists in `languages` |
 | `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
 | `typescript.resolveLanguageServiceHost(host)` | removed: the `setup({ project })` of the language server or checker can change the methods of `project.typescript.languageServiceHost` |
 
-A plugin without the first two keeps its `createVirtualCode` as it is, as long as it never changes a virtual code after it returned it.
+`languages` lists all that a plugin takes. `createVirtualCode` is only called for those, with the ID from the list, so it need not compare it.
 
 ```ts
 // 2.4
 const plugin = {
+	getLanguageId(id) {
+		if (id.path.endsWith('.foo')) {
+			return 'foo';
+		}
+	},
+	createVirtualCode(id, languageId, snapshot) {
+		if (languageId === 'foo') {
+			return new FooCode(snapshot);
+		}
+	},
+};
+
+// 2.5
+const plugin = {
+	languages: { foo: ['.foo'] },
+	createVirtualCode(id, languageId, snapshot) {
+		return new FooCode(snapshot);
+	},
+};
+```
+
+- A plugin that takes `.ts` files, or what they are generated from, lists them too: `{ typescript: ['.ts', '.mts', '.cts'] }`.
+- An ID that only editors give, as for an untitled document, has no extension: `{ foo: [] }`.
+- The ID that an editor gives a document decides. If no plugin lists it, or for a file that is not open, the longest extension that is listed decides.
+- Return nothing for a file that is not yours after all, as one outside of your project: the next plugin that lists its language is asked.
+
+A plugin without `updateVirtualCode` and `disposeVirtualCode` keeps the rest of its `createVirtualCode` as it is, as long as it never changes a virtual code after it returned it.
+
+```ts
+// 2.4
+const plugin = {
+	// …
 	createVirtualCode(id, languageId, snapshot) {
 		return new MyCode(snapshot);
 	},
@@ -35,6 +69,7 @@ const plugin = {
 
 // 2.5
 const plugin = {
+	// …
 	createVirtualCode(id, languageId, snapshot, ctx, old) {
 		return new MyCode(snapshot, old);
 	},
@@ -68,6 +103,9 @@ projects with the same options one plugin object instead of keeping codes in the
 | `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the ID of each source instead of the script |
 | `language.linkedCodeMaps.get(code)` | `getLinkedCodeMap(code)` |
 | `sourceScript.associatedIds` | `sourceScript.associatedScripts` |
+| no script for a file whose language ID nobody knows | a script with the ID `plaintext` |
+| a plugin with only `getLanguageId`, for the documents of the editor or for TypeScript's own files | removed: `read` returns the `languageId` of a document, and nothing for any other file |
+| a plugin with only `getLanguageId`, for other files, as `.css` in Monaco | `{ languages: { css: ['.css'] } }` |
 | `sourceScript.targetIds`, `isAssociationDirty` | removed: `getScript(id)` is always up to date |
 | `setup({ language, project })` | `setup({ project })` |
 | `createTypeScriptChecker(…).language` in `@volar/kit` | `.getScript` |
@@ -134,13 +172,14 @@ over the files of a project when the service script is enough.
 
 ## Known plugins
 
-What we found in their published code. Those with file extensions of their own also change `extraFileExtensions`.
+What we found in their published code. All but MDX and Twoslash replace `getLanguageId` with `languages`. Those with file extensions of their own also change `extraFileExtensions`.
 
 | | To change |
 | --- | --- |
-| Astro | `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `extraFileExtensions` |
+| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
 | MDX | nothing |
-| Glint | `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
-| CSS Modules Kit | `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |
-| Angular (JetBrains) | `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
-| ts-macro, Twoslash | `mapperFactory` → `createMapper` |
+| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
+| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |
+| Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
+| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; `mapperFactory` → `createMapper` |
+| Twoslash | `mapperFactory` → `createMapper` |

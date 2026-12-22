@@ -10,7 +10,6 @@ import {
 	type VirtualCode,
 } from '@volar/language-core';
 import type { TypeScriptServiceScript } from '../..';
-import { resolveFileLanguageId } from '../common';
 import { createTextSnapshot } from './utils';
 
 /**
@@ -72,8 +71,6 @@ interface SharedScripts {
 	next: WeakMap<LanguagePlugin<string>, SharedScripts>;
 	scripts: WeakMap<ScriptInput['snapshot'], StoredScript>;
 }
-// One object, as projects share scripts only if their plugins are the same.
-const fileLanguagePlugin: LanguagePlugin<string> = { getLanguageId: resolveFileLanguageId };
 const sharedScripts: SharedScripts = { next: new WeakMap(), scripts: new WeakMap() };
 
 function getSharedScripts(languagePlugins: LanguagePlugin<string>[]) {
@@ -101,7 +98,6 @@ export function createServiceScripts(
 	useCaseSensitiveFileNames: boolean,
 	isOpen: (fileName: string) => boolean = () => false,
 ): ServiceScripts {
-	languagePlugins = [...languagePlugins, fileLanguagePlugin];
 	const scripts = new FileMap<StoredScript>(useCaseSensitiveFileNames);
 	const openScripts = new Map<string, StoredScript>();
 	// The scripts whose code is generated from a script too, by that script.
@@ -175,12 +171,12 @@ export function createServiceScripts(
 			},
 			old?.root ? old.script : undefined,
 		);
-		const stored = script && storeScript(languagePlugins, script, associated);
-		if (stored && isOpen(input.id)) {
+		const stored = storeScript(languagePlugins, script, associated);
+		if (isOpen(input.id)) {
 			stored.root = script.generated?.root;
 		}
 		// Another project may have other associated scripts, or none.
-		if (stored && !associated.size) {
+		if (!associated.size) {
 			shared.set(input.snapshot, stored);
 		}
 		return stored;
@@ -262,7 +258,7 @@ function createStoredScript(
 					let root = stored.root ?? lastRoot?.deref();
 					if (!root) {
 						root = createSourceScript(languagePlugins, { id, languageId, snapshot }, id => associated.get(id))
-							?.generated?.root;
+							.generated?.root;
 						if (!root) {
 							throw new Error(
 								`The language plugin generated code from ${id} once, and then none from the same version.`,

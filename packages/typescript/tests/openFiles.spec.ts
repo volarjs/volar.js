@@ -44,7 +44,7 @@ it('keeps all that the plugin generated for the open files only', { timeout: 60_
 	const generated: string[] = [];
 	let getScript!: SetupContext['getScript'];
 	const languagePlugin: LanguagePlugin<string> = {
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		createVirtualCode(fileName, languageId, snapshot, _ctx, old) {
 			if (languageId === 'vfile') {
 				generated.push(path.basename(fileName, '.vfile') + (old ? ' from old' : ''));

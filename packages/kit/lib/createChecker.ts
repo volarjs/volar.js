@@ -15,12 +15,7 @@ import {
 	type ProjectContext,
 	type SourceScript,
 } from '@volar/language-service';
-import {
-	createLanguageServiceHost,
-	getExtraFileExtensions,
-	resolveFileLanguageId,
-	type TypeScriptProjectHost,
-} from '@volar/typescript';
+import { createLanguageServiceHost, getExtraFileExtensions, type TypeScriptProjectHost } from '@volar/typescript';
 import * as path from 'typesafe-path/posix';
 import * as ts from 'typescript';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -105,7 +100,7 @@ function createTypeScriptCheckerWorker(
 	};
 	// All projects of the checker read the same versions.
 	const getScript = createScriptReader<URI>(
-		[...languagePlugins, { getLanguageId: uri => resolveFileLanguageId(uri.path) }],
+		languagePlugins,
 		uri => {
 			const cache = fsFileSnapshots.get(uri);
 			const fileName = asFileName(uri);
