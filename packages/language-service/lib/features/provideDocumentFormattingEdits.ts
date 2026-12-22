@@ -5,6 +5,7 @@ import {
 	getEmbeddedCodes,
 	getMapper,
 	isFormattingEnabled,
+	type Mapper,
 	type SourceScript,
 	type VirtualCode,
 } from '@volar/language-core';
@@ -53,6 +54,8 @@ export function register(context: LanguageServiceContext) {
 		}
 
 		const embeddedRanges = new Map<string, { start: number; end: number }>(); // TODO: Formatting of upper-level virtual code may cause offset of lower-level selection range
+		const formattedRanges = new Map<string, [start: number, end: number][]>();
+		const sourceText = document.getText();
 		const startOffset = document.offsetAt(range.start);
 		const endOffset = document.offsetAt(range.end);
 
@@ -73,6 +76,7 @@ export function register(context: LanguageServiceContext) {
 						embeddedRange.end = code.snapshot.getLength();
 					}
 					embeddedRanges.set(code.id, embeddedRange);
+					formattedRanges.set(code.id, getFormattedRanges(map, startOffset, endOffset));
 				}
 			}
 		}
@@ -107,14 +111,12 @@ export function register(context: LanguageServiceContext) {
 					continue;
 				}
 
-				const isChildRange = [...forEachEmbeddedCode(code)].some(child => {
-					if (child === code) {
-						return false;
-					}
-					const childRange = embeddedRanges.get(child.id);
-					return childRange && childRange.end - childRange.start >= currentRange.end - currentRange.start;
-				});
-				if (isChildRange) {
+				const isInsideChild = [...forEachEmbeddedCode(code)].some(child =>
+					child !== code
+					&& embeddedRanges.has(child.id)
+					&& !hasOwnText(sourceText, formattedRanges.get(code.id)!, formattedRanges.get(child.id)!)
+				);
+				if (isInsideChild) {
 					continue;
 				}
 
@@ -355,4 +357,37 @@ function computeInitialIndent(content: string, i: number, options: vscode.Format
 		i++;
 	}
 	return Math.floor(nChars / tabSize);
+}
+
+/** The parts of the source between `start` and `end` that the formatter of a code sees, in the order of the source. */
+function getFormattedRanges(map: Mapper, start: number, end: number) {
+	return map.mappings
+		.filter(({ data }) => isFormattingEnabled(data))
+		.flatMap(({ sourceOffsets, lengths }) =>
+			sourceOffsets.map((offset, i): [number, number] => [
+				Math.max(start, offset),
+				Math.min(end, offset + lengths[i]),
+			])
+		)
+		.filter(([start, end]) => start < end)
+		.sort((a, b) => a[0] - b[0]);
+}
+
+/** Whether a formatter sees text in `ranges` that the one of an embedded code, which sees `embeddedRanges`, does not. */
+function hasOwnText(text: string, ranges: [number, number][], embeddedRanges: [number, number][]) {
+	if (!embeddedRanges.length) {
+		return ranges.length > 0;
+	}
+	return ranges.some(([start, end]) => {
+		for (const [embeddedStart, embeddedEnd] of embeddedRanges) {
+			if (embeddedStart >= end) {
+				break;
+			}
+			if (/\S/.test(text.slice(start, embeddedStart))) {
+				return true;
+			}
+			start = Math.max(start, embeddedEnd);
+		}
+		return /\S/.test(text.slice(start, end));
+	});
 }
