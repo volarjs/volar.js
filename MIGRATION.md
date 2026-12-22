@@ -137,12 +137,33 @@ const plugin = {
 	},
 };
 
-// Anywhere else, as to report the errors of your compiler
-const { errors } = parse(getScript(fileName).snapshot);
+// Anywhere else
+const file = parse(getScript(fileName).snapshot);
 ```
 
 A version of a file has one snapshot, so each is parsed once. Reading it generates nothing, also for a file that is not open, and it goes with the
-version. Keep only what you read again, as the errors: it stays in memory for every file of the project.
+version. Keep only what you read again: it stays in memory for every file of the project.
+
+### Errors that the plugin finds
+
+What the parser or compiler of your language reports can be returned with the code, on the outermost virtual code, at positions of the file:
+
+```ts
+createVirtualCode(fileName, languageId, snapshot) {
+	const { code, errors } = compile(snapshot);
+	return {
+		id: 'root',
+		// …
+		diagnostics: errors.map(({ message, start, end }) => ({ messageText: message, start, length: end - start, code: 1 })),
+	};
+}
+```
+
+- `runTsc`, a TypeScript plugin, `@volar/kit` and a language server with a TypeScript project report them. A server beside your TypeScript
+  plugin does not, so that they are not there twice. Remove what reported them until now: a patch of `decorateProgram`, or a service plugin.
+- They are syntax errors to TypeScript: as long as there is one, `tsc` reports no type errors.
+- The fields are those of the content mappers of TypeScript 7.1. There are no warnings.
+- Leave the field out if your build reports the errors already, and `tsc` should not.
 
 ### What the code is generated from
 
@@ -254,8 +275,8 @@ What we found in their published code. All but MDX and Twoslash replace `getLang
 | --- | --- |
 | Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
 | MDX | nothing |
-| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram`, and the errors of the transform kept by snapshot instead of read from `generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
-| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; `mapperFactory` → `createMapper` |
+| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, the errors of the transform → `diagnostics`, instead of the patch of `decorateProgram` that reports them; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
+| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors → `diagnostics`; `mapperFactory` → `createMapper` |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
 | ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; `mapperFactory` → `createMapper` |
 | Twoslash | `mapperFactory` → `createMapper` |

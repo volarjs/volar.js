@@ -1,4 +1,10 @@
-import type { CodegenContext, IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import type {
+	CodegenContext,
+	IScriptSnapshot,
+	LanguagePlugin,
+	RootVirtualCode,
+	VirtualCode,
+} from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -174,6 +180,43 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 			host: ts.createCompilerHost({}),
 		});
 		expect(errors.get(getScript(`${root}/comp.vfile`)!.snapshot)).toEqual(['error of comp.vfile']);
+		expect(plugin.generated).toBe(1);
+	});
+
+	it.each([
+		['with', ''],
+		['without', 'nothing to check'],
+	])('reports the errors that the plugin found in a file %s code for TypeScript', (_title, text) => {
+		fs.writeFileSync(`${root}/errors.vfile`, `\n${text} !\nexport {};\n`);
+		const plugin = new VfilePlugin();
+		const { createVirtualCode } = plugin;
+		plugin.createVirtualCode = (fileName, languageId, snapshot) => {
+			const code: RootVirtualCode = createVirtualCode.call(plugin, fileName, languageId, snapshot)!;
+			const start = snapshot.getText(0, snapshot.getLength()).indexOf('!');
+			code.diagnostics = [{ messageText: 'Unexpected !', start, length: 1, code: 123 }];
+			if (text) {
+				code.embeddedCodes = [];
+			}
+			else {
+				code.embeddedCodes!.forEach(code => code.mappings = []);
+			}
+			return code;
+		};
+		const program = proxyCreateProgram(ts, ts.createProgram, () => [plugin])({
+			rootNames: [`${root}/errors.vfile`],
+			options: { noLib: true, types: [], strict: true, allowNonTsExtensions: true },
+			host: ts.createCompilerHost({}),
+		});
+		const line = text.length + 2;
+		const isReported = (diagnostics: readonly ts.Diagnostic[]) =>
+			ts.formatDiagnostics(diagnostics, {
+				getCanonicalFileName: name => name,
+				getCurrentDirectory: () => root,
+				getNewLine: () => '\n',
+			}).split('\n').includes(`errors.vfile(2,${line}): error TS123: Unexpected !`);
+		expect(isReported(program.getSyntacticDiagnostics())).toBe(true);
+		expect(isReported(program.getSyntacticDiagnostics(program.getSourceFile(`${root}/errors.vfile`)))).toBe(true);
+		expect(isReported(program.getSemanticDiagnostics())).toBe(false);
 		expect(plugin.generated).toBe(1);
 	});
 

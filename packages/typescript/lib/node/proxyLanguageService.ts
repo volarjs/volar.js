@@ -61,7 +61,11 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 	let getProxyMethod: ((target: ts.LanguageService, p: string | symbol) => Function | undefined) | undefined;
 
 	return {
-		initialize(getServiceScript: ServiceScriptReader) {
+		/** `getPluginDiagnostics` gives the errors that language plugins found in a file. */
+		initialize(
+			getServiceScript: ServiceScriptReader,
+			getPluginDiagnostics: (fileName: string) => ts.DiagnosticWithLocation[] = () => [],
+		) {
 			proxyCache.clear();
 			getProxyMethod = (target, p) => {
 				switch (p) {
@@ -106,7 +110,7 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 					case 'getEncodedSemanticClassifications':
 						return getEncodedSemanticClassifications(getServiceScript, target[p]);
 					case 'getSyntacticDiagnostics':
-						return getSyntacticDiagnostics(getServiceScript, languageService, target[p]);
+						return getSyntacticDiagnostics(getServiceScript, getPluginDiagnostics, languageService, target[p]);
 					case 'getSemanticDiagnostics':
 						return getSemanticDiagnostics(getServiceScript, languageService, target[p]);
 					case 'getSuggestionDiagnostics':
@@ -982,6 +986,7 @@ function getEncodedSemanticClassifications(
 }
 function getSyntacticDiagnostics(
 	getServiceScript: ServiceScriptReader,
+	getPluginDiagnostics: (fileName: string) => ts.DiagnosticWithLocation[],
 	languageService: ts.LanguageService,
 	getSyntacticDiagnostics: ts.LanguageService['getSyntacticDiagnostics'],
 ): ts.LanguageService['getSyntacticDiagnostics'] {
@@ -994,7 +999,8 @@ function getSyntacticDiagnostics(
 		return getSyntacticDiagnostics(targetScript?.id ?? fileName)
 			.map(d => transformDiagnostic(getServiceScript, d, languageService.getProgram(), false))
 			.filter(d => !!d)
-			.filter(d => !serviceScript || getServiceScript(d.file.fileName)[2] === sourceScript);
+			.filter(d => !serviceScript || getServiceScript(d.file.fileName)[2] === sourceScript)
+			.concat(getPluginDiagnostics(fileName));
 	};
 }
 function getSemanticDiagnostics(

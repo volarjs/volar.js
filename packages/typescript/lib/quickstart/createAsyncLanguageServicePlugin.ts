@@ -1,6 +1,6 @@
 import type * as ts from 'typescript';
+import { getPluginDiagnostics } from '../node/pluginDiagnostics';
 import { createProxyLanguageService } from '../node/proxyLanguageService';
-import type { ServiceScriptReader } from '../node/serviceScripts';
 import {
 	createForwardingLanguageService,
 	createProjectHost,
@@ -50,7 +50,7 @@ export function createAsyncLanguageServicePlugin(
 		// Made by the first create: each create gives its callback this proxy, and the scripts
 		// of each create that succeeds replace the previous ones in it.
 		proxy: ts.LanguageService;
-		initialize: (getServiceScript: ServiceScriptReader) => void;
+		initialize: ReturnType<typeof createProxyLanguageService>['initialize'];
 		creates: number;
 		// The creates whose callback did not settle yet.
 		pending: Set<number>;
@@ -159,7 +159,7 @@ export function createAsyncLanguageServicePlugin(
 					// All of the create is built: from now on, it serves the project.
 					project.pending.delete(create);
 					project.succeeded = create;
-					initialize(getServiceScript);
+					initialize(getServiceScript, fileName => getPluginDiagnostics(ts, serviceScripts.getTargetScript(fileName)));
 					host.setScripts(languagePlugins, serviceScripts);
 					handed.latest = languageService;
 					state.initializing = false;

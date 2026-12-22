@@ -1,4 +1,5 @@
 import type * as ts from 'typescript';
+import { getPluginDiagnostics } from '../node/pluginDiagnostics';
 import { createProxyLanguageService } from '../node/proxyLanguageService';
 import {
 	createForwardingLanguageService,
@@ -90,7 +91,7 @@ export function createLanguageServicePlugin(
 
 					const serviceScripts = host.createScripts(languagePlugins);
 					const { getScript, getServiceScript } = serviceScripts;
-					initialize(getServiceScript);
+					initialize(getServiceScript, fileName => getPluginDiagnostics(ts, serviceScripts.getTargetScript(fileName)));
 					// So the host methods `setup` wraps are outside the decoration, as on the first create.
 					host.decorate();
 					setup?.({ getScript, getServiceScript });

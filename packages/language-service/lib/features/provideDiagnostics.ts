@@ -141,7 +141,27 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		}
 
 		function collectErrors() {
-			return Object.values(lastResponse).flatMap(({ errors }) => errors);
+			return [
+				...getPluginDiagnostics(),
+				...Object.values(lastResponse).flatMap(({ errors }) => errors),
+			];
+		}
+
+		/**
+		 * The errors that the language plugin found in the script. Only if the project has TypeScript: the server beside a
+		 * TypeScript plugin has not, and there the TypeScript plugin reports them, as the type errors.
+		 */
+		function getPluginDiagnostics(): vscode.Diagnostic[] {
+			// declared by `@volar/typescript`
+			const { typescript } = context.project as { typescript?: object };
+			const diagnostics = typescript && !decoded && context.getScript(uri)?.generated?.root.diagnostics;
+			return (diagnostics || []).map(({ messageText, start, length, code }) => ({
+				range: { start: document.positionAt(start), end: document.positionAt(start + length) },
+				severity: 1 satisfies typeof vscode.DiagnosticSeverity.Error,
+				message: messageText,
+				code,
+				source: document.languageId,
+			}));
 		}
 
 		async function worker(

@@ -4,6 +4,7 @@ import {
 	forEachEmbeddedCode,
 	isUpToDate,
 	type LanguagePlugin,
+	type ScriptDiagnostic,
 	type ScriptInput,
 	type ScriptVersion,
 	type SourceScript,
@@ -13,8 +14,8 @@ import type { TypeScriptServiceScript } from '../..';
 import { createTextSnapshot } from './utils';
 
 /**
- * A file as TypeScript has it. Of the code generated from it, that is the service script, copied from what the plugin
- * returned; `getScript` gives the rest.
+ * A file as TypeScript has it. Of the code generated from it, that is the service script and the errors, copied from what the
+ * plugin returned; `getScript` gives the rest.
  */
 export interface TargetScript extends ScriptVersion<string> {
 	readonly associatedOnly: boolean;
@@ -23,6 +24,8 @@ export interface TargetScript extends ScriptVersion<string> {
 	readonly generated?: {
 		readonly languagePlugin: LanguagePlugin;
 		readonly serviceScript: TypeScriptServiceScript | undefined;
+		/** The errors that the plugin found in the file, at its own positions. */
+		readonly diagnostics: readonly ScriptDiagnostic[];
 	};
 }
 
@@ -263,6 +266,7 @@ function storeScript(
 			generated: generated && {
 				languagePlugin: generated.languagePlugin,
 				serviceScript: copyServiceScript(generated.languagePlugin.typescript?.getServiceScript(generated.root)),
+				diagnostics: copyDiagnostics(generated.root.diagnostics),
 			},
 		},
 	);
@@ -321,6 +325,10 @@ function getEmbeddedCodes(root: VirtualCode) {
 		embeddedCodes.set(root, codes = new Map([...forEachEmbeddedCode(root)].map(code => [code.id, code])));
 	}
 	return codes;
+}
+
+function copyDiagnostics(diagnostics: readonly ScriptDiagnostic[] = []): readonly ScriptDiagnostic[] {
+	return diagnostics.map(({ messageText, start, length, code }) => ({ messageText, start, length, code }));
 }
 
 function copyServiceScript(serviceScript: TypeScriptServiceScript | undefined): TypeScriptServiceScript | undefined {

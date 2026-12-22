@@ -2,6 +2,7 @@ import { FileMap, type LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
+import { getPluginDiagnostics } from './pluginDiagnostics';
 import {
 	createServiceScripts,
 	type ServiceScriptReader,
@@ -303,6 +304,13 @@ export function proxyCreateProgram(
 
 			state.releaseUnusedFiles(fileName => !!getSourceFile(fileName));
 			decorateProgram(getServiceScript, program);
+
+			const { getSyntacticDiagnostics } = program;
+			program.getSyntacticDiagnostics = (sourceFile, cancellationToken) => [
+				...getSyntacticDiagnostics(sourceFile, cancellationToken),
+				...(sourceFile ? [sourceFile] : program.getSourceFiles())
+					.flatMap(({ fileName }) => getPluginDiagnostics(ts, getTargetScript(fileName))),
+			];
 
 			// Every emitted file is written through the callback given to `emit` or, without one, the host's
 			// `writeFile`; the source maps of plugin files are mapped back to them on the way.

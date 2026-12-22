@@ -65,7 +65,7 @@ export interface SourceScript<T = unknown> extends ScriptVersion<T> {
 	 */
 	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<T> | undefined>;
 	readonly generated?: {
-		readonly root: VirtualCode;
+		readonly root: RootVirtualCode;
 		readonly languagePlugin: LanguagePlugin;
 		readonly embeddedCodes: ReadonlyMap<string, VirtualCode>;
 	};
@@ -82,6 +82,23 @@ export interface VirtualCode {
 	associatedScriptMappings?: Map<string, CodeMapping[]>;
 	embeddedCodes?: VirtualCode[];
 	linkedCodeMappings?: Mapping[];
+}
+
+/** What a language plugin makes of a script: the outermost code, with what it found out about the script itself. */
+export interface RootVirtualCode extends VirtualCode {
+	/**
+	 * The errors that the plugin found in the script, as those of its parser or compiler. The hosts that report type errors
+	 * report them too, in the way of a syntax error: `tsc` then reports no type errors of the program.
+	 */
+	diagnostics?: readonly ScriptDiagnostic[];
+}
+
+/** An error at a position of a script. The fields are those that a content mapper of TypeScript 7.1 returns. */
+export interface ScriptDiagnostic {
+	messageText: string;
+	start: number;
+	length: number;
+	code: number;
 }
 
 /**
@@ -138,7 +155,7 @@ export interface CodeInformation {
 	format?: boolean;
 }
 
-export interface LanguagePlugin<K extends VirtualCode = VirtualCode> {
+export interface LanguagePlugin<K extends RootVirtualCode = RootVirtualCode> {
 	/**
 	 * The languages that this plugin takes: per language ID, the extensions of its files, with the dot, as
 	 * `{ vue: ['.vue'] }`. An extension can have more than one dot.
