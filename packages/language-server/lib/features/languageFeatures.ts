@@ -823,7 +823,14 @@ export function register(
 		}
 	});
 
-	return { requestRefresh };
+	return {
+		requestRefresh,
+		/** Nothing that waits for its time runs from then on. */
+		cancelPending() {
+			refreshReq++;
+			updateDiagnosticsBatchReq++;
+		},
+	};
 
 	async function requestRefresh(clearDiagnostics: boolean) {
 		const req = ++refreshReq;
