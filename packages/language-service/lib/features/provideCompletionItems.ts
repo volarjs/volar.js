@@ -131,8 +131,6 @@ export function register(context: LanguageServiceContext, state: State) {
 			}
 		}
 		else {
-			// monky fix https://github.com/johnsoncodehk/volar/issues/1358
-			let isFirstMapping = true;
 			let mainCompletionUri: string | undefined;
 
 			const sortedPlugins = getPlugins(context, ({ completionProvider }) =>
@@ -152,10 +150,6 @@ export function register(context: LanguageServiceContext, state: State) {
 					}
 
 					if (!plugin[1].provideCompletionItems) {
-						continue;
-					}
-
-					if (plugin[1].isAdditionalCompletion && !isFirstMapping) {
 						continue;
 					}
 
@@ -197,8 +191,6 @@ export function register(context: LanguageServiceContext, state: State) {
 						list: completionList,
 					});
 				}
-
-				isFirstMapping = false;
 			};
 
 			if (sourceScript?.generated) {

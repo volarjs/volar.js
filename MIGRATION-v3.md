@@ -358,6 +358,37 @@ const plugin: LanguageServicePlugin = {
 };
 ```
 
+### Completion of several plugins
+
+The answer is that of the first plugin that has items; plugins with `isAdditionalCompletion` add theirs to it.
+
+- **An additional plugin is asked in every document at the cursor**, from the innermost one to the one with the answer, and adds its
+  items once. It was asked at the first place of the cursor only: where an embedded document is at the
+  cursor and has no items, the additional plugins of the document around it, such as one for tag names, were
+  left out. A plugin that gives its items without a look at `document.languageId` may now give them in more places.
+- **An empty list is not an answer**, now as before: the next plugin is asked. To keep a place from the completion of HTML, for example
+  because it is an expression of your language, wrap that plugin:
+
+  ```ts
+  const plugin: LanguageServicePlugin = {
+  	...html,
+  	create(context) {
+  		const instance = html.create(context);
+  		return {
+  			...instance,
+  			provideCompletionItems(document, position, ...rest) {
+  				if (!isExpression(document, position)) {
+  					return instance.provideCompletionItems?.(document, position, ...rest);
+  				}
+  			},
+  		};
+  	},
+  };
+  ```
+
+  A mapping without `SpanMapFeature.Completion` is not enough at its end: behind `@foo.`, the cursor is also at the start of the
+  `</div>` that follows.
+
 ### The root code is the file
 
 For a file with generated code, a service plugin is asked about the generated documents only. A plugin that works on the file
