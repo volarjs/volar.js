@@ -148,4 +148,65 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 	it('takes an edit that changes nothing', async () => {
 		expect(await format('a', 'a', [[0, 0, 1]], [[0, 1, 'a']])).toBe('a');
 	});
+
+	describe('a code with an expression, blank elsewhere', () => {
+		const text = '<a>{ b }</a>';
+		// what each formatter is asked for in `text`, in which `{ b }` is a code with the text of the file
+		const getFormatted = async (start: number, end: number) => {
+			const uri = URI.parse('file:///a.vfile');
+			const copy = (
+				id: string,
+				start: number,
+				end: number,
+				embeddedCodes?: VirtualCode[],
+			): VirtualCode => ({
+				id,
+				languageId: id,
+				text: text.slice(start, end).padStart(end).padEnd(text.length),
+				mappings: [{
+					virtualStart: start,
+					virtualEnd: end,
+					originalStart: start,
+					originalEnd: end,
+					kind: SpanMapKind.Verbatim,
+				}],
+				embeddedCodes,
+			});
+			const formatted: string[] = [];
+			const host = createHost({
+				createVirtualCode: () => copy('html', 0, text.length, [copy('expression', 4, 7)]),
+			});
+			const service = createLanguageService(host, [{
+				capabilities: { documentFormattingProvider: true },
+				create: () => ({
+					provideDocumentFormattingEdits(document) {
+						formatted.push(document.languageId);
+						return undefined;
+					},
+				}),
+			}], { workspaceFolders: [] });
+			host.set(uri, text);
+			const { document } = service.context.getScript(uri)!;
+			await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: true },
+				{ start: document.positionAt(start), end: document.positionAt(end) },
+				undefined,
+			);
+			return formatted;
+		};
+
+		it.each<[title: string, start: number, end: number, formatted: string[]]>([
+			['the file', 0, text.length, ['html', 'expression']],
+			['the braces', 3, 8, ['html', 'expression']],
+			['the expression', 4, 7, ['expression']],
+			['the name in it', 5, 6, ['expression']],
+			['a tag', 0, 3, ['html']],
+		])(
+			'is formatted with the code around it where that has text of its own: %s',
+			async (_title, start, end, formatted) => {
+				expect(await getFormatted(start, end)).toEqual(formatted);
+			},
+		);
+	});
 });
