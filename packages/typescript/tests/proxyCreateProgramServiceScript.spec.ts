@@ -101,6 +101,16 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		expect(getErrors(program)).toEqual(['comp.vfile:13:5', 'index.ts:51:4']);
 	});
 
+	it('takes a file of a plugin as a root file', () => {
+		const program = proxyCreateProgram(ts, ts.createProgram, () => [new VfilePlugin()])({
+			rootNames: [`${root}/comp.vfile`],
+			options: { noLib: true, types: [], strict: true },
+			host: ts.createCompilerHost({}),
+		});
+		expect(program.getOptionsDiagnostics().map(({ messageText }) => messageText)).toEqual([]);
+		expect(getErrors(program)).toEqual(['comp.vfile:13:5']);
+	});
+
 	it('keeps the errors of a TypeScript file that the code of another file was generated from', () => {
 		fs.writeFileSync(`${root}/read.ts`, `export const read: string = 1;\n`);
 		fs.writeFileSync(`${root}/reader.vfile`, `export {};\n`);
@@ -112,7 +122,7 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		};
 		const program = proxyCreateProgram(ts, ts.createProgram, () => [plugin])({
 			rootNames: [`${root}/reader.vfile`, `${root}/read.ts`],
-			options: { noLib: true, types: [], strict: true, allowNonTsExtensions: true },
+			options: { noLib: true, types: [], strict: true },
 			host: ts.createCompilerHost({}),
 		});
 		expect(getErrors(program)).toEqual(['read.ts:13:4']);
@@ -134,7 +144,7 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		};
 		proxyCreateProgram(ts, ts.createProgram, () => [plugin])({
 			rootNames: Array.from({ length: 5 }, (_, i) => `${root}/pile${i}.vfile`),
-			options: { noLib: true, types: [], allowNonTsExtensions: true },
+			options: { noLib: true, types: [] },
 			host: ts.createCompilerHost({}),
 		});
 		expect(counts).toEqual([0, 0, 0, 0, 0]);

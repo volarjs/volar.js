@@ -188,6 +188,11 @@ export function proxyCreateProgram(
 
 			if (pluginExtensions.length) {
 				options.options.allowArbitraryExtensions = true;
+				// As tsserver does for a project with such files. It is not set for nothing: TypeScript then reports no
+				// root file of an extension that nobody knows either.
+				if (hasUnsupportedRootFile(options, pluginExtensions)) {
+					options.options.allowNonTsExtensions = true;
+				}
 
 				const resolveModuleName = createResolveModuleName(
 					ts,
@@ -334,6 +339,33 @@ export function proxyCreateProgram(
 			return program;
 		},
 	});
+
+	/** Whether TypeScript would refuse a root file for its extension that a plugin has code for. */
+	function hasUnsupportedRootFile({ rootNames, options }: ts.CreateProgramOptions, pluginExtensions: string[]) {
+		const hasExtension = (fileName: string, extensions: readonly string[]) =>
+			extensions.some(extension => fileName.endsWith(extension));
+		const pluginFiles = rootNames.filter(fileName => hasExtension(fileName, pluginExtensions));
+		if (!pluginFiles.length) {
+			return false;
+		}
+		// `runTsc` adds extensions to the code of tsc: TypeScript is asked for them, by what it looks for in a directory.
+		let supportedExtensions: readonly string[] = [];
+		ts.parseJsonSourceFileConfigFileContent(
+			ts.parseJsonText('tsconfig.json', '{}'),
+			{
+				useCaseSensitiveFileNames: true,
+				fileExists: () => false,
+				readFile: () => undefined,
+				readDirectory(_path, extensions) {
+					supportedExtensions = extensions;
+					return [];
+				},
+			},
+			'/',
+			options,
+		);
+		return pluginFiles.some(fileName => !hasExtension(fileName, supportedExtensions));
+	}
 
 	// A state outlives the programs built with it, so it is created outside the scope of a program: a function
 	// created in that scope keeps all of it, the program included.
