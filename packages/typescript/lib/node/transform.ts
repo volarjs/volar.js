@@ -330,8 +330,8 @@ export function* toSourceRanges(
 		const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 		for (
 			const [sourceStart, sourceEnd] of map.toSourceRange(
-				start - getMappingOffset(serviceScript, targetScript),
-				end - getMappingOffset(serviceScript, targetScript),
+				toCodeOffset(serviceScript, targetScript, start),
+				toCodeOffset(serviceScript, targetScript, end),
 				fallbackToAnyMatch,
 				filter,
 			)
@@ -343,8 +343,8 @@ export function* toSourceRanges(
 		for (const [fileName, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
 				const [sourceStart, sourceEnd] of map.toSourceRange(
-					start - getMappingOffset(serviceScript, targetScript),
-					end - getMappingOffset(serviceScript, targetScript),
+					toCodeOffset(serviceScript, targetScript, start),
+					toCodeOffset(serviceScript, targetScript, end),
 					fallbackToAnyMatch,
 					filter,
 				)
@@ -365,7 +365,7 @@ export function* toSourceOffsets(
 	if (sourceScript) {
 		const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 		for (
-			const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
+			const [sourceOffset, mapping] of map.toSourceLocation(toCodeOffset(serviceScript, targetScript, position))
 		) {
 			if (filter(mapping.data)) {
 				yield [sourceScript.fileName, sourceOffset];
@@ -375,7 +375,7 @@ export function* toSourceOffsets(
 	else {
 		for (const [fileName, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
-				const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
+				const [sourceOffset, mapping] of map.toSourceLocation(toCodeOffset(serviceScript, targetScript, position))
 			) {
 				if (filter(mapping.data)) {
 					yield [fileName, sourceOffset];
@@ -450,4 +450,14 @@ export function getMappingOffset(serviceScript: TypeScriptServiceScript, targetS
 		return 0;
 	}
 	return targetScript.snapshot.getLength();
+}
+
+/**
+ * The offset in the code of `serviceScript` of a position in the text that TypeScript has for it.
+ *
+ * In that text, blank text as long as the source file comes before the code, unless the plugin prevents it. A position in
+ * the blank text is the start of the code: TypeScript adds the first import of a file at offset 0.
+ */
+export function toCodeOffset(serviceScript: TypeScriptServiceScript, targetScript: TargetScript, position: number) {
+	return Math.max(position - getMappingOffset(serviceScript, targetScript), 0);
 }

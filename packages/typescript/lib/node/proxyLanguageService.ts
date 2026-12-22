@@ -26,6 +26,7 @@ import { dedupeDocumentSpans } from './dedupe';
 import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 import {
 	getMappingOffset,
+	toCodeOffset,
 	toGeneratedOffset,
 	toGeneratedOffsets,
 	toGeneratedRange,
@@ -1499,7 +1500,9 @@ function linkedCodeFeatureWorker<T>(
 			}
 
 			const mappingOffset = getMappingOffset(serviceScript, targetScript);
-			for (const linkedCodeOffset of linkedCodeMap.getLinkedOffsets(ref[1] - mappingOffset)) {
+			for (
+				const linkedCodeOffset of linkedCodeMap.getLinkedOffsets(toCodeOffset(serviceScript, targetScript, ref[1]))
+			) {
 				process(ref[0], linkedCodeOffset + mappingOffset);
 			}
 		}
@@ -1527,8 +1530,7 @@ function isNameInMappedCode(
 	generatedOffset: number,
 	mapping: CodeMapping,
 ) {
-	const mappingOffset = getMappingOffset(serviceScript, targetScript);
-	const offset = generatedOffset - mappingOffset;
+	const offset = toCodeOffset(serviceScript, targetScript, generatedOffset);
 	const lengths = mapping.generatedLengths ?? mapping.lengths;
 	const edges: [start: number, end: number][] = [];
 	for (let i = 0; i < mapping.generatedOffsets.length; i++) {
@@ -1545,8 +1547,8 @@ function isNameInMappedCode(
 	if (!name) {
 		return true;
 	}
-	const nameStart = name.start - mappingOffset;
-	const nameEnd = nameStart + name.length;
+	const nameStart = toCodeOffset(serviceScript, targetScript, name.start);
+	const nameEnd = toCodeOffset(serviceScript, targetScript, name.start + name.length);
 	return edges.some(([start, end]) => start === end || Math.max(start, nameStart) < Math.min(end, nameEnd));
 }
 
