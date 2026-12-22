@@ -1,0 +1,37 @@
+name: trial unplugin-dts
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline]
+    steps:
+      - uses: actions/checkout@v6
+        with: { path: trial-repo, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: project, persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm i -g pnpm@10.11.0
+      - run: bash ../trial-repo/trial/apply.sh ${{ matrix.variant }}
+        working-directory: project
+      - run: pnpm install ${{ matrix.variant == 'baseline' && '--frozen-lockfile' || '--no-frozen-lockfile' }}
+        working-directory: project
+      - run: ls -d node_modules/.pnpm/@volar* node_modules/.pnpm/@vue+language-core*
+        working-directory: project
+      - run: pnpm run build
+        working-directory: project
+      - run: pnpm -C packages/unplugin-dts exec vitest run --reporter=default --reporter=json --outputFile=/tmp/r.json
+        working-directory: project
+      - if: always()
+        run: node trial-repo/trial/summary.mjs /tmp/r.json
+      - if: always()
+        run: pnpm exec vitest run -c e2e/vitest.config.ts --reporter=default --reporter=json --outputFile=/tmp/e.json
+        working-directory: project
+      - if: always()
+        run: node trial-repo/trial/summary.mjs /tmp/e.json
