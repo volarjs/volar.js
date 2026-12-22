@@ -88,6 +88,7 @@ export interface LanguageServiceContext {
 	/**
 	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
 	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
+	 * Undefined for a `TextDocument` that a plugin makes itself, also with the URI of one that it was given.
 	 */
 	getEmbeddedDocument(document: TextDocument | URI): EmbeddedDocument | undefined;
 	getLanguageService(): LanguageService;
