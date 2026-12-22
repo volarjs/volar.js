@@ -66,6 +66,9 @@ function addEmbeddedDocuments(
 	for (const embeddedCode of code.embeddedCodes ?? []) {
 		addEmbeddedDocuments(script, embeddedCode, documents, oldDocuments);
 	}
+	if (documents.has(code.id)) {
+		throw new Error(`Two virtual codes of ${script.document.uri} have the ID "${code.id}".`);
+	}
 	const oldDocument = oldDocuments?.get(code.id)?.document;
 	const document = keepDocument(oldDocument, code.languageId, code.text) ?? createDocument(
 		oldDocument?.uri ?? encodeEmbeddedDocumentUri(script.uri, code.id).toString(),

@@ -45,7 +45,7 @@ export function createState(context: LanguageServiceContext) {
 			semantic: Cache;
 			syntactic: Cache;
 		}
-	>();
+	>(true);
 	const cacheMaps = {
 		semantic: new Map() as CacheMap,
 		syntactic: new Map() as CacheMap,
