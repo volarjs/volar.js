@@ -1,4 +1,4 @@
-import { FileMap, forEachEmbeddedCode, type LanguagePlugin, type SourceScript } from '@volar/language-core';
+import { FileMap, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import * as path from 'path-browserify';
 import type * as ts from 'typescript';
 import type { TypeScriptExtraServiceScript } from '../..';
@@ -48,8 +48,6 @@ export function createLanguageServiceHost(
 	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript & { sourceScript: SourceScript }>(
 		sys.useCaseSensitiveFileNames,
 	);
-	let lastTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-	let lastOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 	const languageServiceHost: ts.LanguageServiceHost = {
 		...sys,
 		getCurrentDirectory() {
@@ -248,10 +246,10 @@ export function createLanguageServiceHost(
 		}
 
 		lastProjectVersion = newProjectVersion;
+		// Also for a change of code that is not TypeScript's: TypeScript keeps its program if no version of a file changed.
+		tsProjectVersion++;
 		extraScriptRegistry.clear();
 
-		const newTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-		const newOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 		const tsFileNamesSet = new Set<string>();
 
 		for (const fileName of projectHost.getScriptFileNames()) {
@@ -259,7 +257,6 @@ export function createLanguageServiceHost(
 			if (sourceScript?.generated) {
 				const serviceScript = getServiceScript(sourceScript);
 				if (serviceScript) {
-					newTsVirtualFileSnapshots.add(serviceScript.code.snapshot);
 					tsFileNamesSet.add(fileName);
 				}
 				for (
@@ -268,12 +265,8 @@ export function createLanguageServiceHost(
 						sourceScript.generated.root,
 					) ?? []
 				) {
-					newTsVirtualFileSnapshots.add(extraServiceScript.code.snapshot);
 					tsFileNamesSet.add(extraServiceScript.fileName);
 					extraScriptRegistry.set(extraServiceScript.fileName, { ...extraServiceScript, sourceScript });
-				}
-				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-					newOtherVirtualFileSnapshots.add(code.snapshot);
 				}
 			}
 			else {
@@ -281,16 +274,6 @@ export function createLanguageServiceHost(
 			}
 		}
 
-		if (!setEquals(lastTsVirtualFileSnapshots, newTsVirtualFileSnapshots)) {
-			tsProjectVersion++;
-		}
-		else if (setEquals(lastOtherVirtualFileSnapshots, newOtherVirtualFileSnapshots)) {
-			// no any meta language files update, it mean project version was update by source files this time
-			tsProjectVersion++;
-		}
-
-		lastTsVirtualFileSnapshots = newTsVirtualFileSnapshots;
-		lastOtherVirtualFileSnapshots = newOtherVirtualFileSnapshots;
 		tsFileRegistry.clear();
 		tsFileDirRegistry.clear();
 
@@ -342,16 +325,4 @@ export function createLanguageServiceHost(
 
 function getServiceScript(script: SourceScript | undefined) {
 	return script?.generated?.languagePlugin.typescript?.getServiceScript(script.generated.root);
-}
-
-function setEquals<T>(a: Set<T>, b: Set<T>) {
-	if (a.size !== b.size) {
-		return false;
-	}
-	for (const item of a) {
-		if (!b.has(item)) {
-			return false;
-		}
-	}
-	return true;
 }
