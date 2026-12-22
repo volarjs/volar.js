@@ -3,6 +3,7 @@ import { listenEditorSettings, provider as httpFsProvider } from './lib/fileSyst
 import { provider as nodeFsProvider } from './lib/fileSystemProviders/node';
 import { createServerBase } from './lib/server';
 
+export { TextDocument } from 'vscode-languageserver-textdocument';
 export * from 'vscode-languageserver/node';
 export * from './index';
 export * from './lib/project/simpleProject';

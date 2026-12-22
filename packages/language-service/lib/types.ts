@@ -7,6 +7,8 @@ import type { LanguageService } from './languageService';
 import type { UriMap } from './utils/uriMap';
 
 export type * from 'vscode-languageserver-protocol';
+// the protocol has a deprecated type of this name, without the methods that were added since
+export type { TextDocument } from 'vscode-languageserver-textdocument';
 
 export interface LanguageServiceEnvironment {
 	workspaceFolders: URI[];
