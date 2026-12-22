@@ -186,12 +186,20 @@ function decorateWithAsyncInitializationHandling(
 	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
 	const getScriptKind = info.languageServiceHost.getScriptKind?.bind(info.languageServiceHost);
 	const getProjectVersion = info.languageServiceHost.getProjectVersion?.bind(info.languageServiceHost);
+	const getScriptFileNames = info.languageServiceHost.getScriptFileNames.bind(info.languageServiceHost);
 
 	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
 
 	// Until the first create succeeds or fails.
 	const state = { initializing: true };
 
+	// The first root file is in the list twice, which adds nothing to a program. TypeScript takes the imports that it
+	// did not find over from its last program as long as the list is the same: a closed file that imports a file of the
+	// plugin would never find it.
+	info.languageServiceHost.getScriptFileNames = () => {
+		const fileNames = getScriptFileNames();
+		return state.initializing ? [...fileNames, ...fileNames.slice(0, 1)] : fileNames;
+	};
 	info.languageServiceHost.getScriptSnapshot = fileName => {
 		if (state.initializing) {
 			if (extensions.some(ext => fileName.endsWith(ext))) {

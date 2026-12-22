@@ -652,6 +652,22 @@ describe('createLanguageServicePlugin', () => {
 });
 
 describe('createAsyncLanguageServicePlugin', () => {
+	it('finds a file that a closed file imports, once it is ready', async () => {
+		writeTsconfig('closed-importer', { exportName: 'foo' }, { include: ['*.ts'] });
+		const vfile = writeVfile('closed-importer', '');
+		const index = writeIndex('closed-importer', 'foo', './comp.vfile');
+		const other = `${root}/closed-importer/other.ts`;
+		fs.writeFileSync(other, 'export {};\n');
+		// None of them changes what the project imports once the plugin is ready.
+		for (const opened of [vfile, other]) {
+			const service = createProjectService('vfile-plugin-async');
+			service.openClientFile(opened);
+			await wait();
+			service.openClientFile(index);
+			expect(semanticErrors(service, index)).toEqual([]);
+		}
+	});
+
 	it('generates code from the new options when the project reloads', async () => {
 		writeTsconfig('async', { exportName: 'foo' });
 		writeVfile('async', '');
