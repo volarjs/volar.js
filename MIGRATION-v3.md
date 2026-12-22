@@ -279,6 +279,8 @@ const plugin: LanguagePlugin<MyCode> = {
   becomes two plugins. See [`createLanguageService`](#createlanguageservice).
 - **Texts are strings.** `VirtualCode.snapshot` is now `VirtualCode.text`, and `IScriptSnapshot` is removed. A plugin that read
   `getChangeRange` compares `text` with the text of `old`.
+- **The `id` of a virtual code may be any text.** It was used as the authority of a URI, so it had to be in lowercase. Two codes of one
+  file with the same ID are an error now; one of them was lost without a word before.
 - `disposeVirtualCode` is removed: a plugin keeps nothing for a file.
 - `typescript`, `isAssociatedFileOnly` and the `CodegenContext` are removed, the first two with `@volar/typescript`. For the last,
   see [One source per virtual code](#one-source-per-virtual-code).
@@ -329,6 +331,9 @@ const plugin: LanguagePlugin<MyCode> = {
   that document also if the user typed since. With a URI you get the version of now.
 
   A script and its code are never changed, so what you keep for one, for example in a `WeakMap`, stays true.
+- The URI of a generated document is `volar-embedded-content:/<id>/<document URI>`, each part encoded; it was
+  `volar-embedded-content://<id>/<document URI>`. Read and write it with `decodeEmbeddedDocumentUri` and
+  `encodeEmbeddedDocumentUri`.
 - `context.disabledEmbeddedDocumentUris` is a `Set` of the URIs as strings.
 - `FileMap` of `@volar/language-core` and `stringToSnapshot` are removed.
 - The fourth parameter `project`, `LanguageServiceContext.project` and the type `ProjectContext` are removed. Volar.js' own

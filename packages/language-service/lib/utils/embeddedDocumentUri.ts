@@ -1,14 +1,13 @@
 import { URI } from 'vscode-uri';
 
-export const embeddedContentScheme = 'volar-embedded-content';
+const embeddedContentScheme = 'volar-embedded-content';
 
 export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
 	documentUri: URI,
 	embeddedCodeId: string,
 ] | undefined {
 	if (maybeEmbeddedContentUri.scheme === embeddedContentScheme) {
-		const embeddedCodeId = decodeURIComponent(maybeEmbeddedContentUri.authority);
-		const documentUri = decodeURIComponent(maybeEmbeddedContentUri.path.substring(1));
+		const [embeddedCodeId, documentUri] = maybeEmbeddedContentUri.path.slice(1).split('/').map(decodeURIComponent);
 		return [
 			URI.parse(documentUri),
 			embeddedCodeId,
@@ -16,13 +15,10 @@ export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
 	}
 }
 
-export function encodeEmbeddedDocumentUri(documentUri: URI, embeddedContentId: string): URI {
-	if (embeddedContentId !== embeddedContentId.toLowerCase()) {
-		console.error(`embeddedContentId must be lowercase: ${embeddedContentId}`);
-	}
+/** Both parts are in the path, as a client may change the case of an authority. */
+export function encodeEmbeddedDocumentUri(documentUri: URI, embeddedCodeId: string): URI {
 	return URI.from({
 		scheme: embeddedContentScheme,
-		authority: encodeURIComponent(embeddedContentId),
-		path: '/' + encodeURIComponent(documentUri.toString()),
+		path: `/${encodeURIComponent(embeddedCodeId)}/${encodeURIComponent(documentUri.toString())}`,
 	});
 }

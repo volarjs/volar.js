@@ -207,8 +207,7 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 		const sourceDocumentUri = virtualDocUriToSourceDocUri.get(uri.toString())!;
 		return vscode.Uri.from({
 			scheme: 'volar-embedded-content',
-			authority: encodeURIComponent(sourceDocumentUri.virtualCodeId),
-			path: '/' + encodeURIComponent(sourceDocumentUri.fileUri),
+			path: `/${encodeURIComponent(sourceDocumentUri.virtualCodeId)}/${encodeURIComponent(sourceDocumentUri.fileUri)}`,
 		});
 	}
 

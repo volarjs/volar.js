@@ -53,7 +53,7 @@ export function transformDocumentLinkTarget(_target: string, context: LanguageSe
 }
 
 export function transformMarkdown(content: string, context: LanguageServiceContext) {
-	return content.replace(/(?!\()volar-embedded-content:\/\/\w+\/[^)]+/g, match => {
+	return content.replace(/volar-embedded-content:\/[^/)]+\/[^)]+/g, match => {
 		const segments = match.split('|');
 		segments[0] = transformDocumentLinkTarget(segments[0], context).toString();
 		return segments.join('|');

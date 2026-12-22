@@ -2,7 +2,7 @@ import type { LanguagePlugin, VirtualCode } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguageService, getFileName } from '../index';
+import { createLanguageService, getFileName, transformMarkdown } from '../index';
 import { createHost } from './host';
 
 const uri = URI.parse('file:///a.test');
@@ -119,6 +119,43 @@ describe('a version of a document', () => {
 		expect(() => context.getScript(uri)).toThrow('no virtual code');
 		host.set(uri, 'a');
 		expect(context.getScript(uri)!.generated!.root.text).toBe('a');
+	});
+});
+
+describe('the ID of a virtual code', () => {
+	const serviceFor = (...ids: string[]) => {
+		const host = createHost({
+			createVirtualCode: (_fileName, text) => ({
+				id: 'root',
+				languageId: 'root',
+				text,
+				mappings: [],
+				embeddedCodes: ids.map(id => ({ id, languageId: 'x', text: id, mappings: [] })),
+			}),
+		});
+		host.set(uri, '');
+		return createLanguageService(host, [], { workspaceFolders: [] });
+	};
+
+	it('may be any text, which the URI of its document keeps', () => {
+		const ids = ['Style', 'style', 'a b/c?d#e%2F', 'ä'];
+		const { context } = serviceFor(...ids);
+		for (const id of ids) {
+			const { document } = context.getScript(uri)!.generated!.embeddedDocuments.get(id)!;
+			expect(document.getText()).toBe(id);
+			// as a client sends it back
+			const sent = URI.parse(document.uri);
+			expect(context.decodeEmbeddedDocumentUri(sent)?.map(String)).toEqual([uri.toString(), id]);
+			expect(context.getEmbeddedDocument(sent)!.document).toBe(document);
+			// and in a hover
+			expect(transformMarkdown(`[link](${document.uri}) (x)`, context)).toBe(`[link](${uri}) (x)`);
+		}
+	});
+
+	it('is an error if another code of the file has it', () => {
+		expect(() => serviceFor('a', 'b', 'a').context.getScript(uri)).toThrow(
+			'Two virtual codes of file:///a.test have the ID "a".',
+		);
 	});
 });
 

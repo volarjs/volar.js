@@ -50,7 +50,6 @@ import type {
 } from './types';
 import { NoneCancellationToken } from './utils/cancellation';
 import { decodeEmbeddedDocumentUri, encodeEmbeddedDocumentUri } from './utils/embeddedDocumentUri';
-import { createUriMap } from './utils/uriMap';
 
 export type LanguageService = ReturnType<typeof createLanguageServiceBase>;
 
@@ -258,14 +257,15 @@ function createLanguageServiceBase(
 		register: (context: LanguageServiceContext) => (...args: Args) => Result,
 	) {
 		return (...args: Args) => {
-			const scripts = createUriMap<SourceScript | undefined>(true);
+			const scripts = new Map<string, SourceScript | undefined>();
 			const requestContext: LanguageServiceContext = {
 				...context,
 				getScript(uri) {
-					if (!scripts.has(uri)) {
-						scripts.set(uri, context.getScript(uri));
+					const key = uri.toString();
+					if (!scripts.has(key)) {
+						scripts.set(key, context.getScript(uri));
 					}
-					return scripts.get(uri);
+					return scripts.get(key);
 				},
 				getEmbeddedDocument(document) {
 					return findEmbeddedDocument(requestContext, document);

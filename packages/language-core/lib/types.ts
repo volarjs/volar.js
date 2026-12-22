@@ -42,7 +42,10 @@ export interface LanguagePlugin<K extends VirtualCode = VirtualCode> {
 
 /** A text that is generated from a file, in a language of its own. */
 export interface VirtualCode {
-	/** Names this code among all codes of the file. A code that has the same ID after an edit is taken for the same one. */
+	/**
+	 * Names this code among all codes of the file: two with the same ID are an error. A code that has the same ID after an edit is
+	 * taken for the same one.
+	 */
 	readonly id: string;
 	readonly languageId: string;
 	readonly text: string;
