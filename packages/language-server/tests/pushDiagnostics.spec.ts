@@ -25,3 +25,22 @@ test('documents opened at once each get their diagnostics', async () => {
 	await expect.poll(() => documents.map(({ uri }) => published.get(uri)), { timeout: 4000 })
 		.toEqual([['a'], ['b'], ['c']]);
 });
+
+test('a document whose diagnostics are due after the shutdown gets none', async () => {
+	const server = startLanguageServer(path.join(__dirname, 'fixtures/diagnosticsServer.js'), __dirname);
+	try {
+		const published: string[] = [];
+		server.connection.onNotification(PublishDiagnosticsNotification.type, ({ uri }) => {
+			published.push(uri);
+		});
+		await server.initialize('file:///', {});
+		await server.openUntitledDocument('plaintext', 'late');
+		await server.shutdown();
+		// They are due 250 ms after the change.
+		await new Promise(resolve => setTimeout(resolve, 500));
+		expect(published).toEqual([]);
+	}
+	finally {
+		server.process.kill();
+	}
+});
