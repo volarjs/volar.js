@@ -84,3 +84,26 @@ it('gives the service plugins the language of each file that it checks', async (
 		fs.rmSync(directory, { recursive: true, force: true });
 	}
 });
+
+// Nobody can cancel the check of a file: a pause for that, as a language server makes it, only adds up over the files.
+it('checks a file without waiting for a timer', async () => {
+	const { createTypeScriptInferredChecker } = await vi.importActual<typeof import('../lib/createChecker')>(
+		'../lib/createChecker.ts',
+	);
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'volar-kit-'));
+	vi.useFakeTimers();
+	try {
+		const fileName = path.join(directory, 'example.ts');
+		fs.writeFileSync(fileName, '');
+		const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+		const checker = createTypeScriptInferredChecker([], [{
+			capabilities: { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } },
+			create: () => ({ provideDiagnostics: () => [{ message: 'error', range }] }),
+		}], () => [fileName]);
+		expect((await checker.check(fileName)).map(({ message }) => message)).toEqual(['error']);
+	}
+	finally {
+		vi.useRealTimers();
+		fs.rmSync(directory, { recursive: true, force: true });
+	}
+});

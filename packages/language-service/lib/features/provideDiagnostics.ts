@@ -179,8 +179,10 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 						return;
 					}
 
-					if (Date.now() - lastCheckCancelAt >= 10) {
-						await sleep(10); // waiting LSP event polling
+					// Lets the host handle what arrived while the plugins before were busy: the cancellation of this request, and
+					// other requests. A host that gives no token, as the checker, has neither.
+					if (token !== NoneCancellationToken && Date.now() - lastCheckCancelAt >= 10) {
+						await sleep(10);
 						lastCheckCancelAt = Date.now();
 					}
 					if (token.isCancellationRequested) {
