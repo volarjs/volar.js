@@ -63,7 +63,11 @@ function write(fileName: string, text: string) {
 }
 
 // The language service of a project, as a language server creates it.
-function createProject(fileNames: string[]) {
+function createProject(
+	fileNames: string[],
+	projectReferences?: ts.ProjectReference[],
+	extraMethods?: { useSourceOfProjectReferenceRedirect(): boolean },
+) {
 	let projectVersion = 0;
 	const getScript = createScriptReader<string>(
 		[languagePlugin],
@@ -82,10 +86,11 @@ function createProject(fileNames: string[]) {
 			moduleResolution: ts.ModuleResolutionKind.Bundler,
 			module: ts.ModuleKind.ESNext,
 		}),
+		getProjectReferences: () => projectReferences,
 		getScriptFileNames: () => fileNames.map(fileName => `${root}/${fileName}`),
 		getProjectVersion: () => String(projectVersion),
 	});
-	const languageService = ts.createLanguageService(languageServiceHost);
+	const languageService = ts.createLanguageService(Object.assign(languageServiceHost, extraMethods));
 	return {
 		update(files: Record<string, string>) {
 			for (const fileName in files) {
@@ -118,5 +123,26 @@ describe('the version of a project', () => {
 		expect(getProgram() === program).toBe(true);
 		update({ 'comp.vfile': 'export default 1;\nb {}' });
 		expect(getProgram() === program).toBe(false);
+	});
+});
+
+describe('a referenced project with files of a plugin', () => {
+	beforeEach(() => {
+		write('lib/comp.vfile', 'export const value: 1 = 1;');
+		write('index.ts', `import { value } from './lib/comp.vfile';\nconst wrong: 2 = value;`);
+	});
+
+	it.each([
+		['to its declaration files', { outDir: 'dist' }, undefined],
+		// As `typescript-auto-import-cache` has it. Without `outDir`, a file of the plugin was its own output.
+		['from its declaration files to the source files', {}, { useSourceOfProjectReferenceRedirect: () => true }],
+	])('takes them as they are when TypeScript redirects %s', (_title, options, extraMethods) => {
+		write('lib/tsconfig.json', JSON.stringify({ compilerOptions: { composite: true, ...options }, include: ['*'] }));
+		const { update, getProgram, getErrors } = createProject(['index.ts'], [{ path: `${root}/lib` }], extraMethods);
+		expect(getErrors('index.ts')).toEqual([`Type '1' is not assignable to type '2'.`]);
+
+		const program = getProgram();
+		update({});
+		expect(getProgram() === program).toBe(true);
 	});
 });

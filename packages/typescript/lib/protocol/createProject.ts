@@ -48,6 +48,10 @@ export function createLanguageServiceHost(
 	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript & { sourceScript: SourceScript }>(
 		sys.useCaseSensitiveFileNames,
 	);
+	// The config files of referenced projects. TypeScript compares them by identity to tell whether one changed.
+	const configFiles = new FileMap<{ version: string; sourceFile: ts.TsConfigSourceFile }>(
+		sys.useCaseSensitiveFileNames,
+	);
 	const languageServiceHost: ts.LanguageServiceHost = {
 		...sys,
 		getCurrentDirectory() {
@@ -85,6 +89,7 @@ export function createLanguageServiceHost(
 		},
 		getLocalizedDiagnosticMessages: projectHost.getLocalizedDiagnosticMessages,
 		getProjectReferences: projectHost.getProjectReferences,
+		getParsedCommandLine,
 		getDefaultLibFileName: options => {
 			try {
 				return ts.getDefaultLibFilePath(options);
@@ -232,6 +237,32 @@ export function createLanguageServiceHost(
 		languageServiceHost,
 		getExtraServiceScript,
 	};
+
+	/**
+	 * A referenced project, without the files of the plugins. TypeScript redirects each of its files to the declaration
+	 * file that the project has for it, and takes a file of an extension it does not know for its own declaration file.
+	 */
+	function getParsedCommandLine(fileName: string) {
+		const version = getScriptVersion(fileName);
+		if (!version) {
+			return;
+		}
+		let configFile = configFiles.get(fileName);
+		if (configFile?.version !== version) {
+			const sourceFile = ts.readJsonConfigFile(fileName, fileName => languageServiceHost.readFile(fileName));
+			configFiles.set(fileName, configFile = { version, sourceFile });
+		}
+		const commandLine = ts.parseJsonSourceFileConfigFileContent(
+			configFile.sourceFile,
+			sys,
+			path.dirname(fileName),
+			undefined,
+			fileName,
+		);
+		commandLine.fileNames = commandLine.fileNames
+			.filter(fileName => !pluginExtensions.some(extension => fileName.endsWith(extension)));
+		return commandLine;
+	}
 
 	function getExtraServiceScript(fileName: string) {
 		sync();
