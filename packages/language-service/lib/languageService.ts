@@ -1,6 +1,5 @@
 import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import * as autoInsert from './features/provideAutoInsertSnippet';
 import * as hierarchy from './features/provideCallHierarchyItems';
@@ -226,7 +225,7 @@ function createLanguageServiceBase(
 
 function findEmbeddedDocument(
 	{ getScript }: Pick<LanguageServiceContext, 'getScript'>,
-	document: TextDocument | URI,
+	document: Parameters<LanguageServiceContext['getEmbeddedDocument']>[0],
 ): EmbeddedDocument | undefined {
 	if (!URI.isUri(document)) {
 		return getEmbeddedDocumentOf(document);
