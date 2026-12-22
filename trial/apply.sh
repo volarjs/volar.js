@@ -2,10 +2,10 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 v=$1
-case $v in control|volar-2.4.36|baseline|volar-first|vue-first|both-unported) ;; *) for p in "$here/$v"/*.patch; do git apply -v "$p"; done ;; esac
+case $v in control|volar-2.4.*|baseline|volar-first|vue-first|both-unported) ;; *) for p in "$here/$v"/*.patch; do git apply -v "$p"; done ;; esac
 # a change that has nothing to do with Volar, to see what installing again changes by itself
 case $v in control) sed -i 's#"@types/semver": "[^"]*"#"@types/semver": "7.7.0"#' package.json ;; esac
-case $v in volar-2.4.36) sed -i 's#"@volar/typescript": "[^"]*"#"@volar/typescript": "2.4.36"#' packages/unplugin-dts/package.json ;; esac
+case $v in volar-2.4.*) sed -i 's#"@volar/typescript": "[^"]*"#"@volar/typescript": "'${v#volar-}'"#' packages/unplugin-dts/package.json ;; esac
 case $v in volar-first|both-unported) sed -i 's#"@volar/typescript": "[^"]*"#"@volar/typescript": "2.5.0-alpha.0"#' packages/unplugin-dts/package.json ;; esac
 case $v in vue-first|both-unported|ported|clean)
   T=$(ls "$PWD"/../vue-pack/*.tgz) node -e '

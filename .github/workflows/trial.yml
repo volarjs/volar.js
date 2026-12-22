@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [control, volar-2.4.36, adapter]
+        variant: [volar-2.4.31, volar-2.4.32, ported]
     steps:
       - uses: actions/checkout@v6
         with: { path: trial-repo, persist-credentials: false }
@@ -63,3 +63,26 @@ jobs:
         run: cat /tmp/t.log /tmp/e.log | grep -iE "volar|languages|getLanguageId|TypeError|is not a function" | sort | uniq -c | sort -rn | head -5
       - if: always()
         run: grep -nE "Error:|ENOENT" /tmp/e.log | cut -c1-400 | sort -u -k2 | head -12
+  minimal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        vue-tsc: [3.3.3, 3.4.4]
+    steps:
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: |
+          mkdir m && cd m && npm init -y >/dev/null
+          npm i --silent vue-tsc@${{ matrix.vue-tsc }} typescript@5.8.3 vue@3.5.18 @microsoft/api-extractor@7.57.6
+          npm ls @volar/typescript
+          mkdir src
+          printf '<script setup lang="ts">\nimport type { Hidden } from "./types"\ndefineProps<{ a: Hidden }>()\n</script>\n<template><slot /></template>\n' > src/A.vue
+          echo 'export interface Hidden { x: number }' > src/types.ts
+          echo 'export { default as A } from "./A.vue"' > src/index.ts
+          echo '{"compilerOptions":{"target":"esnext","module":"esnext","moduleResolution":"bundler","strict":true,"declaration":true,"declarationMap":true,"emitDeclarationOnly":true,"outDir":"out","rootDir":"src","skipLibCheck":true},"include":["src"]}' > tsconfig.json
+          npx vue-tsc -p .
+          sed -i 's/A.vue/A.vue/' out/index.d.ts; ls out; cat out/A.vue.d.ts out/A.vue.d.ts.map
+          echo '{"mainEntryPointFilePath":"<projectFolder>/out/index.d.ts","projectFolder":".","compiler":{"tsconfigFilePath":"<projectFolder>/tsconfig.json"},"apiReport":{"enabled":false},"docModel":{"enabled":false},"tsdocMetadata":{"enabled":false},"dtsRollup":{"enabled":true,"untrimmedFilePath":"<projectFolder>/rollup.d.ts"}}' > api-extractor.json
+          npx api-extractor run --local 2>&1 | tail -30
