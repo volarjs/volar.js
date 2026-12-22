@@ -1,15 +1,16 @@
-import { createLanguage, type LanguagePlugin } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { createProxyLanguageService } from '../lib/node/proxyLanguageService';
+import { createServiceScripts } from '../lib/node/serviceScripts';
 
 const fileName = '/a.foo';
 const sourceText = 'const a = 1;';
 // The service script appends a line that has no source mapping.
 const serviceText = sourceText + '\nconst b = 2;';
 
-const languagePlugin: LanguagePlugin<string> = {
-	getLanguageId: id => id.endsWith('.foo') ? 'foo' : undefined,
+const languagePlugin: LanguagePlugin = {
+	languages: { foo: ['.foo'] },
 	createVirtualCode: (_id, languageId) =>
 		languageId === 'foo'
 			? {
@@ -39,8 +40,12 @@ const mappedChange: ts.TextChange = { span: { start: 0, length: 5 }, newText: 'l
 const unmappedChange: ts.TextChange = { span: { start: sourceText.length + 1, length: 5 }, newText: 'let' };
 
 function createService(textChanges: ts.TextChange[]) {
-	const language = createLanguage<string>([languagePlugin], new Map(), () => {});
-	language.scripts.set(fileName, ts.ScriptSnapshot.fromString(sourceText));
+	const snapshot = ts.ScriptSnapshot.fromString(sourceText);
+	const { getServiceScript } = createServiceScripts(
+		[languagePlugin],
+		name => name === fileName ? snapshot : undefined,
+		true,
+	);
 	const changes = (): ts.FileTextChanges[] => [{ fileName, textChanges: textChanges.map(c => ({ ...c })) }];
 	const languageService = {
 		organizeImports: () => changes(),
@@ -50,7 +55,7 @@ function createService(textChanges: ts.TextChange[]) {
 		getEditsForFileRename: () => changes(),
 	} as Partial<ts.LanguageService> as ts.LanguageService;
 	const { proxy, initialize } = createProxyLanguageService(languageService);
-	initialize(language);
+	initialize(getServiceScript);
 	return proxy;
 }
 

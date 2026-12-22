@@ -1,7 +1,7 @@
-import { isDefinitionEnabled, type Language } from '@volar/language-core';
+import { isDefinitionEnabled } from '@volar/language-core';
 import type * as ts from 'typescript';
+import type { ServiceScriptReader } from './serviceScripts';
 import { toSourceOffset } from './transform';
-import { getServiceScript } from './utils';
 
 const inlineSourceMapPrefix = '//# sourceMappingURL=data:application/json;base64,';
 const inlineSourceMapRegex = /\/\/# sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]*)(\s*)$/;
@@ -14,17 +14,17 @@ const inlineSourceMapRegex = /\/\/# sourceMappingURL=data:application\/json;base
  */
 export function transformEmittedFile(
 	ts: typeof import('typescript'),
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	fileName: string,
 	text: string,
 	sourceFiles: readonly ts.SourceFile[] | undefined,
 ) {
-	const pluginFiles = sourceFiles?.filter(sourceFile => getServiceScript(language, sourceFile.fileName)[0]) ?? [];
+	const pluginFiles = sourceFiles?.filter(sourceFile => getServiceScript(sourceFile.fileName)[0]) ?? [];
 	if (!pluginFiles.length) {
 		return text;
 	}
 	if (fileName.endsWith('.map')) {
-		return transformSourceMap(ts, language, text, pluginFiles);
+		return transformSourceMap(ts, getServiceScript, text, pluginFiles);
 	}
 	const inlineSourceMap = inlineSourceMapRegex.exec(text);
 	if (inlineSourceMap) {
@@ -32,7 +32,7 @@ export function transformEmittedFile(
 		if (!base64encode || !base64decode) {
 			throw new Error(`Cannot map the inline source map of ${fileName}: ts.sys has no base64 encoder.`);
 		}
-		const sourceMap = transformSourceMap(ts, language, base64decode(inlineSourceMap[1]), pluginFiles);
+		const sourceMap = transformSourceMap(ts, getServiceScript, base64decode(inlineSourceMap[1]), pluginFiles);
 		return text.slice(0, inlineSourceMap.index) + inlineSourceMapPrefix + base64encode(sourceMap) + inlineSourceMap[2];
 	}
 	return text;
@@ -40,7 +40,7 @@ export function transformEmittedFile(
 
 function transformSourceMap(
 	ts: typeof import('typescript'),
-	language: Language<string>,
+	getServiceScript: ServiceScriptReader,
 	text: string,
 	pluginFiles: ts.SourceFile[],
 ) {
@@ -55,10 +55,11 @@ function transformSourceMap(
 		if (!matches.length) {
 			return;
 		}
-		const [serviceScript, , sourceScript] = getServiceScript(language, matches[0].fileName);
+		const [serviceScript, targetScript, sourceScript] = getServiceScript(matches[0].fileName);
 		return {
 			virtualFile: matches[0],
 			serviceScript: serviceScript!,
+			targetScript: targetScript!,
 			sourceScript: sourceScript!,
 			// tsc's `getLineAndCharacterOfPosition` reads only `text`; the other member is the language service's.
 			sourceFileLike: {
@@ -79,7 +80,13 @@ function transformSourceMap(
 			}
 			const virtualOffset = getOffsetInFile(ts, source.virtualFile, segment[2], segment[3]);
 			const sourceOffset = virtualOffset !== undefined
-				? toSourceOffset(source.sourceScript, language, source.serviceScript, virtualOffset, isDefinitionEnabled)
+				? toSourceOffset(
+					source.sourceScript,
+					source.serviceScript,
+					source.targetScript,
+					virtualOffset,
+					isDefinitionEnabled,
+				)
 				: undefined;
 			if (sourceOffset) {
 				const { line, character } = ts.getLineAndCharacterOfPosition(source.sourceFileLike, sourceOffset[1]);

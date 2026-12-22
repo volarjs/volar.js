@@ -3,7 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
+import { setFlagsFromString } from 'v8';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runInNewContext } from 'vm';
 import { proxyCreateProgram } from '../lib/node/proxyCreateProgram';
 
 const generatedCode = 'export const transformed = true;\n';
@@ -23,8 +25,8 @@ const lib = [
 	.map(name => `interface ${name} {}\n`)
 	.join('');
 
-const plugin: LanguagePlugin<string> = {
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+const plugin: LanguagePlugin = {
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId) =>
 		languageId === 'vfile'
 			? {
@@ -35,7 +37,7 @@ const plugin: LanguagePlugin<string> = {
 			}
 			: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({
 			code: root,
 			extension: '.ts',
@@ -181,6 +183,146 @@ describe('proxyCreateProgram in watch mode', () => {
 		}
 	});
 
+	// Generates `export const flavor = …` from the text of the file that the text of a plugin file names.
+	const flavorPlugin: LanguagePlugin = {
+		...plugin,
+		createVirtualCode(fileName, languageId, snapshot, ctx) {
+			const code = plugin.createVirtualCode!(fileName, languageId, snapshot, ctx);
+			const name = snapshot.getText(0, snapshot.getLength());
+			const flavor = code && ctx.getAssociatedScript(path.posix.join(path.posix.dirname(fileName), name))?.snapshot;
+			return code && {
+				...code,
+				snapshot: ts.ScriptSnapshot.fromString(
+					`export const flavor = '${flavor?.getText(0, flavor.getLength()) ?? 'none'}' as const;\n`,
+				),
+			};
+		},
+	};
+
+	function writeFlavorProject(name: string) {
+		const dir = `${root}/${name}`;
+		fs.mkdirSync(dir);
+		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
+		fs.writeFileSync(`${dir}/other.ts`, '');
+		fs.writeFileSync(`${dir}/index.ts`, `import { flavor } from './comp.vfile';\nexport const check: 'b' = flavor;\n`);
+		fs.writeFileSync(`${dir}/comp.vfile`, 'flavor.txt');
+		fs.writeFileSync(
+			`${dir}/tsconfig.json`,
+			JSON.stringify({
+				compilerOptions: { noLib: true, noEmit: true, incremental: true, tsBuildInfoFile: 'tsbuildinfo' },
+				files: ['index.ts', 'other.ts', 'lib.d.ts'],
+			}),
+		);
+		return dir;
+	}
+
+	it('generates a plugin file again after a file changes that its plugin asked for', () => {
+		const dir = writeFlavorProject('associated');
+		const watch = startWatch(() => [flavorPlugin], `${dir}/tsconfig.json`);
+		// TypeScript does not watch the file, which is not in the program: it is read again with the next program.
+		const updateFlavor = (flavor: string, edit: number) => {
+			fs.writeFileSync(`${dir}/flavor.txt`, flavor);
+			watch.edit('associated/other.ts', `export const edit = ${edit};\n`);
+		};
+		try {
+			expect(watch.takeReported()).toEqual([`Type '"none"' is not assignable to type '"b"'.`]);
+
+			updateFlavor('a', 1);
+			expect(watch.takeReported()).toEqual([`Type '"a"' is not assignable to type '"b"'.`]);
+
+			updateFlavor('b', 2);
+			expect(watch.takeReported()).toEqual([]);
+
+			const parsed = watch.getSourceFile('associated/comp.vfile');
+			updateFlavor('b', 3);
+			expect(watch.getSourceFile('associated/comp.vfile')).toBe(parsed);
+		}
+		finally {
+			watch.close();
+		}
+	});
+
+	it('checks a plugin file again in the next incremental build after a file changed that its plugin asked for', () => {
+		const dir = writeFlavorProject('associated-incremental');
+		// each as in a process of its own
+		const build = () => {
+			const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(`${dir}/tsconfig.json`, {}, {
+				...ts.sys,
+				onUnRecoverableConfigFileDiagnostic: () => {},
+			})!;
+			const host = ts.createIncrementalCompilerHost(options);
+			const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [flavorPlugin]);
+			const program = ts.createEmitAndSemanticDiagnosticsBuilderProgram(
+				createProgram({ rootNames: fileNames, options, host }),
+				host,
+				ts.readBuilderProgram(options, host),
+			);
+			const checked: string[] = [];
+			const errors: string[] = [];
+			for (
+				let next;
+				next = program.getSemanticDiagnosticsOfNextAffectedFile(
+					undefined,
+					file => (checked.push(path.basename(file.fileName)), false),
+				);
+			) {
+				errors.push(...next.result.map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, '\n')));
+			}
+			program.emit();
+			return { checked, errors };
+		};
+		fs.writeFileSync(`${dir}/flavor.txt`, 'b');
+		expect(build().errors).toEqual([]);
+		expect(build().checked).toEqual([]);
+
+		fs.writeFileSync(`${dir}/flavor.txt`, 'a');
+		expect(build().errors).toEqual([`Type '"a"' is not assignable to type '"b"'.`]);
+	});
+
+	// Bundler plugins that emit declarations watch for hours, while files are added and removed.
+	it('keeps nothing of a plugin file that left the program', async () => {
+		const index = fs.readFileSync(`${root}/index.ts`, 'utf8');
+		const snapshots = new Map<string, WeakRef<ts.IScriptSnapshot>>();
+		const mappings = new Map<string, WeakRef<object>>();
+		const watch = startWatch(() => [{
+			...plugin,
+			createVirtualCode(fileName, languageId, snapshot, ctx) {
+				if (languageId === 'vfile') {
+					ctx.getAssociatedScript(`${fileName}.json`);
+					const code = plugin.createVirtualCode!(fileName, languageId, snapshot, ctx)!;
+					code.mappings = [];
+					snapshots.set(path.basename(fileName), new WeakRef(snapshot));
+					mappings.set(path.basename(fileName), new WeakRef(code.mappings));
+					return code;
+				}
+			},
+		}]);
+		setFlagsFromString('--expose-gc');
+		const getKept = async () => {
+			// A `WeakRef` keeps its target until the job that made or read it is over.
+			await new Promise(resolve => setTimeout(resolve));
+			runInNewContext('gc')();
+			return [snapshots, mappings].map(refs => [...refs].filter(([, ref]) => ref.deref()).map(([name]) => name));
+		};
+		try {
+			fs.writeFileSync(`${root}/removed.vfile`, 'another plugin file\n');
+			watch.edit('index.ts', `${index}import './removed.vfile';\n`);
+			expect(await getKept()).toEqual([['comp.vfile', 'removed.vfile'], ['comp.vfile', 'removed.vfile']]);
+
+			watch.edit('index.ts', index);
+			// TypeScript has the program before too, until the next one is created.
+			watch.edit('index.ts', `${index}export {};\n`);
+			expect(await getKept()).toEqual([['comp.vfile'], ['comp.vfile']]);
+
+			watch.edit('index.ts', `${index}import './removed.vfile';\n`);
+			expect(watch.getText('removed.vfile')).toBe(generatedCode);
+		}
+		finally {
+			watch.close();
+			fs.writeFileSync(`${root}/index.ts`, index);
+		}
+	});
+
 	// The language of a project is created with the plugin options in its config file. After those options change,
 	// the code generated with the old ones must not stay, also when the compiler options stay the same.
 	it('generates plugin files again after their plugin options change', () => {
@@ -238,10 +380,10 @@ describe('proxyCreateProgram in watch mode', () => {
 		}
 	});
 
-	// After its config file changes, a project is built with a new language. The program built before still maps
-	// through the old language until the new program is created; then the code of the old language is disposed.
-	it('disposes the code of the language of a changed config file once the new program is created', () => {
-		const dir = `${root}/dispose`;
+	// After its config file changes, a project is built with a new language. The old one is kept until then, as the
+	// program built before still maps through it.
+	it('keeps no language of a changed config file once the new program is created', async () => {
+		const dir = `${root}/released`;
 		fs.mkdirSync(dir);
 		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
 		fs.writeFileSync(`${dir}/index.ts`, `import { value } from './comp.vfile';\nexport const copy = value;\n`);
@@ -249,51 +391,43 @@ describe('proxyCreateProgram in watch mode', () => {
 		const config = (strict: boolean) =>
 			JSON.stringify({ compilerOptions: { noLib: true, noEmit: true, strict }, files: ['index.ts', 'lib.d.ts'] });
 		fs.writeFileSync(`${dir}/tsconfig.json`, config(false));
-		const events: string[] = [];
-		let languages = 0;
+		const languagePlugins: WeakRef<LanguagePlugin>[] = [];
 		const watch = startWatch(() => {
-			const language = ++languages;
-			const disposed = new WeakSet<object>();
-			return [{
+			const languagePlugin: LanguagePlugin = {
 				...plugin,
-				createVirtualCode: (_fileName, languageId, snapshot) => {
-					if (languageId !== 'vfile') {
-						return;
-					}
-					events.push(`create ${language}`);
-					const code = {
-						id: 'main',
-						languageId: 'typescript',
-						// A program reads the code when it is created, and maps through it when it reports.
-						get snapshot() {
-							if (disposed.has(code)) {
-								events.push(`read after dispose ${language}`);
-							}
-							return snapshot;
-						},
-						mappings: [{
-							sourceOffsets: [0],
-							generatedOffsets: [0],
-							lengths: [snapshot.getLength()],
-							data: { verification: true },
-						}],
-					};
-					return code;
-				},
-				disposeVirtualCode: (_fileName, code) => {
-					disposed.add(code);
-					events.push(`dispose ${language}`);
-				},
-			}];
+				createVirtualCode: (_fileName, languageId, snapshot) =>
+					languageId === 'vfile'
+						? {
+							id: 'main',
+							languageId: 'typescript',
+							snapshot,
+							mappings: [{
+								sourceOffsets: [0],
+								generatedOffsets: [0],
+								lengths: [snapshot.getLength()],
+								data: { verification: true },
+							}],
+						}
+						: undefined,
+			};
+			languagePlugins.push(new WeakRef(languagePlugin));
+			return [languagePlugin];
 		}, `${dir}/tsconfig.json`);
+		setFlagsFromString('--expose-gc');
+		const getUsedPlugins = async () => {
+			// A `WeakRef` keeps its target until the job that made or read it is over.
+			await new Promise(resolve => setTimeout(resolve));
+			runInNewContext('gc')();
+			return languagePlugins.map(plugin => !!plugin.deref());
+		};
 		try {
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(events).toEqual(['create 1']);
+			expect(await getUsedPlugins()).toEqual([true]);
 
-			watch.edit('dispose/tsconfig.json', config(true));
+			watch.edit('released/tsconfig.json', config(true));
 
 			expect(watch.takeReported()).toEqual([`Type 'string' is not assignable to type 'number'.`]);
-			expect(events).toEqual(['create 1', 'create 2', 'dispose 1']);
+			expect(await getUsedPlugins()).toEqual([false, true]);
 		}
 		finally {
 			watch.close();

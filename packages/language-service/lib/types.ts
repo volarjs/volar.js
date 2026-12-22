@@ -1,4 +1,4 @@
-import type { Language, SourceScript, VirtualCode } from '@volar/language-core';
+import type { Mapper, SourceScript, VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -7,10 +7,16 @@ import type { LanguageService } from './languageService';
 import type { UriMap } from './utils/uriMap';
 
 export type * from 'vscode-languageserver-protocol';
+// the protocol has a deprecated type of this name, without the methods that were added since
+export type { TextDocument } from 'vscode-languageserver-textdocument';
 
 export interface LanguageServiceEnvironment {
 	workspaceFolders: URI[];
 	locale?: string;
+	/**
+	 * What the editor can do. The commands that it has for a server, which the protocol has no place for, are in
+	 * `experimental.commands.commands`, where rust-analyzer looks for them too.
+	 */
 	clientCapabilities?: vscode.ClientCapabilities;
 	fs?: FileSystem;
 	console?: Console;
@@ -41,13 +47,33 @@ export enum FileType {
 
 export interface LanguageServiceCommand<T extends any[]> {
 	create(...args: T): vscode.Command | undefined;
-	is(value: vscode.Command): boolean;
 }
 
 export interface ProjectContext {}
 
+/** The document of a code that a language plugin generated from a script, in one version of the script. */
+export interface EmbeddedDocument {
+	readonly script: SourceScript<URI>;
+	readonly code: VirtualCode;
+	/** The document of `script`. */
+	readonly source: TextDocument;
+	readonly document: TextDocument;
+	/** Maps between `source` and `document`. */
+	readonly map: Mapper;
+}
+
 export interface LanguageServiceContext {
-	language: Language<URI>;
+	/** The current version of a script. A request gets the same version of a script each time, also after an edit. */
+	getScript(uri: URI): SourceScript<URI> | undefined;
+	/**
+	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
+	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
+	 *
+	 * Two versions of a script share the document of a code whose snapshot did not change: it leads to the one that was asked
+	 * about last. Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI
+	 * of one that it was given.
+	 */
+	getEmbeddedDocument(document: Pick<TextDocument, 'uri' | 'getText'> | URI): EmbeddedDocument | undefined;
 	project: ProjectContext;
 	getLanguageService(): LanguageService;
 	env: LanguageServiceEnvironment;
@@ -55,10 +81,12 @@ export interface LanguageServiceContext {
 		key: K,
 		...args: Provide[K] extends (...args: any) => any ? Parameters<Provide[K]> : never
 	): ReturnType<Provide[K] extends (...args: any) => any ? Provide[K] : never> | undefined;
+	/** Commands of the editor. One that its `clientCapabilities` do not have is not sent to it. */
 	commands: {
+		/** `editor.action.showReferences`. Without it, the number of references is shown all the same. */
 		showReferences: LanguageServiceCommand<[uri: string, position: vscode.Position, locations: vscode.Location[]]>;
+		/** `editor.action.rename` */
 		rename: LanguageServiceCommand<[uri: string, position: vscode.Position]>;
-		setSelection: LanguageServiceCommand<[position: vscode.Position]>;
 	};
 	documents: {
 		get(uri: URI, languageId: string, snapshot: ts.IScriptSnapshot): TextDocument;
@@ -157,6 +185,16 @@ export interface LanguageServicePlugin<P = any> {
 export interface EmbeddedCodeFormattingOptions {
 	level: number;
 	initialIndentLevel: number;
+}
+
+/**
+ * Whether `error` is what a plugin throws that cannot answer about `document` any more, because the file was edited since the request:
+ * an error with the `code` that LSP has for `ContentModified`. The request ends with it. An empty answer would say that there is
+ * nothing to report.
+ */
+export function isContentModified(error: unknown) {
+	return (error as { code?: unknown } | undefined)?.code
+		=== -32801 satisfies typeof vscode.LSPErrorCodes.ContentModified;
 }
 
 export interface LanguageServicePluginInstance<P = any> {

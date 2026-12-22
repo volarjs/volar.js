@@ -20,19 +20,14 @@ function createContext(plugins: LanguageServicePluginInstance[]): LanguageServic
 	const snapshot = snapshotOf('const a = 1;');
 	const plugin: LanguageServicePlugin = { capabilities: { completionProvider: {} }, create: () => ({}) };
 	return {
-		language: {
-			scripts: {
-				get: () => ({ id: URI.parse('file:///a.ts'), languageId: 'typescript', snapshot, generated: undefined }),
-			},
-		},
+		getScript: () => ({ id: URI.parse('file:///a.ts'), languageId: 'typescript', snapshot, generated: undefined }),
 		documents: {
 			get: (uri: URI, languageId: string, snap: ts.IScriptSnapshot) =>
 				TextDocument.create(uri.toString(), languageId, 1, snap.getText(0, snap.getLength())),
 		},
 		plugins: plugins.map(instance => [plugin, instance] as [LanguageServicePlugin, LanguageServicePluginInstance]),
 		disabledServicePlugins: new WeakSet(),
-		decodeEmbeddedDocumentUri: () => undefined,
-		encodeEmbeddedDocumentUri: (uri: URI) => uri,
+		getEmbeddedDocument: () => undefined,
 	} as unknown as LanguageServiceContext;
 }
 

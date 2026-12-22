@@ -1,12 +1,13 @@
-import type { LanguagePlugin, SourceScript } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 
-export function createResolveModuleName<T>(
+export function createResolveModuleName(
 	ts: typeof import('typescript'),
 	getFileSize: ((fileName: string) => number) | undefined,
 	host: ts.ModuleResolutionHost,
-	languagePlugins: LanguagePlugin<any>[],
-	getSourceScript: (fileName: string) => SourceScript<T> | undefined,
+	languagePlugins: LanguagePlugin[],
+	/** The extension of the code generated from a file, if TypeScript has any. */
+	getServiceExtension: (fileName: string) => string | undefined,
 ) {
 	const toSourceFileInfo = new Map<string, {
 		sourceFileName: string;
@@ -28,55 +29,37 @@ export function createResolveModuleName<T>(
 					continue;
 				}
 				if (!result) {
-					for (const { extension } of typescript.extraFileExtensions) {
-						if (!fileName.endsWith(`.d.${extension}.ts`)) {
+					for (const extension of typescript.extraFileExtensions) {
+						if (!fileName.endsWith(`.d${extension}.ts`)) {
 							continue;
 						}
-						const sourceFileName = fileName.slice(0, -`.d.${extension}.ts`.length) + `.${extension}`;
+						const sourceFileName = fileName.slice(0, -`.d${extension}.ts`.length) + extension;
 						if (fileExists(sourceFileName)) {
-							const sourceScript = getSourceScript(sourceFileName);
-							if (sourceScript?.generated) {
-								const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-									sourceScript.generated.root,
-								);
-								if (serviceScript) {
-									const dtsPath = sourceFileName + '.d.ts';
-									if (
-										(serviceScript.extension === '.js' || serviceScript.extension === '.jsx') && fileExists(dtsPath)
-									) {
-										toSourceFileInfo.set(fileName, {
-											sourceFileName: dtsPath,
-											extension: '.ts',
-										});
-									}
-									else {
-										toSourceFileInfo.set(fileName, {
-											sourceFileName,
-											extension: serviceScript.extension,
-										});
-									}
-									return true;
+							const extension = getServiceExtension(sourceFileName);
+							if (extension) {
+								const dtsPath = sourceFileName + '.d.ts';
+								if ((extension === '.js' || extension === '.jsx') && fileExists(dtsPath)) {
+									toSourceFileInfo.set(fileName, {
+										sourceFileName: dtsPath,
+										extension: '.ts',
+									});
 								}
+								else {
+									toSourceFileInfo.set(fileName, { sourceFileName, extension });
+								}
+								return true;
 							}
 						}
 					}
 				}
 				if (typescript.resolveHiddenExtensions && fileName.endsWith(`.d.ts`)) {
-					for (const { extension } of typescript.extraFileExtensions) {
-						const sourceFileName = fileName.slice(0, -`.d.ts`.length) + `.${extension}`;
+					for (const extension of typescript.extraFileExtensions) {
+						const sourceFileName = fileName.slice(0, -`.d.ts`.length) + extension;
 						if (fileExists(sourceFileName)) {
-							const sourceScript = getSourceScript(sourceFileName);
-							if (sourceScript?.generated) {
-								const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-									sourceScript.generated.root,
-								);
-								if (serviceScript) {
-									toSourceFileInfo.set(fileName, {
-										sourceFileName,
-										extension: serviceScript.extension,
-									});
-									return true;
-								}
+							const extension = getServiceExtension(sourceFileName);
+							if (extension) {
+								toSourceFileInfo.set(fileName, { sourceFileName, extension });
+								return true;
 							}
 						}
 					}
@@ -164,7 +147,7 @@ export function createResolveModuleName<T>(
  */
 function addPluginFilesToFailedLookupLocations(
 	result: ts.ResolvedModuleWithFailedLookupLocations,
-	languagePlugins: LanguagePlugin<any>[],
+	languagePlugins: LanguagePlugin[],
 ) {
 	const failedLookupLocations: unknown = (result as any).failedLookupLocations;
 	if (failedLookupLocations === undefined) {
@@ -177,13 +160,11 @@ function addPluginFilesToFailedLookupLocations(
 				+ 'updating imports of moved plugin files needs a new way to report the paths it looks at.',
 		);
 	}
-	const extensions = languagePlugins.flatMap(plugin =>
-		plugin.typescript?.extraFileExtensions.map(({ extension }) => extension) ?? []
-	);
+	const extensions = languagePlugins.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 	for (const location of [...failedLookupLocations]) {
 		for (const extension of extensions) {
-			if (location.endsWith(`.d.${extension}.ts`)) {
-				const pluginFile = location.slice(0, -`.d.${extension}.ts`.length) + `.${extension}`;
+			if (location.endsWith(`.d${extension}.ts`)) {
+				const pluginFile = location.slice(0, -`.d${extension}.ts`.length) + extension;
 				// A result can come from TypeScript's resolution cache, already with the paths added.
 				if (!failedLookupLocations.includes(pluginFile)) {
 					failedLookupLocations.push(pluginFile);

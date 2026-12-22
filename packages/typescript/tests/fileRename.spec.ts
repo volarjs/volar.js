@@ -1,4 +1,4 @@
-import { createLanguage, type LanguagePlugin } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -6,12 +6,13 @@ import type * as TS from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decorateLanguageServiceHost } from '../lib/node/decorateLanguageServiceHost';
 import { createProxyLanguageService } from '../lib/node/proxyLanguageService';
+import { createServiceScripts } from '../lib/node/serviceScripts';
 
 const { devDependencies } = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
 const typescriptVersions = Object.keys(devDependencies).filter(name => /^typescript-\d+\.\d+$/.test(name));
 
-const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin<string> => ({
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin => ({
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) =>
 		languageId === 'vfile'
 			? {
@@ -34,7 +35,7 @@ const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin<s
 			}
 			: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 });
@@ -73,14 +74,14 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 			// as tsserver sets for a project with plugin files
 			allowNonTsExtensions: true,
 		};
-		const language = createLanguage<string>([languagePlugin], new Map(), fileName => {
-			if (fs.existsSync(fileName)) {
-				language.scripts.set(fileName, ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')));
-			}
-			else {
-				language.scripts.delete(fileName);
-			}
-		});
+		const { getTargetScript, getServiceScript } = createServiceScripts(
+			[languagePlugin],
+			fileName =>
+				fs.existsSync(fileName)
+					? ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8'))
+					: undefined,
+			true,
+		);
 		const rootFiles = [`${root}/src/main.ts`, `${root}/src/new/${target}`];
 		const host: TS.LanguageServiceHost = {
 			getCompilationSettings: () => compilerOptions,
@@ -110,7 +111,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 					)
 				),
 		};
-		decorateLanguageServiceHost(ts, language, host);
+		decorateLanguageServiceHost(ts, [languagePlugin], getTargetScript, host);
 		const resolved = new Map<string, TS.ResolvedModuleWithFailedLookupLocations>();
 		const resolveModuleNameLiterals = host.resolveModuleNameLiterals!;
 		host.resolveModuleNameLiterals = (literals, ...rest) => {
@@ -119,7 +120,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 			return results;
 		};
 		const { proxy, initialize } = createProxyLanguageService(ts.createLanguageService(host));
-		initialize(language);
+		initialize(getServiceScript);
 
 		const edits = proxy
 			.getEditsForFileRename(`${root}/src/old/${target}`, `${root}/src/new/${target}`, {}, {})

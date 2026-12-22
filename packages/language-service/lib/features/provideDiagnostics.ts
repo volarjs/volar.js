@@ -1,9 +1,4 @@
-import {
-	isDiagnosticsEnabled,
-	shouldReportDiagnostics,
-	type SourceScript,
-	type VirtualCode,
-} from '@volar/language-core';
+import { getDiagnosticSource, isDiagnosticsEnabled, shouldReportDiagnostics } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -12,7 +7,12 @@ import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
-import { documentFeatureWorker, type DocumentsAndMap, getSourceRange } from '../utils/featureWorkers';
+import {
+	documentFeatureWorker,
+	type DocumentsAndMap,
+	forEachMappedScript,
+	getSourceRange,
+} from '../utils/featureWorkers';
 import { createUriMap } from '../utils/uriMap';
 
 export interface ServiceDiagnosticData {
@@ -46,7 +46,8 @@ export const errorMarkups = createUriMap<{
 	markup: vscode.MarkupContent;
 }[]>();
 
-export function register(context: LanguageServiceContext) {
+/** What the requests of a language service keep for the ones after them. */
+export function createState(context: LanguageServiceContext) {
 	const lastResponses = createUriMap<
 		{
 			semantic: Cache;
@@ -64,20 +65,17 @@ export function register(context: LanguageServiceContext) {
 		cacheMaps.syntactic.clear();
 	});
 
+	return { lastResponses, cacheMaps };
+}
+
+export function register(context: LanguageServiceContext, { lastResponses, cacheMaps } = createState(context)) {
 	return async (
 		uri: URI,
 		response?: (result: vscode.Diagnostic[]) => void,
 		token = NoneCancellationToken,
 	) => {
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			langaugeIdAndSnapshot = context.language.scripts.get(uri);
-		}
+		const embedded = context.getEmbeddedDocument(uri);
+		const langaugeIdAndSnapshot = embedded?.code ?? context.getScript(uri);
 		if (!langaugeIdAndSnapshot) {
 			return [];
 		}
@@ -131,7 +129,31 @@ export function register(context: LanguageServiceContext) {
 		}
 
 		function collectErrors() {
-			return Object.values(lastResponse).flatMap(({ errors }) => errors);
+			return [
+				...getPluginDiagnostics(),
+				...Object.values(lastResponse).flatMap(({ errors }) => errors),
+			];
+		}
+
+		/**
+		 * The errors that the language plugin found in the script. Only if the project has TypeScript: the server beside a
+		 * TypeScript plugin has not, and there the TypeScript plugin reports them, as the type errors.
+		 */
+		function getPluginDiagnostics(): vscode.Diagnostic[] {
+			// declared by `@volar/typescript`
+			const { typescript } = context.project as { typescript?: object };
+			const generated = typescript && !embedded && context.getScript(uri)?.generated;
+			if (!generated) {
+				return [];
+			}
+			const source = getDiagnosticSource(generated.languagePlugin, document.languageId);
+			return (generated.root.diagnostics ?? []).map(({ messageText, start, length, code }) => ({
+				range: { start: document.positionAt(start), end: document.positionAt(start + length) },
+				severity: 1 satisfies typeof vscode.DiagnosticSeverity.Error,
+				message: messageText,
+				code,
+				source,
+			}));
 		}
 
 		async function worker(
@@ -149,8 +171,10 @@ export function register(context: LanguageServiceContext) {
 						return;
 					}
 
-					if (Date.now() - lastCheckCancelAt >= 10) {
-						await sleep(10); // waiting LSP event polling
+					// Lets the host handle what arrived while the plugins before were busy: the cancellation of this request, and
+					// other requests. A host that gives no token, as the checker, has neither.
+					if (token !== NoneCancellationToken && Date.now() - lastCheckCancelAt >= 10) {
+						await sleep(10);
 						lastCheckCancelAt = Date.now();
 					}
 					if (token.isCancellationRequested) {
@@ -224,19 +248,11 @@ export function transformDiagnostic(
 		const relatedInfos: vscode.DiagnosticRelatedInformation[] = [];
 
 		for (const info of _error.relatedInformation) {
-			const decoded = context.decodeEmbeddedDocumentUri(URI.parse(info.location.uri));
-			const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-			const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+			const embedded = context.getEmbeddedDocument(URI.parse(info.location.uri));
 
-			if (sourceScript && virtualCode) {
-				const embeddedDocument = context.documents.get(
-					context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-					virtualCode.languageId,
-					virtualCode.snapshot,
-				);
-				for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-					const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+			if (embedded) {
+				for (const docs of forEachMappedScript(context, embedded)) {
+					const [sourceDocument] = docs;
 					const range = getSourceRange(
 						docs,
 						info.location.range,

@@ -335,6 +335,7 @@ export async function createLanguageFeaturesProvider(
 			return link;
 		},
 		async provideCompletionItems(model, position, context, token) {
+			const wordInfo = model.getWordUntilPosition(position);
 			const languageService = await worker.withSyncedResources(getSyncUris());
 			const codeResult = await languageService.getCompletionItems(
 				getRequestId(token, languageService),
@@ -342,7 +343,6 @@ export async function createLanguageFeaturesProvider(
 				fromPosition(position),
 				fromCompletionContext(context),
 			);
-			const wordInfo = model.getWordUntilPosition(position);
 			const monacoResult = toCompletionList(codeResult, {
 				range: {
 					startColumn: wordInfo.startColumn,
@@ -385,6 +385,10 @@ export async function createLanguageFeaturesProvider(
 			}
 		},
 		async provideColorPresentations(model, monacoResult, token) {
+			const range = {
+				start: fromPosition(model.getPositionAt(0)),
+				end: fromPosition(model.getPositionAt(model.getValueLength())),
+			};
 			const languageService = await worker.withSyncedResources(getSyncUris());
 			const codeResult = colorInfos.get(monacoResult);
 			if (codeResult) {
@@ -392,12 +396,7 @@ export async function createLanguageFeaturesProvider(
 					getRequestId(token, languageService),
 					model.uri,
 					codeResult.color,
-					{
-						start: fromPosition(model.getPositionAt(0)),
-						end: fromPosition(
-							model.getPositionAt(model.getValueLength()),
-						),
-					},
+					range,
 				);
 				if (codeColors) {
 					return codeColors.map(toColorPresentation);

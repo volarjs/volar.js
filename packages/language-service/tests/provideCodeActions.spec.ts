@@ -2,7 +2,7 @@ import type { CodeMapping, LanguagePlugin, VirtualCode } from '@volar/language-c
 import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
 
 const features = {
 	verification: true,
@@ -21,9 +21,9 @@ function snapshotOf(text: string): ts.IScriptSnapshot {
 	};
 }
 
-function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin<URI> {
+function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin {
 	return {
-		getLanguageId: () => 'test',
+		languages: { test: ['.test'] },
 		createVirtualCode: (_id, _languageId, snapshot): VirtualCode => {
 			const text = snapshot.getText(0, snapshot.getLength());
 			return {
@@ -85,9 +85,8 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
+		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },
@@ -140,9 +139,8 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
+		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },
@@ -158,5 +156,28 @@ describe(`Test provideCodeActions()`, () => {
 				}],
 			},
 		});
+	});
+
+	it(`keeps the order in which the plugins gave the actions`, async () => {
+		const uri = URI.parse('file:///a.test');
+		const createServicePlugin = (titles: string[]): LanguageServicePlugin => ({
+			capabilities: { codeActionProvider: {} },
+			create: () => ({
+				provideCodeActions: document =>
+					titles.map(title => ({ title, edit: { changes: { [document.uri]: [] } }, kind: 'quickfix' })),
+			}),
+		});
+		const languageService = createLanguageService(
+			uri => createSourceScript([], { id: uri, fileName: uri.path, snapshot: snapshotOf(' ') }),
+			[createServicePlugin(['1', '2']), createServicePlugin(['2', '3'])],
+			{ workspaceFolders: [] },
+			{},
+		);
+		const actions = await languageService.getCodeActions(
+			uri,
+			{ start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+			{ diagnostics: [] },
+		);
+		expect(actions?.map(({ title }) => title)).toEqual(['1', '2', '3']);
 	});
 });

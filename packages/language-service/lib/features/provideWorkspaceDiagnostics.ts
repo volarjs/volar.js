@@ -25,28 +25,17 @@ export function register(context: LanguageServiceContext) {
 			}
 			const items = report
 				.map<vscode.WorkspaceDocumentDiagnosticReport>(item => {
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(item.uri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(URI.parse(item.uri));
 
-					if (virtualCode && sourceScript) {
+					if (embedded) {
 						if (item.kind === 'unchanged') {
 							return {
 								...item,
-								uri: sourceScript.id.toString(),
+								uri: embedded.source.uri,
 							};
 						}
 						else {
-							const map = context.language.maps.get(virtualCode, sourceScript);
-							const docs: DocumentsAndMap = [
-								context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-								context.documents.get(
-									context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-									virtualCode.languageId,
-									virtualCode.snapshot,
-								),
-								map,
-							];
+							const docs: DocumentsAndMap = [embedded.source, embedded.document, embedded.map];
 							return {
 								...item,
 								items: item.items

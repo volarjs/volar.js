@@ -1,26 +1,29 @@
 import {
-	createLanguage,
+	assertLanguagePlugins,
 	createLanguageService,
-	createUriMap,
+	createSourceScript,
 	type FormattingOptions,
 	type LanguagePlugin,
 	type LanguageServicePlugin,
+	type SourceScript,
 } from '@volar/language-service';
 import * as ts from 'typescript';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { createServiceEnvironment } from './createServiceEnvironment';
+import { asFileName } from './utils';
 
 export function createFormatter(
-	languages: LanguagePlugin<URI>[],
+	languages: LanguagePlugin[],
 	services: LanguageServicePlugin[],
 ) {
 	let settings = {};
 
+	assertLanguagePlugins(languages);
 	const fakeUri = URI.parse('file:///dummy.txt');
 	const env = createServiceEnvironment(() => settings);
-	const language = createLanguage(languages, createUriMap(false), () => {});
-	const languageService = createLanguageService(language, services, env, {});
+	let script: SourceScript<URI> | undefined;
+	const languageService = createLanguageService(() => script, services, env, {});
 
 	return {
 		env,
@@ -35,7 +38,7 @@ export function createFormatter(
 
 	async function format(content: string, languageId: string, options: FormattingOptions): Promise<string> {
 		const snapshot = ts.ScriptSnapshot.fromString(content);
-		language.scripts.set(fakeUri, snapshot, languageId);
+		script = createSourceScript(languages, { id: fakeUri, fileName: asFileName(fakeUri), snapshot, languageId });
 
 		const document = languageService.context.documents.get(fakeUri, languageId, snapshot);
 		const edits = await languageService.getDocumentFormattingEdits(fakeUri, options, undefined, undefined);

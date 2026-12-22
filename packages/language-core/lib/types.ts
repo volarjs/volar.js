@@ -1,5 +1,4 @@
 import type { Mapping } from '@volar/source-map';
-import type { LinkedCodeMap } from './linkedCodeMap';
 
 export interface Mapper {
 	mappings: Mapping<CodeInformation>[];
@@ -25,56 +24,85 @@ export interface Mapper {
 	): Generator<readonly [number, Mapping<CodeInformation>]>;
 }
 
-export type MapperFactory = (mappings: Mapping<CodeInformation>[]) => Mapper;
-
-export interface Language<T = unknown> {
-	mapperFactory: MapperFactory;
-	plugins: LanguagePlugin<T>[];
-	scripts: {
-		get(id: T, includeFsFiles?: boolean, shouldRegister?: boolean): SourceScript<T> | undefined;
-		set(
-			id: T,
-			snapshot: IScriptSnapshot,
-			languageId?: string,
-			plugins?: LanguagePlugin<T>[],
-		): SourceScript<T> | undefined;
-		delete(id: T): void;
-		fromVirtualCode(virtualCode: VirtualCode): SourceScript<T>;
-	};
-	maps: {
-		get(virtualCode: VirtualCode, sourceScript: SourceScript<T>): Mapper;
-		forEach(virtualCode: VirtualCode): Generator<[sourceScript: SourceScript<T>, map: Mapper]>;
-	};
-	linkedCodeMaps: {
-		get(virtualCode: VirtualCode): LinkedCodeMap | undefined;
-	};
+/**
+ * What a host reads of a script.
+ */
+export interface ScriptInput<T = unknown> {
+	/** What the host knows the script by, as the URI of a document. Only the host reads it. */
+	readonly id: T;
+	/**
+	 * The file name that TypeScript has for the script, or would have, with slashes: it is what a language plugin knows of
+	 * where the script is.
+	 *
+	 * It is absolute for a file. A document of an editor that is not a file has a name too, in which nothing is found: in
+	 * tsserver `^/untitled/ts-nul-authority/Untitled-1`, which is not absolute.
+	 */
+	readonly fileName: string;
+	readonly snapshot: IScriptSnapshot;
+	/** Only if the host knows it, as an editor does of its documents. Else the file name decides. */
+	readonly languageId?: string;
 }
 
-export interface SourceScript<T = unknown> {
-	id: T;
-	languageId: string;
-	snapshot: IScriptSnapshot;
-	targetIds: Set<T>;
-	associatedIds: Set<T>;
-	associatedOnly: boolean;
-	isAssociationDirty?: boolean;
-	generated?: {
-		root: VirtualCode;
-		languagePlugin: LanguagePlugin<T>;
-		embeddedCodes: Map<string, VirtualCode>;
+export interface ScriptVersion<T = unknown> extends ScriptInput<T> {
+	/**
+	 * The ID that a language plugin took the script for, as it is in `LanguagePlugin.languages`.
+	 *
+	 * If none did: the ID that the host gave, else the one that a plugin lists for the file name, else the one that TypeScript's
+	 * own files have, else `plaintext`.
+	 */
+	readonly languageId: string;
+}
+
+/**
+ * One version of a script with the code generated from it. It never changes: another version is another object.
+ */
+export interface SourceScript<T = unknown> extends ScriptVersion<T> {
+	readonly associatedOnly: boolean;
+	/**
+	 * What the plugins got for each file name that they asked for: the scripts that `generated` was generated from too, in the
+	 * version that was used, and nothing for a file that was not there. The host may have another name for the same file, as
+	 * with a small drive letter: that one is the `fileName` of the script.
+	 */
+	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<T> | undefined>;
+	readonly generated?: {
+		readonly root: RootVirtualCode;
+		readonly languagePlugin: LanguagePlugin;
+		readonly embeddedCodes: ReadonlyMap<string, VirtualCode>;
 	};
 }
 
 export type CodeMapping = Mapping<CodeInformation>;
 
 export interface VirtualCode {
+	/**
+	 * Any text, but no other code of the file has it: a language service knows the code by it. It leaves out one with the ID
+	 * of a code before it, and logs that.
+	 */
 	id: string;
 	languageId: string;
 	snapshot: IScriptSnapshot;
 	mappings: CodeMapping[];
-	associatedScriptMappings?: Map<unknown, CodeMapping[]>;
+	/** By the `fileName` that `getAssociatedScript` returned. */
+	associatedScriptMappings?: Map<string, CodeMapping[]>;
 	embeddedCodes?: VirtualCode[];
 	linkedCodeMappings?: Mapping[];
+}
+
+/** What a language plugin makes of a script: the outermost code, with what it found out about the script itself. */
+export interface RootVirtualCode extends VirtualCode {
+	/**
+	 * The errors that the plugin found in the script, as those of its parser or compiler. The hosts that report type errors
+	 * report them too, in the way of a syntax error: `tsc` then reports no type errors of the program.
+	 */
+	diagnostics?: readonly ScriptDiagnostic[];
+}
+
+/** An error at a position of a script. The fields are those that a content mapper of TypeScript 7.1 returns. */
+export interface ScriptDiagnostic {
+	messageText: string;
+	start: number;
+	length: number;
+	code: number;
 }
 
 /**
@@ -131,43 +159,60 @@ export interface CodeInformation {
 	format?: boolean;
 }
 
-export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode> {
+export interface LanguagePlugin<K extends RootVirtualCode = RootVirtualCode> {
 	/**
-	 * The file extensions this plugin handles, including the leading dot (e.g. `['.vue', '.vue.md']`), filled in by the host.
+	 * The languages that this plugin takes: per language ID, the extensions of its files, with the dot, as
+	 * `{ vue: ['.vue'] }`. An extension can have more than one dot.
 	 *
-	 * When set, a script is routed to this plugin only if its longest extension matched by any plugin of the language
-	 * is one of these; plugins that list the same extension keep their order. Script IDs are matched by `String(scriptId)`.
+	 * A script has one language. It is the ID that the host gave, if a plugin of the host lists it; the extensions may then be
+	 * none, as for an ID that only an editor gives. Else it is the ID with the longest extension that the file name has, in the
+	 * given case, and the first of the same length.
 	 *
-	 * When omitted, the plugin is offered every script and decides for itself in `getLanguageId` / `createVirtualCode`.
+	 * The plugins that list that ID are given the script in their order, until one returns code. If the file name has an
+	 * extension that they list for it, only those with the longest one are.
 	 */
-	extensions?: string[];
+	languages: Record<string, readonly string[]>;
 	/**
-	 * For files that are not opened in the IDE, the language ID will not be synchronized to the language server, so a hook is needed to parse the language ID of files that are known extension but not opened in the IDE.
+	 * Generates the virtual code of a script, a pure function of the arguments before `old`. `languageId` is one of `languages`.
+	 * `fileName` is `ScriptInput.fileName`.
+	 *
+	 * Returns nothing for a script that this plugin does not take after all, as one outside of its project.
+	 *
+	 * The result is never changed after it is returned: another version of the script is another result.
+	 *
+	 * `old` is a result of this plugin for an earlier version of the same script, passed by a host that kept it. It only
+	 * saves time: the result equals the one without it. The plugin leaves `old` as it is, since a request may still
+	 * read it, and does not refer to it from the result. Parts that did not change may be the same objects; a host sees
+	 * by a `snapshot` that is the same object that the text of a code did not change.
 	 */
-	getLanguageId(scriptId: T): string | undefined;
+	createVirtualCode?(
+		fileName: string,
+		languageId: string,
+		snapshot: IScriptSnapshot,
+		ctx: CodegenContext,
+		old?: K,
+	): K | undefined;
 	/**
-	 * Generate a virtual code.
+	 * Maps positions through the mappings of a code of this plugin, instead of `SourceMap`.
 	 */
-	createVirtualCode?(scriptId: T, languageId: string, snapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
+	createMapper?(mappings: CodeMapping[]): Mapper;
 	/**
-	 * Incremental update a virtual code. If not provide, call createVirtualCode again.
+	 * What an editor names as the source of the `diagnostics` that this plugin returns. Without it, that is the language ID.
+	 *
+	 * It is the `diagnosticSource` of a content mapper of TypeScript 7.1. `tsc` prints `TS` and the code, as for its own errors.
 	 */
-	updateVirtualCode?(scriptId: T, virtualCode: K, newSnapshot: IScriptSnapshot, ctx: CodegenContext<T>): K | undefined;
-	/**
-	 * Cleanup a virtual code.
-	 */
-	disposeVirtualCode?(scriptId: T, virtualCode: K): void;
+	diagnosticSource?: string;
 	/**
 	 * Some file types should not be parsed or processed as TypeScript files,
 	 * as they are used only as sources for generated files.
 	 *
 	 * This functionality is required only in TS plugin mode.
 	 */
-	isAssociatedFileOnly?(scriptId: T, languageId: string): boolean;
+	isAssociatedFileOnly?(fileName: string, languageId: string): boolean;
 }
 
-export interface CodegenContext<T = unknown> {
-	getAssociatedScript(scriptId: T): SourceScript<T> | undefined;
+export interface CodegenContext {
+	getAssociatedScript(fileName: string): Omit<ScriptVersion, 'id'> | undefined;
 }
 
 export interface IScriptSnapshot {

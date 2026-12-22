@@ -44,13 +44,11 @@ function makeHost() {
 	return host;
 }
 
-function makePlugin(opts: { resolveHiddenExtensions: boolean }): LanguagePlugin<string> {
+function makePlugin(opts: { resolveHiddenExtensions: boolean }): LanguagePlugin {
 	return {
-		getLanguageId: () => undefined,
+		languages: { vfile: ['.vfile'] },
 		typescript: {
-			extraFileExtensions: [
-				{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred },
-			],
+			extraFileExtensions: ['.vfile'],
 			resolveHiddenExtensions: opts.resolveHiddenExtensions,
 			getServiceScript: () => undefined,
 		},

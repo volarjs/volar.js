@@ -1,4 +1,4 @@
-import { FileMap, forEachEmbeddedCode, type Language } from '@volar/language-core';
+import { FileMap, type LanguagePlugin, type SourceScript } from '@volar/language-core';
 import * as path from 'path-browserify';
 import type * as ts from 'typescript';
 import type { TypeScriptExtraServiceScript } from '../..';
@@ -27,28 +27,32 @@ declare module 'typescript' {
 	}
 }
 
-export function createLanguageServiceHost<T>(
+// The version of a snapshot, for all projects: TypeScript shares a source file between them while its version is the same.
+const snapshotVersions = new WeakMap<ts.IScriptSnapshot, string>();
+let lastSnapshotVersion = 0;
+
+export function createLanguageServiceHost(
 	ts: typeof import('typescript'),
 	sys: ReturnType<typeof createSys> | ts.System,
-	language: Language<T>,
-	asScriptId: (fileName: string) => T,
+	languagePlugins: LanguagePlugin[],
+	getScript: (fileName: string) => SourceScript | undefined,
 	projectHost: TypeScriptProjectHost,
 ) {
-	const pluginExtensions = language.plugins
-		.map(plugin => plugin.typescript?.extraFileExtensions.map(ext => '.' + ext.extension) ?? [])
-		.flat();
-	const scriptVersions = new FileMap<{ lastVersion: number; map: WeakMap<ts.IScriptSnapshot, number> }>(
-		sys.useCaseSensitiveFileNames,
-	);
+	const pluginExtensions = languagePlugins
+		.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 
 	let lastProjectVersion: number | string | undefined;
 	let tsProjectVersion = 0;
 	let tsFileRegistry = new FileMap<boolean>(sys.useCaseSensitiveFileNames);
 	let tsFileDirRegistry = new FileMap<boolean>(sys.useCaseSensitiveFileNames);
-	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript>(sys.useCaseSensitiveFileNames);
-	let lastTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-	let lastOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-	let languageServiceHost: ts.LanguageServiceHost = {
+	let extraScriptRegistry = new FileMap<TypeScriptExtraServiceScript & { sourceScript: SourceScript }>(
+		sys.useCaseSensitiveFileNames,
+	);
+	// The config files of referenced projects. TypeScript compares them by identity to tell whether one changed.
+	const configFiles = new FileMap<{ version: string; sourceFile: ts.TsConfigSourceFile }>(
+		sys.useCaseSensitiveFileNames,
+	);
+	const languageServiceHost: ts.LanguageServiceHost = {
 		...sys,
 		getCurrentDirectory() {
 			return projectHost.getCurrentDirectory();
@@ -85,6 +89,7 @@ export function createLanguageServiceHost<T>(
 		},
 		getLocalizedDiagnosticMessages: projectHost.getLocalizedDiagnosticMessages,
 		getProjectReferences: projectHost.getProjectReferences,
+		getParsedCommandLine,
 		getDefaultLibFileName: options => {
 			try {
 				return ts.getDefaultLibFilePath(options);
@@ -125,11 +130,9 @@ export function createLanguageServiceHost<T>(
 				return extraScriptRegistry.get(fileName)!.scriptKind;
 			}
 
-			const sourceScript = language.scripts.get(asScriptId(fileName));
+			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
-				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-					sourceScript.generated.root,
-				);
+				const serviceScript = getServiceScript(sourceScript);
 				if (serviceScript) {
 					return serviceScript.scriptKind;
 				}
@@ -157,12 +160,6 @@ export function createLanguageServiceHost<T>(
 		getScriptSnapshot,
 	};
 
-	for (const plugin of language.plugins) {
-		if (plugin.typescript?.resolveLanguageServiceHost) {
-			languageServiceHost = plugin.typescript.resolveLanguageServiceHost(languageServiceHost);
-		}
-	}
-
 	if (pluginExtensions.length) {
 		// TODO: can this share between monorepo packages?
 		const moduleResolutionCache = ts.createModuleResolutionCache(
@@ -174,8 +171,8 @@ export function createLanguageServiceHost<T>(
 			ts,
 			sys.getFileSize,
 			languageServiceHost,
-			language.plugins,
-			fileName => language.scripts.get(asScriptId(fileName)),
+			languagePlugins,
+			fileName => getServiceScript(getScript(fileName))?.extension,
 		);
 
 		let lastSysVersion = 'version' in sys ? sys.version : undefined;
@@ -241,6 +238,32 @@ export function createLanguageServiceHost<T>(
 		getExtraServiceScript,
 	};
 
+	/**
+	 * A referenced project, without the files of the plugins. TypeScript redirects each of its files to the declaration
+	 * file that the project has for it, and takes a file of an extension it does not know for its own declaration file.
+	 */
+	function getParsedCommandLine(fileName: string) {
+		const version = getScriptVersion(fileName);
+		if (!version) {
+			return;
+		}
+		let configFile = configFiles.get(fileName);
+		if (configFile?.version !== version) {
+			const sourceFile = ts.readJsonConfigFile(fileName, fileName => languageServiceHost.readFile(fileName));
+			configFiles.set(fileName, configFile = { version, sourceFile });
+		}
+		const commandLine = ts.parseJsonSourceFileConfigFileContent(
+			configFile.sourceFile,
+			sys,
+			path.dirname(fileName),
+			undefined,
+			fileName,
+		);
+		commandLine.fileNames = commandLine.fileNames
+			.filter(fileName => !pluginExtensions.some(extension => fileName.endsWith(extension)));
+		return commandLine;
+	}
+
 	function getExtraServiceScript(fileName: string) {
 		sync();
 		return extraScriptRegistry.get(fileName);
@@ -254,20 +277,17 @@ export function createLanguageServiceHost<T>(
 		}
 
 		lastProjectVersion = newProjectVersion;
+		// Also for a change of code that is not TypeScript's: TypeScript keeps its program if no version of a file changed.
+		tsProjectVersion++;
 		extraScriptRegistry.clear();
 
-		const newTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-		const newOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 		const tsFileNamesSet = new Set<string>();
 
 		for (const fileName of projectHost.getScriptFileNames()) {
-			const sourceScript = language.scripts.get(asScriptId(fileName));
+			const sourceScript = getScript(fileName);
 			if (sourceScript?.generated) {
-				const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-					sourceScript.generated.root,
-				);
+				const serviceScript = getServiceScript(sourceScript);
 				if (serviceScript) {
-					newTsVirtualFileSnapshots.add(serviceScript.code.snapshot);
 					tsFileNamesSet.add(fileName);
 				}
 				for (
@@ -276,12 +296,8 @@ export function createLanguageServiceHost<T>(
 						sourceScript.generated.root,
 					) ?? []
 				) {
-					newTsVirtualFileSnapshots.add(extraServiceScript.code.snapshot);
 					tsFileNamesSet.add(extraServiceScript.fileName);
-					extraScriptRegistry.set(extraServiceScript.fileName, extraServiceScript);
-				}
-				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-					newOtherVirtualFileSnapshots.add(code.snapshot);
+					extraScriptRegistry.set(extraServiceScript.fileName, { ...extraServiceScript, sourceScript });
 				}
 			}
 			else {
@@ -289,16 +305,6 @@ export function createLanguageServiceHost<T>(
 			}
 		}
 
-		if (!setEquals(lastTsVirtualFileSnapshots, newTsVirtualFileSnapshots)) {
-			tsProjectVersion++;
-		}
-		else if (setEquals(lastOtherVirtualFileSnapshots, newOtherVirtualFileSnapshots)) {
-			// no any meta language files update, it mean project version was update by source files this time
-			tsProjectVersion++;
-		}
-
-		lastTsVirtualFileSnapshots = newTsVirtualFileSnapshots;
-		lastOtherVirtualFileSnapshots = newOtherVirtualFileSnapshots;
 		tsFileRegistry.clear();
 		tsFileDirRegistry.clear();
 
@@ -319,12 +325,10 @@ export function createLanguageServiceHost<T>(
 			return extraScriptRegistry.get(fileName)!.code.snapshot;
 		}
 
-		const sourceScript = language.scripts.get(asScriptId(fileName));
+		const sourceScript = getScript(fileName);
 
 		if (sourceScript?.generated) {
-			const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-				sourceScript.generated.root,
-			);
+			const serviceScript = getServiceScript(sourceScript);
 			if (serviceScript) {
 				return serviceScript.code.snapshot;
 			}
@@ -335,61 +339,21 @@ export function createLanguageServiceHost<T>(
 	}
 
 	function getScriptVersion(fileName: string): string {
-		sync();
-
-		if (!scriptVersions.has(fileName)) {
-			scriptVersions.set(fileName, { lastVersion: 0, map: new WeakMap() });
-		}
-
-		const version = scriptVersions.get(fileName)!;
-
-		if (extraScriptRegistry.has(fileName)) {
-			const snapshot = extraScriptRegistry.get(fileName)!.code.snapshot;
-			if (!version.map.has(snapshot)) {
-				version.map.set(snapshot, version.lastVersion++);
+		const snapshot = getScriptSnapshot(fileName);
+		if (snapshot) {
+			let version = snapshotVersions.get(snapshot);
+			if (!version) {
+				snapshotVersions.set(snapshot, version = String(++lastSnapshotVersion));
 			}
-			return version.map.get(snapshot)!.toString();
+			return version;
 		}
-
-		const sourceScript = language.scripts.get(asScriptId(fileName));
-
-		if (sourceScript?.generated) {
-			const serviceScript = sourceScript.generated.languagePlugin.typescript?.getServiceScript(
-				sourceScript.generated.root,
-			);
-			if (serviceScript) {
-				if (!version.map.has(serviceScript.code.snapshot)) {
-					version.map.set(serviceScript.code.snapshot, version.lastVersion++);
-				}
-				return version.map.get(serviceScript.code.snapshot)!.toString();
-			}
-		}
-
-		const openedFile = language.scripts.get(asScriptId(fileName), false);
-
-		if (openedFile && !openedFile.generated) {
-			if (!version.map.has(openedFile.snapshot)) {
-				version.map.set(openedFile.snapshot, version.lastVersion++);
-			}
-			return version.map.get(openedFile.snapshot)!.toString();
-		}
-
 		if (sys.fileExists(fileName)) {
 			return sys.getModifiedTime?.(fileName)?.valueOf().toString() ?? '0';
 		}
-
 		return '';
 	}
 }
 
-function setEquals<T>(a: Set<T>, b: Set<T>) {
-	if (a.size !== b.size) {
-		return false;
-	}
-	for (const item of a) {
-		if (!b.has(item)) {
-			return false;
-		}
-	}
-	return true;
+function getServiceScript(script: SourceScript | undefined) {
+	return script?.generated?.languagePlugin.typescript?.getServiceScript(script.generated.root);
 }

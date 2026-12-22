@@ -8,7 +8,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
-import { type DocumentsAndMap, getSourcePositions, getSourceRange } from './featureWorkers';
+import { forEachMappedScript, getSourcePositions, getSourceRange } from './featureWorkers';
 
 export function transformDocumentLinkTarget(_target: string, context: LanguageServiceContext) {
 	let target = URI.parse(_target);
@@ -18,24 +18,16 @@ export function transformDocumentLinkTarget(_target: string, context: LanguageSe
 	}
 
 	const embeddedRange = target.fragment.match(/^L(\d+)(,(\d+))?(-L(\d+)(,(\d+))?)?$/);
-	const sourceScript = context.language.scripts.get(decoded[0]);
-	const virtualCode = sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+	const embedded = context.getEmbeddedDocument(target);
 
 	target = decoded[0];
 
-	if (embeddedRange && sourceScript && virtualCode) {
-		const embeddedDocument = context.documents.get(
-			context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-			virtualCode.languageId,
-			virtualCode.snapshot,
-		);
-		for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-			if (!map.mappings.some(mapping => isDocumentLinkEnabled(mapping.data))) {
+	if (embeddedRange && embedded) {
+		for (const docs of forEachMappedScript(context, embedded)) {
+			if (!docs[2].mappings.some(mapping => isDocumentLinkEnabled(mapping.data))) {
 				continue;
 			}
 
-			const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-			const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
 			const startLine = Number(embeddedRange[1]) - 1;
 			const startCharacter = Number(embeddedRange[3] ?? 1) - 1;
 
@@ -356,14 +348,12 @@ export function transformWorkspaceEdit(
 		sourceResult.changeAnnotations ??= {};
 
 		const tsAnno = edit.changeAnnotations[tsUri];
-		const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsUri));
-		const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-		const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+		const embedded = context.getEmbeddedDocument(URI.parse(tsUri));
 
-		if (sourceScript && virtualCode) {
-			for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
+		if (embedded) {
+			for (const [sourceDocument] of forEachMappedScript(context, embedded)) {
 				// TODO: check capability?
-				const uri = sourceScript.id.toString();
+				const uri = sourceDocument.uri;
 				sourceResult.changeAnnotations[uri] = tsAnno;
 				break;
 			}
@@ -375,23 +365,15 @@ export function transformWorkspaceEdit(
 	for (const tsUri in edit.changes) {
 		sourceResult.changes ??= {};
 
-		const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsUri));
-		const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-		const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+		const embedded = context.getEmbeddedDocument(URI.parse(tsUri));
 
-		if (sourceScript && virtualCode) {
-			const embeddedDocument = context.documents.get(
-				context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-				virtualCode.languageId,
-				virtualCode.snapshot,
-			);
+		if (embedded) {
 			const tsEdits = edit.changes[tsUri];
 			for (const tsEdit of tsEdits) {
 				unmappedEdits.add(tsEdit);
 			}
-			for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-				const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-				const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+			for (const docs of forEachMappedScript(context, embedded)) {
+				const [sourceDocument] = docs;
 				for (const tsEdit of tsEdits) {
 					if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
 						let _data!: CodeInformation;
@@ -434,26 +416,14 @@ export function transformWorkspaceEdit(
 
 			let sourceEdit: typeof tsDocEdit | undefined;
 			if ('textDocument' in tsDocEdit) {
-				const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsDocEdit.textDocument.uri));
-				const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-				const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+				const embedded = context.getEmbeddedDocument(URI.parse(tsDocEdit.textDocument.uri));
 
-				if (sourceScript && virtualCode) {
-					const embeddedDocument = context.documents.get(
-						context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-						virtualCode.languageId,
-						virtualCode.snapshot,
-					);
+				if (embedded) {
 					for (const tsEdit of tsDocEdit.edits) {
 						unmappedEdits.add(tsEdit);
 					}
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					for (const docs of forEachMappedScript(context, embedded)) {
+						const [sourceDocument] = docs;
 
 						sourceEdit = {
 							textDocument: {
@@ -504,16 +474,14 @@ export function transformWorkspaceEdit(
 				sourceEdit = tsDocEdit; // TODO: remove .ts?
 			}
 			else if (tsDocEdit.kind === 'rename') {
-				const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsDocEdit.oldUri));
-				const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-				const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+				const embedded = context.getEmbeddedDocument(URI.parse(tsDocEdit.oldUri));
 
-				if (virtualCode) {
-					for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
+				if (embedded) {
+					for (const [sourceDocument] of forEachMappedScript(context, embedded)) {
 						// TODO: check capability?
 						sourceEdit = {
 							kind: 'rename',
-							oldUri: sourceScript.id.toString(),
+							oldUri: sourceDocument.uri,
 							newUri: tsDocEdit.newUri, /* TODO: remove .ts? */
 							options: tsDocEdit.options,
 							annotationId: tsDocEdit.annotationId,
@@ -525,16 +493,14 @@ export function transformWorkspaceEdit(
 				}
 			}
 			else if (tsDocEdit.kind === 'delete') {
-				const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsDocEdit.uri));
-				const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-				const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+				const embedded = context.getEmbeddedDocument(URI.parse(tsDocEdit.uri));
 
-				if (virtualCode) {
-					for (const [sourceScript] of context.language.maps.forEach(virtualCode)) {
+				if (embedded) {
+					for (const [sourceDocument] of forEachMappedScript(context, embedded)) {
 						// TODO: check capability?
 						sourceEdit = {
 							kind: 'delete',
-							uri: sourceScript.id.toString(),
+							uri: sourceDocument.uri,
 							options: tsDocEdit.options,
 							annotationId: tsDocEdit.annotationId,
 						} satisfies vscode.DeleteFile;

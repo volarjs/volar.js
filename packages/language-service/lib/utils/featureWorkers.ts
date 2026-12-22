@@ -1,8 +1,16 @@
 import type { CodeInformation, LinkedCodeMap, Mapper, SourceScript, VirtualCode } from '@volar/language-core';
+import { getEmbeddedCodes, getMappers } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type { LanguageServiceContext, LanguageServicePlugin, LanguageServicePluginInstance } from '../types';
+import {
+	type EmbeddedDocument,
+	isContentModified,
+	type LanguageServiceContext,
+	type LanguageServicePlugin,
+	type LanguageServicePluginInstance,
+} from '../types';
+import { toEmbeddedDocument } from './embeddedDocument';
 
 export type DocumentsAndMap = [
 	sourceDocument: TextDocument,
@@ -50,30 +58,16 @@ export async function languageFeatureWorker<T, K>(
 	transformResult: (result: T, map?: DocumentsAndMap) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
-	let sourceScript: SourceScript<URI> | undefined;
-	const decoded = context.decodeEmbeddedDocumentUri(uri);
-	if (decoded) {
-		sourceScript = context.language.scripts.get(decoded[0]);
-	}
-	else {
-		sourceScript = context.language.scripts.get(uri);
-	}
+	const embedded = context.getEmbeddedDocument(uri);
+	const sourceScript = embedded?.script ?? context.getScript(uri);
 	if (!sourceScript) {
 		return;
 	}
 
 	let results: T[] = [];
 
-	if (decoded) {
-		const virtualCode = sourceScript.generated?.embeddedCodes.get(decoded[1]);
-		if (virtualCode) {
-			const docs: DocumentsAndMap = [
-				context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-				context.documents.get(uri, virtualCode.languageId, virtualCode.snapshot),
-				context.language.maps.get(virtualCode, sourceScript),
-			];
-			await docsWorker(docs, false);
-		}
+	if (embedded) {
+		await docsWorker([embedded.source, embedded.document, embedded.map], false);
 	}
 	else if (sourceScript.generated) {
 		for (const docs of forEachEmbeddedDocument(context, sourceScript, sourceScript.generated.root)) {
@@ -166,6 +160,9 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 		return await cb();
 	}
 	catch (err) {
+		if (isContentModified(err)) {
+			throw err;
+		}
 		console.warn(errorMsg, err);
 	}
 }
@@ -180,13 +177,48 @@ export function* forEachEmbeddedDocument(
 			yield* forEachEmbeddedDocument(context, sourceScript, embeddedCode);
 		}
 	}
-	const embeddedDocumentUri = context.encodeEmbeddedDocumentUri(sourceScript.id, current.id);
-	if (!context.disabledEmbeddedDocumentUris.get(embeddedDocumentUri)) {
-		yield [
-			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
-			context.language.maps.get(current, sourceScript),
-		];
+	if (hasEmbeddedDocument(context, sourceScript.id, sourceScript.generated!.root, current)) {
+		const { source, document, map } = toEmbeddedDocument(context, sourceScript, current);
+		yield [source, document, map];
+	}
+}
+
+const reportedCodes = new WeakSet<VirtualCode>();
+
+/** Whether `code`, embedded in `root`, is asked for features. One that has the ID of another would get those of that one. */
+export function hasEmbeddedDocument(context: LanguageServiceContext, uri: URI, root: VirtualCode, code: VirtualCode) {
+	const first = getEmbeddedCodes(root).get(code.id);
+	if (first && first !== code) {
+		if (!reportedCodes.has(code)) {
+			reportedCodes.add(code);
+			console.error(
+				`Two codes that a language plugin generated from ${uri.toString()} have the ID "${code.id}" `
+					+ `(${first.languageId} and ${code.languageId}): the second one is left out. Each needs an ID of its own.`,
+			);
+		}
+		return false;
+	}
+	return !context.disabledEmbeddedDocumentUris.get(context.encodeEmbeddedDocumentUri(uri, code.id));
+}
+
+/**
+ * The scripts that `code` has mappings for, in the versions that it was generated from.
+ */
+export function* forEachMappedScript(
+	context: LanguageServiceContext,
+	{ script, code, document }: EmbeddedDocument,
+): Generator<DocumentsAndMap> {
+	for (const [fileName, map] of getMappers(script, code)) {
+		const mappedScript = fileName === script.fileName
+			? script
+			: [...script.associatedScripts.values()].find(associated => associated?.fileName === fileName);
+		if (mappedScript) {
+			yield [
+				context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot),
+				document,
+				map,
+			];
+		}
 	}
 }
 

@@ -10,7 +10,7 @@ export { activate as activateTsVersionStatusItem, getTsdk } from './lib/features
 
 export * from 'vscode-languageclient';
 
-import type { BaseLanguageClient, Middleware } from 'vscode-languageclient';
+import type { BaseLanguageClient, Middleware, StaticFeature } from 'vscode-languageclient';
 
 export const middleware: Middleware = {
 	async provideCodeActions(document, range, context, token, next) {
@@ -50,6 +50,22 @@ export const middleware: Middleware = {
 		}
 		return codeLens;
 	},
+};
+
+/**
+ * Tells the language server that it may send the commands of VS Code whose arguments `middleware` converts. Register it
+ * before the client starts: `client.registerFeature(editorCommands)`.
+ */
+export const editorCommands: StaticFeature = {
+	fillClientCapabilities(capabilities) {
+		capabilities.experimental = {
+			...capabilities.experimental,
+			commands: { commands: ['editor.action.rename', 'editor.action.showReferences'] },
+		};
+	},
+	initialize() {},
+	getState: () => ({ kind: 'static' }),
+	clear() {},
 };
 
 export function parseServerCommand(command: vscode.Command) {

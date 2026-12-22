@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CodeInformation, defaultMapperFactory, findOverlapCodeRange, Mapping } from '../index';
+import { CodeInformation, findOverlapCodeRange, Mapping, SourceMap } from '../index';
 
 // test code: <html><body><p>Hello</p></body></html>
 
@@ -13,7 +13,7 @@ describe(`Test findOverlapCodeRange()`, () => {
 				data: {},
 			},
 		];
-		const map = defaultMapperFactory(mappings);
+		const map = new SourceMap(mappings);
 
 		expect(findOverlapCodeRange(0, 38, map, () => true)).toEqual({ start: 0, end: 38 });
 		expect(findOverlapCodeRange(6, 31, map, () => true)).toEqual({ start: 6, end: 31 });
@@ -28,7 +28,7 @@ describe(`Test findOverlapCodeRange()`, () => {
 				data: {},
 			},
 		];
-		const map = defaultMapperFactory(mappings);
+		const map = new SourceMap(mappings);
 
 		expect(findOverlapCodeRange(5, 32, map, () => true)).toEqual({ start: 6, end: 31 });
 		expect(findOverlapCodeRange(7, 32, map, () => true)).toEqual({ start: 7, end: 31 });
@@ -44,7 +44,7 @@ describe(`Test findOverlapCodeRange()`, () => {
 				data: {},
 			},
 		];
-		const map = defaultMapperFactory(mappings);
+		const map = new SourceMap(mappings);
 
 		expect(findOverlapCodeRange(5, 32, map, () => true)).toEqual({ start: 7, end: 32 });
 		expect(findOverlapCodeRange(7, 32, map, () => true)).toEqual({ start: 8, end: 32 });
@@ -61,7 +61,7 @@ describe(`Test findOverlapCodeRange()`, () => {
 				data: {},
 			},
 		];
-		const map = defaultMapperFactory(mappings);
+		const map = new SourceMap(mappings);
 
 		expect(findOverlapCodeRange(5, 32, map, () => true)).toEqual({ start: 7, end: 30 });
 		expect(findOverlapCodeRange(7, 32, map, () => true)).toEqual({ start: 8, end: 30 });
@@ -85,7 +85,7 @@ describe(`Test findOverlapCodeRange()`, () => {
 				data: {},
 			},
 		];
-		const map = defaultMapperFactory(mappings);
+		const map = new SourceMap(mappings);
 
 		expect(findOverlapCodeRange(0, 38, map, () => true)).toEqual({ start: 6, end: 33 });
 	});

@@ -1,19 +1,20 @@
-import { createLanguage, type LanguagePlugin } from '@volar/language-core';
+import type { LanguagePlugin } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decorateLanguageServiceHost } from '../lib/node/decorateLanguageServiceHost';
+import { createServiceScripts } from '../lib/node/serviceScripts';
 
 const compilerOptions: ts.CompilerOptions = {
 	module: ts.ModuleKind.ESNext,
 	moduleResolution: ts.ModuleResolutionKind.Bundler,
 };
 
-function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin<string> {
+function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin {
 	return {
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		createVirtualCode: (_fileName, languageId, snapshot) =>
 			languageId === 'vfile'
 				? {
@@ -24,7 +25,7 @@ function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin<
 				}
 				: undefined,
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			resolveHiddenExtensions,
 			getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},
@@ -58,11 +59,15 @@ describe('decorateLanguageServiceHost', () => {
 			(statement as ts.ImportDeclaration).moduleSpecifier as ts.StringLiteral
 		);
 
-		const language = createLanguage<string>([createLanguagePlugin(resolveHiddenExtensions)], new Map(), fileName => {
-			if (fs.existsSync(fileName)) {
-				language.scripts.set(fileName, ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')));
-			}
-		});
+		const languagePlugins = [createLanguagePlugin(resolveHiddenExtensions)];
+		const { getTargetScript } = createServiceScripts(
+			languagePlugins,
+			fileName =>
+				fs.existsSync(fileName)
+					? ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8'))
+					: undefined,
+			true,
+		);
 		const moduleResolutionCache = ts.createModuleResolutionCache(root, fileName => fileName, compilerOptions);
 		const host: ts.LanguageServiceHost = {
 			getCompilationSettings: () => compilerOptions,
@@ -101,7 +106,7 @@ describe('decorateLanguageServiceHost', () => {
 					: result
 			);
 
-		decorateLanguageServiceHost(ts, language, host);
+		decorateLanguageServiceHost(ts, languagePlugins, getTargetScript, host);
 
 		return host.resolveModuleNameLiterals!(
 			moduleLiterals,

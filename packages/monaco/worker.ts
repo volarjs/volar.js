@@ -1,9 +1,8 @@
 import {
 	type CancellationToken,
-	createLanguage,
 	createLanguageService,
+	createScriptReader,
 	createUriMap,
-	type Language,
 	type LanguagePlugin,
 	type LanguageService,
 	type LanguageServiceEnvironment,
@@ -11,7 +10,7 @@ import {
 	type ProjectContext,
 	type ProviderResult,
 } from '@volar/language-service';
-import { createLanguageServiceHost, createSys, resolveFileLanguageId } from '@volar/typescript';
+import { createLanguageServiceHost, createSys } from '@volar/typescript';
 import type * as monaco from 'monaco-types';
 import type * as ts from 'typescript';
 import { URI } from 'vscode-uri';
@@ -29,44 +28,29 @@ export function createSimpleWorkerLanguageService({
 }: {
 	env: LanguageServiceEnvironment;
 	workerContext: monaco.worker.IWorkerContext<any>;
-	languagePlugins: LanguagePlugin<URI>[];
+	languagePlugins: LanguagePlugin[];
 	languageServicePlugins: LanguageServicePlugin[];
-	setup?(options: {
-		language: Language<URI>;
-		project: ProjectContext;
-	}): void;
+	setup?(options: { project: ProjectContext }): void;
 }) {
-	const snapshots = new Map<monaco.worker.IMirrorModel, readonly [number, ts.IScriptSnapshot]>();
-	const language = createLanguage<URI>(
+	const getModelSnapshot = createModelSnapshotReader(workerContext);
+	const getScript = createScriptReader<URI>(
 		languagePlugins,
-		createUriMap(false),
 		uri => {
-			const model = workerContext.getMirrorModels().find(model => model.uri.toString() === uri.toString());
-			if (model) {
-				const cache = snapshots.get(model);
-				if (cache && cache[0] === model.version) {
-					return;
-				}
-				const text = model.getValue();
-				const snapshot: ts.IScriptSnapshot = {
-					getText: (start, end) => text.substring(start, end),
-					getLength: () => text.length,
-					getChangeRange: () => undefined,
-				};
-				snapshots.set(model, [model.version, snapshot]);
-				language.scripts.set(uri, snapshot);
-			}
-			else {
-				language.scripts.delete(uri);
-			}
+			const snapshot = getModelSnapshot(uri);
+			return snapshot && { id: uri, fileName: asFileName(uri), snapshot };
 		},
+		fileName => {
+			const model = workerContext.getMirrorModels().find(model => asFileName(URI.from(model.uri)) === fileName);
+			return model ? URI.from(model.uri) : URI.file(fileName);
+		},
+		createUriMap(false),
 	);
 	const project: ProjectContext = {};
-	setup?.({ language, project });
+	setup?.({ project });
 
 	return new WorkerLanguageService(
 		createLanguageService(
-			language,
+			getScript,
 			languageServicePlugins,
 			env,
 			project,
@@ -92,16 +76,13 @@ export function createTypeScriptWorkerLanguageService({
 		asFileName(uri: URI): string;
 	};
 	workerContext: monaco.worker.IWorkerContext<any>;
-	languagePlugins: LanguagePlugin<URI>[];
+	languagePlugins: LanguagePlugin[];
 	languageServicePlugins: LanguageServicePlugin[];
-	setup?(options: {
-		language: Language<URI>;
-		project: ProjectContext;
-	}): void;
+	setup?(options: { project: ProjectContext }): void;
 }) {
 	let projectVersion = 0;
 
-	const modelSnapshot = new WeakMap<monaco.worker.IMirrorModel, readonly [number, ts.IScriptSnapshot]>();
+	const getModelSnapshot = createModelSnapshotReader(workerContext);
 	const modelVersions = new Map<monaco.worker.IMirrorModel, number>();
 	const sys = createSys(
 		ts.sys,
@@ -114,53 +95,14 @@ export function createTypeScriptWorkerLanguageService({
 		},
 		uriConverter,
 	);
-	const language = createLanguage<URI>(
-		[
-			...languagePlugins,
-			{ getLanguageId: uri => resolveFileLanguageId(uri.path) },
-		],
-		createUriMap(sys.useCaseSensitiveFileNames),
-		(uri, includeFsFiles) => {
-			let snapshot: ts.IScriptSnapshot | undefined;
-
-			const model = workerContext.getMirrorModels().find(model => model.uri.toString() === uri.toString());
-			if (model) {
-				const cache = modelSnapshot.get(model);
-				if (cache && cache[0] === model.version) {
-					return cache[1];
-				}
-				const text = model.getValue();
-				modelSnapshot.set(model, [model.version, {
-					getText: (start, end) => text.substring(start, end),
-					getLength: () => text.length,
-					getChangeRange: () => undefined,
-				}]);
-				snapshot = modelSnapshot.get(model)?.[1];
-			}
-			else if (includeFsFiles) {
-				const cache = fsFileSnapshots.get(uri);
-				const fileName = uriConverter.asFileName(uri);
-				const modifiedTime = sys.getModifiedTime?.(fileName)?.valueOf();
-				if (!cache || cache[0] !== modifiedTime) {
-					if (sys.fileExists(fileName)) {
-						const text = sys.readFile(fileName);
-						const snapshot = text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined;
-						fsFileSnapshots.set(uri, [modifiedTime, snapshot]);
-					}
-					else {
-						fsFileSnapshots.set(uri, [modifiedTime, undefined]);
-					}
-				}
-				snapshot = fsFileSnapshots.get(uri)?.[1];
-			}
-
-			if (snapshot) {
-				language.scripts.set(uri, snapshot);
-			}
-			else {
-				language.scripts.delete(uri);
-			}
+	const getScript = createScriptReader<URI>(
+		languagePlugins,
+		uri => {
+			const snapshot = getModelSnapshot(uri) ?? getFileSnapshot(uri);
+			return snapshot && { id: uri, fileName: uriConverter.asFileName(uri), snapshot };
 		},
+		uriConverter.asUri,
+		createUriMap(sys.useCaseSensitiveFileNames),
 	);
 	const project: ProjectContext = {
 		typescript: {
@@ -170,8 +112,8 @@ export function createTypeScriptWorkerLanguageService({
 			...createLanguageServiceHost(
 				ts,
 				sys,
-				language,
-				s => uriConverter.asUri(s),
+				languagePlugins,
+				fileName => getScript(uriConverter.asUri(fileName)),
 				{
 					getCurrentDirectory() {
 						return sys.getCurrentDirectory();
@@ -200,16 +142,53 @@ export function createTypeScriptWorkerLanguageService({
 			),
 		},
 	};
-	setup?.({ language, project });
+	setup?.({ project });
 
 	return new WorkerLanguageService(
 		createLanguageService(
-			language,
+			getScript,
 			languageServicePlugins,
 			env,
 			project,
 		),
 	);
+
+	function getFileSnapshot(uri: URI) {
+		const cache = fsFileSnapshots.get(uri);
+		const fileName = uriConverter.asFileName(uri);
+		const modifiedTime = sys.getModifiedTime?.(fileName)?.valueOf();
+		if (!cache || cache[0] !== modifiedTime) {
+			const text = sys.fileExists(fileName) ? sys.readFile(fileName) : undefined;
+			fsFileSnapshots.set(uri, [modifiedTime, text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined]);
+		}
+		return fsFileSnapshots.get(uri)?.[1];
+	}
+}
+
+function asFileName(uri: URI) {
+	return uri.fsPath.replace(/\\/g, '/');
+}
+
+function createModelSnapshotReader(workerContext: monaco.worker.IWorkerContext<any>) {
+	const snapshots = new WeakMap<monaco.worker.IMirrorModel, readonly [version: number, ts.IScriptSnapshot]>();
+	return (uri: URI) => {
+		const model = workerContext.getMirrorModels().find(model => model.uri.toString() === uri.toString());
+		if (!model) {
+			return;
+		}
+		const cache = snapshots.get(model);
+		if (cache?.[0] === model.version) {
+			return cache[1];
+		}
+		const text = model.getValue();
+		const snapshot: ts.IScriptSnapshot = {
+			getText: (start, end) => text.substring(start, end),
+			getLength: () => text.length,
+			getChangeRange: () => undefined,
+		};
+		snapshots.set(model, [model.version, snapshot]);
+		return snapshot;
+	};
 }
 
 export interface UriComponents {

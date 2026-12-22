@@ -1,4 +1,4 @@
-import { isReferencesEnabled } from '@volar/language-core';
+import { getLinkedCodeMap, isReferencesEnabled } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -6,7 +6,7 @@ import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
 import {
-	type DocumentsAndMap,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getLinkedCodePositions,
 	getSourceRange,
@@ -58,19 +58,11 @@ export function register(context: LanguageServiceContext) {
 							range: { start: reference.range.start, end: reference.range.start },
 						});
 
-						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-						const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
-						const linkedCodeMap = virtualCode && sourceScript
-							? context.language.linkedCodeMaps.get(virtualCode)
-							: undefined;
+						const embedded = context.getEmbeddedDocument(URI.parse(reference.uri));
+						const linkedCodeMap = embedded && getLinkedCodeMap(embedded.code);
 
-						if (sourceScript && virtualCode && linkedCodeMap) {
-							const embeddedDocument = context.documents.get(
-								context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-								virtualCode.languageId,
-								virtualCode.snapshot,
-							);
+						if (embedded && linkedCodeMap) {
+							const embeddedDocument = embedded.document;
 							for (const linkedPos of getLinkedCodePositions(embeddedDocument, linkedCodeMap, reference.range.start)) {
 								if (recursiveChecker.has({ uri: embeddedDocument.uri, range: { start: linkedPos, end: linkedPos } })) {
 									continue;
@@ -92,23 +84,11 @@ export function register(context: LanguageServiceContext) {
 				const results: vscode.Location[] = [];
 
 				for (const reference of data) {
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(URI.parse(reference.uri));
 
-					if (sourceScript && virtualCode) {
-						const embeddedDocument = context.documents.get(
-							context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-							virtualCode.languageId,
-							virtualCode.snapshot,
-						);
-						for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-							const sourceDocument = context.documents.get(
-								sourceScript.id,
-								sourceScript.languageId,
-								sourceScript.snapshot,
-							);
-							const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					if (embedded) {
+						for (const docs of forEachMappedScript(context, embedded)) {
+							const [sourceDocument] = docs;
 							const range = getSourceRange(docs, reference.range, isReferencesEnabled);
 							if (range) {
 								results.push({

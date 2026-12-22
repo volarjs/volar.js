@@ -1,8 +1,8 @@
-import type { CodeMapping, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import type { CodeMapping, LanguagePlugin, SourceScript, VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
 
 const features = {
 	verification: true,
@@ -47,8 +47,8 @@ describe(`Test resolveCodeAction()`, () => {
 	it(`does not report Volar's internal document counter as the edit's document version`, async () => {
 		const uri = URI.parse('file:///a.test');
 
-		const languagePlugin: LanguagePlugin<URI> = {
-			getLanguageId: () => 'test',
+		const languagePlugin: LanguagePlugin = {
+			languages: { test: ['.test'] },
 			createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
 		};
 		const servicePlugin: LanguageServicePlugin = {
@@ -79,8 +79,8 @@ describe(`Test resolveCodeAction()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] }, {});
+		let script: SourceScript<URI> | undefined;
+		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		// Every edit to the file makes Volar hand out a fresh internal document, whose
 		// version counts up from 0 and has nothing to do with the version the client
@@ -88,7 +88,7 @@ describe(`Test resolveCodeAction()`, () => {
 		let text = 'a';
 		for (let i = 0; i < 3; i++) {
 			text += 'a';
-			language.scripts.set(uri, snapshotOf(text), 'test');
+			script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
 			await service.getCodeActions(uri, {
 				start: { line: 0, character: 0 },
 				end: { line: 0, character: 1 },

@@ -24,7 +24,7 @@ class KeptByState {}
 let created = 0;
 
 const plugin = {
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
 		? {
 			id: 'main',
@@ -39,7 +39,7 @@ const plugin = {
 		}
 		: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 };
@@ -52,25 +52,18 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	// Counting takes a full garbage collection, and before the first state there is nothing to count.
 	const kept = created++ ? ', states kept: ' + v8.queryObjects(KeptByState, { format: 'count' }) : '';
 	fs.writeSync(1, 'create ' + project + kept + '\\n');
-	return {
-		languagePlugins: [plugin],
-		setup(language) {
-			language.kept = new KeptByState();
-		},
-	};
+	return [{ ...plugin, kept: new KeptByState() }];
 });
 `;
 
 // Each state gets a language plugin of its own, named after its project and the order in which the states were created.
-// The runner reports when a plugin creates and disposes the code of a plugin file, and when that code is read after it
-// was disposed: a program reads it when it is created, and maps through it when it reports and emits.
-const disposeRunner = (typescriptPackage: string) => `
+// The runner reports when a plugin creates the code of a plugin file.
+const namedPluginRunner = (typescriptPackage: string) => `
 const fs = require('fs');
 const path = require('path');
 const ts = require(${JSON.stringify(require.resolve(typescriptPackage))});
 const { runTsc } = require(${JSON.stringify(require.resolve('../lib/quickstart/runTsc'))});
 
-const log = line => fs.writeSync(1, line + '\\n');
 let states = 0;
 
 runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
@@ -78,53 +71,35 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	extraExtensionsToRemove: [],
 }, (_ts, options) => {
 	const language = path.basename(path.dirname(options.options.configFilePath)) + ++states;
-	const disposed = new WeakSet();
 	return [{
-		getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+		languages: { vfile: ['.vfile'] },
 		createVirtualCode: (_fileName, languageId, snapshot) => {
 			if (languageId !== 'vfile') {
 				return;
 			}
-			log('create ' + language);
-			const mappings = [{
-				sourceOffsets: [0],
-				generatedOffsets: [0],
-				lengths: [snapshot.getLength()],
-				data: { verification: true },
-			}];
-			const read = value => {
-				if (disposed.has(code)) {
-					log('read after dispose ' + language);
-				}
-				return value;
-			};
-			const code = {
+			fs.writeSync(1, 'create ' + language + '\\n');
+			return {
 				id: 'main',
 				languageId: 'typescript',
-				get snapshot() {
-					return read(snapshot);
-				},
-				get mappings() {
-					return read(mappings);
-				},
+				snapshot,
+				mappings: [{
+					sourceOffsets: [0],
+					generatedOffsets: [0],
+					lengths: [snapshot.getLength()],
+					data: { verification: true },
+				}],
 			};
-			return code;
-		},
-		disposeVirtualCode: (_fileName, code) => {
-			disposed.add(code);
-			log('dispose ' + language);
 		},
 		typescript: {
-			extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+			extraFileExtensions: ['.vfile'],
 			getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 		},
 	}];
 });
 `;
 
-// What the dispose runner and tsc report, in order. tsc ends its lines with the new line of the system.
-const events = (stdout: string) =>
-	stdout.split(/\r?\n/).filter(line => /^(create|dispose|read after dispose) |: error TS/.test(line));
+// What the named plugins and tsc report, in order. tsc ends its lines with the new line of the system.
+const events = (stdout: string) => stdout.split(/\r?\n/).filter(line => /^create |: error TS/.test(line));
 
 const typeError = (project: string) =>
 	`${project}/comp.vfile(1,14): error TS2322: Type 'string' is not assignable to type 'number'.`;
@@ -186,11 +161,11 @@ describe.each(typescriptVersions)('runTsc with the projects of a solution on %s'
 		});
 	}
 
-	// A solution built by the dispose runner, of which every plugin file has a type error: a program reports it through
+	// A solution built with a plugin of each state, of which every plugin file has a type error: a program reports it through
 	// the code of the plugin file.
 	function createSolutionWithErrors(names: string[]) {
 		const root = createSolution(names);
-		fs.writeFileSync(`${root}/run.js`, disposeRunner(typescriptPackage));
+		fs.writeFileSync(`${root}/run.js`, namedPluginRunner(typescriptPackage));
 		for (const project of names) {
 			fs.writeFileSync(`${root}/${project}/comp.vfile`, `export const value: number = '${project}';\n`);
 		}
@@ -261,10 +236,9 @@ describe.each(typescriptVersions)('runTsc with the projects of a solution on %s'
 		expect(stdout.match(/^create .*$/gm)).toEqual(['create a', 'create b, states kept: 1']);
 	});
 
-	// A project that a one-off build has built is not built again, but its program reports and emits through the code
-	// of its language until the build goes on to the next project. A plugin may share that code with the language of
-	// the next project, which takes it over when its program is created; only then is the code disposed.
-	it('disposes the code of a built project once the program of the next one is created', { timeout: 60_000 }, () => {
+	// The state of a project is dropped once a one-off build has created its program, which then still reports and
+	// emits through the code of its language.
+	it('reports the errors of a project through the code of its own language', { timeout: 60_000 }, () => {
 		const root = createSolutionWithErrors(['a', 'b', 'c']);
 		const { stdout, stderr } = spawnSync(process.execPath, args(root), { cwd: root, encoding: 'utf8' });
 		expect(stderr).toBe('');
@@ -272,18 +246,16 @@ describe.each(typescriptVersions)('runTsc with the projects of a solution on %s'
 			'create a1',
 			typeError('a'),
 			'create b2',
-			'dispose a1',
 			typeError('b'),
 			'create c3',
-			'dispose b2',
 			typeError('c'),
 		]);
 	});
 
 	// In watch mode a project keeps its language while it is built again, until its config file changes and it is
-	// built with a new one. The program built before still uses the old language until the new program is created.
+	// built with a new one.
 	it(
-		'disposes the code of a project whose config file changed once its new program is created in watch mode',
+		'reports the errors of a project through a new language once its config file changed in watch mode',
 		{ timeout: 60_000 },
 		async () => {
 			const root = createSolutionWithErrors(['a', 'b']);
@@ -298,7 +270,6 @@ describe.each(typescriptVersions)('runTsc with the projects of a solution on %s'
 				'create b2',
 				typeError('b'),
 				'create a3',
-				'dispose a1',
 				typeError('a'),
 				typeError('b'),
 			]);

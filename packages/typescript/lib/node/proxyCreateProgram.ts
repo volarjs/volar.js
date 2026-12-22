@@ -1,10 +1,18 @@
-import { createLanguage, FileMap, type Language, type LanguagePlugin, type SourceScript } from '@volar/language-core';
+import { FileMap, type LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
-import { disposeGeneratedCode, resolveFileLanguageId } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
+import { getPluginDiagnostics } from './pluginDiagnostics';
+import {
+	createServiceScripts,
+	type ServiceScriptReader,
+	type ServiceScripts,
+	type SetupContext,
+	type TargetScript,
+} from './serviceScripts';
+import { transformDiagnostic } from './transform';
 import { transformEmittedFile } from './transformEmittedFile';
-import { fixupImpliedNodeFormatForFile } from './utils';
+import { createTextSnapshot, fixupImpliedNodeFormatForFile } from './utils';
 
 const arrayEqual = (a: readonly any[], b: readonly any[]) => {
 	if (a.length !== b.length) {
@@ -21,15 +29,14 @@ const arrayEqual = (a: readonly any[], b: readonly any[]) => {
 interface ProgramState {
 	rootNames: readonly string[];
 	options: ts.CompilerOptions;
-	languagePlugins: LanguagePlugin<string>[];
-	language: Language<string>;
-	// The source scripts of the language, with the code its plugins generated for them.
-	scripts: FileMap<SourceScript<string>>;
+	languagePlugins: LanguagePlugin[];
+	getTargetScript: (fileName: string) => TargetScript | undefined;
+	getServiceScript: ServiceScriptReader;
+	releaseUnusedFiles: ServiceScripts['releaseUnusedFiles'];
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
-	id: number;
 	// Added to the versions of the source files parsed from generated code. It changes when the options of the project
-	// are parsed again, as from a changed config file: its language may then generate other code for the same file.
+	// are parsed again, as from a changed config file: its plugins may then generate other code for the same file.
 	versionSuffix: string;
 }
 
@@ -38,29 +45,30 @@ const projectStateReleasers = new WeakMap<object, (isActiveProject: (configFileP
 export function proxyCreateProgram(
 	ts: typeof import('typescript'),
 	original: typeof ts['createProgram'],
-	create: (ts: typeof import('typescript'), options: ts.CreateProgramOptions) => LanguagePlugin<string>[] | {
-		languagePlugins: LanguagePlugin<string>[];
-		setup?(language: Language<string>): void;
+	create: (ts: typeof import('typescript'), options: ts.CreateProgramOptions) => LanguagePlugin[] | {
+		languagePlugins: LanguagePlugin[];
+		setup?(context: SetupContext): void;
 	},
 ) {
-	// The snapshot of the text of each file that a program or a language has read, kept as long as the text is the
-	// same, so that a language generates the code of a file again only when its text changes. It keeps no source
-	// file: one kept here would stay in memory as long as the proxy, with the code generated for it.
-	const sourceFileSnapshots = new FileMap<ts.IScriptSnapshot | undefined>(ts.sys.useCaseSensitiveFileNames);
-	// The source file parsed from the code generated for each source file read, and the id of the state whose language
-	// generated that code. A state created later, as after the config file of a project changes, parses the code its
-	// own language generates again only if it is not the same: the plugin options may have changed with the file.
-	const parsedSourceFiles = new WeakMap<ts.SourceFile, { stateId: number; sourceFile: ts.SourceFile | undefined }>();
+	// The snapshot of the text of each file that a program or a language plugin has read, kept as long as the text is
+	// the same, so that the code of a file is generated again only when its text changes. A project keeps the snapshots
+	// of the files that it uses: one kept here, or a source file, would stay in memory as long as the proxy.
+	const sourceFileSnapshots = new FileMap<WeakRef<ts.IScriptSnapshot> | undefined>(ts.sys.useCaseSensitiveFileNames);
+	// The files that were read for the program that is being created. A file that only a language plugin asks for is read
+	// again for each program: nothing else tells that it changed.
+	let readFiles: FileMap<true> | undefined;
+	// The source file parsed from the code generated for each source file read, and the number of the script that has that
+	// code. If it is generated again, as for a changed config file of the project, it is parsed again only if it is not the
+	// same. The compiler host can have a source file for longer than the project uses the script, and a `WeakRef` would
+	// keep the script until the end of the job, which is all of `tsc -b`.
+	const parsedSourceFiles = new WeakMap<ts.SourceFile, { script: number; sourceFile: ts.SourceFile | undefined }>();
+	const scriptNumbers = new WeakMap<TargetScript, number>();
+	let scriptCount = 0;
 	let stateCount = 0;
 
 	// Keyed by the canonical `configFilePath`, so the projects of a solution builder
 	// (`tsc -b`) don't evict each other's state; programs without one share a slot.
 	const states = new Map<string | undefined, ProgramState>();
-	// The scripts of the states dropped since a program was last created: the states of projects that are not built
-	// again, and states replaced after the options or root files of a project changed. A program created with one of
-	// them reports and emits through its language until the next program is created. Then their generated code is
-	// disposed, after the language of the new program could take over the code a plugin shares between languages.
-	const droppedScripts: FileMap<SourceScript<string>>[] = [];
 	// Bumped whenever a program's root files or options change. A kept module resolution
 	// cache may hold lookups that a file added or removed since then invalidates, so the
 	// other projects recreate theirs before they are built again.
@@ -87,7 +95,6 @@ export function proxyCreateProgram(
 			) {
 				if (state) {
 					fileSetVersion++;
-					droppedScripts.push(state.scripts);
 				}
 				state = createState(options, options.host, state);
 				states.set(stateKey, state);
@@ -97,11 +104,10 @@ export function proxyCreateProgram(
 				state.fileSetVersion = fileSetVersion;
 			}
 
-			const { languagePlugins, language, moduleResolutionCache, id: stateId, versionSuffix } = state;
+			const { languagePlugins, getTargetScript, getServiceScript, moduleResolutionCache, versionSuffix } = state;
 			const originalHost = options.host;
 			const pluginExtensions = languagePlugins
-				.map(plugin => plugin.typescript?.extraFileExtensions.map(({ extension }) => `.${extension}`) ?? [])
-				.flat();
+				.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
 
 			// TypeScript prefers `getSourceFileByPath` over `getSourceFile` when reusing an old
 			// program (e.g. `tsc --watch`), which would bypass the wrapper below.
@@ -118,22 +124,22 @@ export function proxyCreateProgram(
 					onError,
 					shouldCreateNewSourceFile,
 				);
+				readFiles?.set(fileName, true);
+				updateSnapshot(fileName, originalSourceFile?.text);
 				if (!originalSourceFile) {
-					sourceFileSnapshots.set(fileName, undefined);
 					return;
 				}
-				const snapshot = sourceFileSnapshots.get(fileName);
-				if (snapshot?.getText(0, snapshot.getLength()) !== originalSourceFile.text) {
-					sourceFileSnapshots.set(fileName, createSnapshot(originalSourceFile.text));
+				const targetScript = getTargetScript(fileName);
+				assert(!!targetScript, '!!targetScript');
+				let script = scriptNumbers.get(targetScript);
+				if (script === undefined) {
+					scriptNumbers.set(targetScript, script = ++scriptCount);
 				}
 				let parsed = parsedSourceFiles.get(originalSourceFile);
-				if (parsed?.stateId !== stateId) {
-					const sourceScript = language.scripts.get(fileName);
-					assert(!!sourceScript, '!!sourceScript');
+				if (parsed?.script !== script) {
 					let sourceFile: ts.SourceFile | undefined;
-					if (sourceScript.generated?.languagePlugin.typescript) {
-						const { getServiceScript, getExtraServiceScripts } = sourceScript.generated.languagePlugin.typescript;
-						const serviceScript = getServiceScript(sourceScript.generated.root);
+					if (targetScript.generated?.languagePlugin.typescript) {
+						const { serviceScript } = targetScript.generated;
 						if (serviceScript) {
 							const code = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
 							// Unless the plugin prevents it, the code is preceded by blank text as long as the source file.
@@ -164,16 +170,18 @@ export function proxyCreateProgram(
 								// @ts-expect-error
 								const { version } = originalSourceFile;
 								// @ts-expect-error
-								sourceFile.version = version !== undefined ? version + versionSuffix : version;
+								sourceFile.version = version !== undefined
+									? version + versionSuffix + getAssociatedVersion(targetScript)
+									: version;
 							}
 							// @ts-expect-error
 							originalSourceFile.scriptKind = serviceScript.scriptKind;
 						}
-						if (getExtraServiceScripts) {
+						if (targetScript.generated.languagePlugin.typescript.getExtraServiceScripts) {
 							console.warn('getExtraServiceScripts() is not available in this use case.');
 						}
 					}
-					parsed = { stateId, sourceFile };
+					parsed = { script, sourceFile };
 					parsedSourceFiles.set(originalSourceFile, parsed);
 				}
 				return parsed.sourceFile ?? originalSourceFile;
@@ -181,13 +189,18 @@ export function proxyCreateProgram(
 
 			if (pluginExtensions.length) {
 				options.options.allowArbitraryExtensions = true;
+				// As tsserver does for a project with such files. It is not set for nothing: TypeScript then reports no
+				// root file of an extension that nobody knows either.
+				if (hasUnsupportedRootFile(options, pluginExtensions)) {
+					options.options.allowNonTsExtensions = true;
+				}
 
 				const resolveModuleName = createResolveModuleName(
 					ts,
 					ts.sys.getFileSize,
 					originalHost,
-					language.plugins,
-					fileName => language.scripts.get(fileName),
+					languagePlugins,
+					fileName => getTargetScript(fileName)?.generated?.serviceScript?.extension,
 				);
 				const resolveModuleNameLiterals = originalHost.resolveModuleNameLiterals;
 				const resolveModuleNames = originalHost.resolveModuleNames;
@@ -285,13 +298,25 @@ export function proxyCreateProgram(
 				};
 			}
 
-			const program = Reflect.apply(target, thisArg, args) as ts.Program;
-
-			for (const scripts of droppedScripts.splice(0)) {
-				disposeGeneratedCode(scripts);
+			readFiles = new FileMap(ts.sys.useCaseSensitiveFileNames);
+			let program: ts.Program;
+			try {
+				program = Reflect.apply(target, thisArg, args);
 			}
+			finally {
+				readFiles = undefined;
+			}
+			const { getSourceFile } = program;
 
-			decorateProgram(language, program);
+			state.releaseUnusedFiles(fileName => !!getSourceFile(fileName));
+			decorateProgram(getServiceScript, program);
+
+			const { getSyntacticDiagnostics } = program;
+			program.getSyntacticDiagnostics = (sourceFile, cancellationToken) => [
+				...getSyntacticDiagnostics(sourceFile, cancellationToken),
+				...(sourceFile ? [sourceFile] : program.getSourceFiles())
+					.flatMap(({ fileName }) => getPluginDiagnostics(ts, getTargetScript(fileName))),
+			];
 
 			// Every emitted file is written through the callback given to `emit` or, without one, the host's
 			// `writeFile`; the source maps of plugin files are mapped back to them on the way.
@@ -301,7 +326,15 @@ export function proxyCreateProgram(
 				emit(
 					targetSourceFile,
 					(fileName, text, writeByteOrderMark, onError, sourceFiles, data) => {
-						text = transformEmittedFile(ts, language, fileName, text, sourceFiles);
+						text = transformEmittedFile(ts, getServiceScript, fileName, text, sourceFiles);
+						// The errors of a declaration file. A builder program tells also by their positions whether what other files
+						// see of a file changed. They are replaced in place: TypeScript reads what a callback sets on this object.
+						const output = data as { diagnostics?: ts.DiagnosticWithLocation[] } | undefined;
+						if (output?.diagnostics) {
+							output.diagnostics = output.diagnostics
+								.map(d => transformDiagnostic(getServiceScript, d, program, true))
+								.filter(d => !!d);
+						}
 						if (writeFile) {
 							writeFile(fileName, text, writeByteOrderMark, onError, sourceFiles, data);
 						}
@@ -316,6 +349,33 @@ export function proxyCreateProgram(
 		},
 	});
 
+	/** Whether TypeScript would refuse a root file for its extension that a plugin has code for. */
+	function hasUnsupportedRootFile({ rootNames, options }: ts.CreateProgramOptions, pluginExtensions: string[]) {
+		const hasExtension = (fileName: string, extensions: readonly string[]) =>
+			extensions.some(extension => fileName.endsWith(extension));
+		const pluginFiles = rootNames.filter(fileName => hasExtension(fileName, pluginExtensions));
+		if (!pluginFiles.length) {
+			return false;
+		}
+		// `runTsc` adds extensions to the code of tsc: TypeScript is asked for them, by what it looks for in a directory.
+		let supportedExtensions: readonly string[] = [];
+		ts.parseJsonSourceFileConfigFileContent(
+			ts.parseJsonText('tsconfig.json', '{}'),
+			{
+				useCaseSensitiveFileNames: true,
+				fileExists: () => false,
+				readFile: () => undefined,
+				readDirectory(_path, extensions) {
+					supportedExtensions = extensions;
+					return [];
+				},
+			},
+			'/',
+			options,
+		);
+		return pluginFiles.some(fileName => !hasExtension(fileName, supportedExtensions));
+	}
+
 	// A state outlives the programs built with it, so it is created outside the scope of a program: a function
 	// created in that scope keeps all of it, the program included.
 	function createState(
@@ -327,42 +387,33 @@ export function proxyCreateProgram(
 		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
 		const created = create(ts, options);
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
-		const scripts = new FileMap<SourceScript<string>>(ts.sys.useCaseSensitiveFileNames);
-		const language = createLanguage<string>(
-			[
-				...languagePlugins,
-				{ getLanguageId: resolveFileLanguageId },
-			],
-			scripts,
-			(fileName, includeFsFiles) => {
-				if (includeFsFiles && !sourceFileSnapshots.has(fileName)) {
-					const sourceFileText = host.readFile(fileName);
-					sourceFileSnapshots.set(
-						fileName,
-						sourceFileText !== undefined ? createSnapshot(sourceFileText) : undefined,
-					);
+		const { getScript, getServiceScript, getTargetScript, releaseUnusedFiles } = createServiceScripts(
+			languagePlugins,
+			fileName => {
+				if (sourceFileSnapshots.has(fileName) && (!readFiles || readFiles.has(fileName))) {
+					const ref = sourceFileSnapshots.get(fileName);
+					const snapshot = ref?.deref();
+					if (snapshot || !ref) {
+						return snapshot;
+					}
 				}
-				const snapshot = sourceFileSnapshots.get(fileName);
-				if (snapshot) {
-					language.scripts.set(fileName, snapshot);
-				}
-				else {
-					language.scripts.delete(fileName);
-				}
+				readFiles?.set(fileName, true);
+				return updateSnapshot(fileName, host.readFile(fileName));
 			},
+			ts.sys.useCaseSensitiveFileNames,
 		);
 		if ('setup' in created) {
-			created.setup?.(language);
+			created.setup?.({ getScript, getServiceScript });
 		}
 		return {
 			rootNames: options.rootNames,
 			options: options.options,
 			languagePlugins,
-			language,
-			scripts,
+			getTargetScript,
+			getServiceScript,
+			releaseUnusedFiles,
 			moduleResolutionCache,
 			fileSetVersion,
-			id,
 			versionSuffix: !replaced
 				? ''
 				: replaced.options !== options.options
@@ -371,15 +422,37 @@ export function proxyCreateProgram(
 		};
 	}
 
+	function updateSnapshot(fileName: string, text: string | undefined) {
+		let snapshot = sourceFileSnapshots.get(fileName)?.deref();
+		if (text === undefined) {
+			snapshot = undefined;
+		}
+		else if (snapshot?.getText(0, snapshot.getLength()) !== text) {
+			snapshot = createTextSnapshot(text);
+		}
+		sourceFileSnapshots.set(fileName, snapshot && new WeakRef(snapshot));
+		return snapshot;
+	}
+
+	// For the build info too: the next build has to know whether the files that the code was generated from too are the same.
+	function getAssociatedVersion({ associatedScripts }: TargetScript) {
+		if (!associatedScripts.size) {
+			return '';
+		}
+		const texts = [...associatedScripts.values()].map(script =>
+			script?.snapshot.getText(0, script.snapshot.getLength())
+		);
+		return `:${ts.sys.createHash!(JSON.stringify(texts))}`;
+	}
+
 	function createModuleResolutionCache(host: ts.CompilerHost, options: ts.CompilerOptions) {
 		return ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options);
 	}
 
 	projectStateReleasers.set(proxy, isActiveProject => {
-		for (const [key, state] of states) {
+		for (const key of states.keys()) {
 			if (key !== undefined && !isActiveProject(key)) {
 				states.delete(key);
-				droppedScripts.push(state.scripts);
 			}
 		}
 	});
@@ -390,22 +463,12 @@ export function proxyCreateProgram(
 /**
  * Drops the state kept for projects that the solution builder will not build again.
  * `isActiveProject` receives the canonical path of a project's config file.
- * The code generated for the files of a dropped project is disposed once the next program is created.
  */
 export function releaseRemovedProjects(
 	createProgram: object,
 	isActiveProject: (configFilePath: string) => boolean,
 ) {
 	projectStateReleasers.get(createProgram)?.(isActiveProject);
-}
-
-// Snapshots are kept as long as the proxy, so they are created outside the scope of a program, with their text only.
-function createSnapshot(text: string): ts.IScriptSnapshot {
-	return {
-		getChangeRange: () => undefined,
-		getLength: () => text.length,
-		getText: (start, end) => text.substring(start, end),
-	};
 }
 
 function assert(condition: unknown, message: string): asserts condition {

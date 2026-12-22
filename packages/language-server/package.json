@@ -1,6 +1,6 @@
 {
 	"name": "@volar/language-server",
-	"version": "2.4.36",
+	"version": "2.5.0-alpha.1",
 	"license": "MIT",
 	"files": [
 		"**/*.js",
@@ -12,13 +12,13 @@
 		"directory": "packages/language-server"
 	},
 	"dependencies": {
-		"@volar/language-core": "2.4.36",
-		"@volar/language-service": "2.4.36",
-		"@volar/typescript": "2.4.36",
+		"@volar/language-core": "2.5.0-alpha.1",
+		"@volar/language-service": "2.5.0-alpha.1",
+		"@volar/typescript": "2.5.0-alpha.1",
 		"path-browserify": "^1.0.1",
 		"request-light": "^0.7.0",
 		"vscode-languageserver": "^9.0.1",
-		"vscode-languageserver-protocol": "^3.17.5",
+		"vscode-languageserver-protocol": "~3.17.5",
 		"vscode-languageserver-textdocument": "^1.0.11",
 		"vscode-uri": "^3.0.8"
 	},

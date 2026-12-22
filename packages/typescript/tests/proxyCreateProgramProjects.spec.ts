@@ -7,10 +7,10 @@ import * as ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { proxyCreateProgram, releaseRemovedProjects } from '../lib/node/proxyCreateProgram';
 
-const plugin: LanguagePlugin<string> = {
-	getLanguageId: () => undefined,
+const plugin: LanguagePlugin = {
+	languages: { vfile: ['.vfile'] },
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: () => undefined,
 	},
 };
@@ -81,9 +81,9 @@ const ts = require(${JSON.stringify(require.resolve('typescript'))});
 const { proxyCreateProgram } = require(${JSON.stringify(require.resolve('../lib/node/proxyCreateProgram'))});
 
 const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
-	getLanguageId: () => undefined,
+	languages: { vfile: ['.vfile'] },
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: () => undefined,
 	},
 }]);
@@ -131,12 +131,12 @@ const { proxyCreateProgram } = require(${JSON.stringify(require.resolve('../lib/
 
 const dir = ${JSON.stringify(`${root}/own-files`)};
 const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
-	getLanguageId: fileName => fileName.endsWith('.vfile') ? 'vfile' : undefined,
+	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
 		? { id: 'main', languageId: 'typescript', snapshot, mappings: [] }
 		: undefined,
 	typescript: {
-		extraFileExtensions: [{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }],
+		extraFileExtensions: ['.vfile'],
 		getServiceScript: root => ({ code: root, extension: '.ts', scriptKind: ts.ScriptKind.TS }),
 	},
 }]);

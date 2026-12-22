@@ -1,5 +1,6 @@
 import type { CodeMapping, VirtualCode } from '@volar/language-core';
 import { createUriMap } from '@volar/language-service';
+import { forEachMappedScript } from '@volar/language-service/lib/utils/featureWorkers';
 import type * as ts from 'typescript';
 import { URI } from 'vscode-uri';
 import {
@@ -38,7 +39,7 @@ export function register(server: LanguageServerState) {
 				return;
 			}
 			const documentUri = URI.parse(document.uri);
-			const sourceScript = languageService.context.language.scripts.get(documentUri);
+			const sourceScript = languageService.context.getScript(documentUri);
 			if (sourceScript?.generated) {
 				return prune(sourceScript.generated.root);
 			}
@@ -67,15 +68,15 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const sourceScript = languageService.context.language.scripts.get(URI.parse(params.fileUri));
-			const virtualCode = sourceScript?.generated?.embeddedCodes.get(params.virtualCodeId);
-			if (virtualCode) {
+			const { context } = languageService;
+			const embedded = context.getEmbeddedDocument(context.encodeEmbeddedDocumentUri(uri, params.virtualCodeId));
+			if (embedded) {
 				const mappings: Record<string, CodeMapping[]> = {};
-				for (const [sourceScript, map] of languageService.context.language.maps.forEach(virtualCode)) {
-					mappings[sourceScript.id.toString()] = map.mappings;
+				for (const [sourceDocument, , map] of forEachMappedScript(context, embedded)) {
+					mappings[sourceDocument.uri] = map.mappings;
 				}
 				return {
-					content: virtualCode.snapshot.getText(0, virtualCode.snapshot.getLength()),
+					content: embedded.document.getText(),
 					mappings,
 				};
 			}

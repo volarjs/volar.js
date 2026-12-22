@@ -1,4 +1,4 @@
-import { type CodeInformation, isCompletionEnabled, type SourceScript, type VirtualCode } from '@volar/language-core';
+import { type CodeInformation, isCompletionEnabled } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -7,6 +7,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import {
 	type DocumentsAndMap,
 	forEachEmbeddedDocument,
+	forEachMappedScript,
 	getGeneratedPositions,
 	getSourceRange,
 } from '../utils/featureWorkers';
@@ -19,11 +20,11 @@ export interface ServiceCompletionData {
 	embeddedDocumentUri: string | undefined;
 }
 
-export function register(context: LanguageServiceContext) {
+interface State {
 	// The result of the most recently started request that finished without
 	// being cancelled: what a TriggerForIncompleteCompletions request refreshes.
 	// Only a finished request writes it; a request reads and fills its own result.
-	let lastResult: {
+	lastResult?: {
 		uri: URI;
 		order: number;
 		results: {
@@ -31,9 +32,16 @@ export function register(context: LanguageServiceContext) {
 			plugin: LanguageServicePluginInstance;
 			list: vscode.CompletionList | undefined | null;
 		}[];
-	} | undefined;
-	let started = 0;
+	};
+	started: number;
+}
 
+/** What the requests of a language service keep for the ones after them. */
+export function createState(): State {
+	return { started: 0 };
+}
+
+export function register(context: LanguageServiceContext, state = createState()) {
 	return async (
 		uri: URI,
 		position: vscode.Position,
@@ -42,22 +50,14 @@ export function register(context: LanguageServiceContext) {
 		},
 		token = NoneCancellationToken,
 	) => {
-		const currentResult: NonNullable<typeof lastResult> = {
+		const currentResult: NonNullable<State['lastResult']> = {
 			uri,
-			order: ++started,
+			order: ++state.started,
 			results: [],
 		};
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-		let sourceScript: SourceScript<URI> | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			sourceScript = context.language.scripts.get(uri);
-			langaugeIdAndSnapshot = sourceScript;
-		}
+		const embedded = context.getEmbeddedDocument(uri);
+		const sourceScript = embedded ? undefined : context.getScript(uri);
+		const langaugeIdAndSnapshot = embedded?.code ?? sourceScript;
 		if (!langaugeIdAndSnapshot) {
 			return {
 				isIncomplete: false,
@@ -67,9 +67,9 @@ export function register(context: LanguageServiceContext) {
 
 		if (
 			completionContext?.triggerKind === 3 satisfies typeof vscode.CompletionTriggerKind.TriggerForIncompleteCompletions
-			&& lastResult?.uri.toString() === uri.toString()
+			&& state.lastResult?.uri.toString() === uri.toString()
 		) {
-			currentResult.results = lastResult.results.map(cacheData => ({ ...cacheData }));
+			currentResult.results = state.lastResult.results.map(cacheData => ({ ...cacheData }));
 			for (const cacheData of currentResult.results) {
 				if (token.isCancellationRequested) {
 					break;
@@ -81,26 +81,14 @@ export function register(context: LanguageServiceContext) {
 				const pluginIndex = context.plugins.findIndex(plugin => plugin[1] === cacheData.plugin);
 
 				if (cacheData.embeddedDocumentUri) {
-					const decoded = context.decodeEmbeddedDocumentUri(cacheData.embeddedDocumentUri);
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(cacheData.embeddedDocumentUri);
 
-					if (!sourceScript || !virtualCode) {
+					if (!embedded) {
 						continue;
 					}
 
-					const embeddedDocument = context.documents.get(
-						context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-						virtualCode.languageId,
-						virtualCode.snapshot,
-					);
-					for (const [sourceScript, map] of context.language.maps.forEach(virtualCode)) {
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					for (const docs of forEachMappedScript(context, embedded)) {
+						const [, embeddedDocument] = docs;
 
 						for (const mapped of getGeneratedPositions(docs, position, data => isCompletionEnabled(data))) {
 							if (!cacheData.plugin.provideCompletionItems) {
@@ -300,8 +288,8 @@ export function register(context: LanguageServiceContext) {
 			}
 		}
 
-		if (!token.isCancellationRequested && (!lastResult || currentResult.order > lastResult.order)) {
-			lastResult = currentResult;
+		if (!token.isCancellationRequested && (!state.lastResult || currentResult.order > state.lastResult.order)) {
+			state.lastResult = currentResult;
 		}
 
 		return combineCompletionList(currentResult.results.map(cacheData => cacheData.list));

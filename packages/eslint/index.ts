@@ -1,7 +1,9 @@
 import {
-	createLanguage,
+	assertLanguagePlugins,
+	createSourceScript,
 	FileMap,
 	forEachEmbeddedCode,
+	getMapper,
 	isDiagnosticsEnabled,
 	type LanguagePlugin,
 	type SourceScript,
@@ -13,7 +15,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 const windowsPath = /\\/g;
 
 export function createProcessor(
-	languagePlugins: LanguagePlugin<string>[],
+	languagePlugins: LanguagePlugin[],
 	caseSensitive: boolean,
 	extensionsMap: Record<string, string> = {
 		'javascript': '.js',
@@ -35,7 +37,7 @@ export function createProcessor(
 	},
 	supportsAutofix = true,
 ): Linter.Processor {
-	const language = createLanguage<string>(languagePlugins, new FileMap(caseSensitive), () => {});
+	assertLanguagePlugins(languagePlugins);
 	const documents = new FileMap<{
 		sourceScript: SourceScript<string>;
 		sourceDocument: TextDocument;
@@ -47,18 +49,22 @@ export function createProcessor(
 		preprocess(text, filename) {
 			filename = filename.replace(windowsPath, '/');
 			const files: Linter.ProcessorFile[] = [];
-			const sourceScript = language.scripts.set(filename, {
-				getLength() {
-					return text.length;
-				},
-				getText(start, end) {
-					return text.substring(start, end);
-				},
-				getChangeRange() {
-					return undefined;
+			const sourceScript = createSourceScript(languagePlugins, {
+				id: filename,
+				fileName: filename,
+				snapshot: {
+					getLength() {
+						return text.length;
+					},
+					getText(start, end) {
+						return text.substring(start, end);
+					},
+					getChangeRange() {
+						return undefined;
+					},
 				},
 			});
-			if (sourceScript?.generated) {
+			if (sourceScript.generated) {
 				const codes = [];
 				const embeddedDocuments = [];
 				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
@@ -98,7 +104,7 @@ export function createProcessor(
 				const { sourceScript, codes, sourceDocument, embeddedDocuments } = docs;
 				for (let i = 0; i < messagesArr.length; i++) {
 					const code = codes[i];
-					const map = language.maps.get(code, sourceScript);
+					const map = getMapper(sourceScript, code);
 					if (!map) {
 						messagesArr[i].length = 0;
 						continue;

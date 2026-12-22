@@ -1,263 +1,227 @@
 export { Mapping, SourceMap } from '@volar/source-map';
 export * from './lib/editor';
 export * from './lib/linkedCodeMap';
+export * from './lib/maps';
 export * from './lib/types';
 export * from './lib/utils';
 
-import { SourceMap } from '@volar/source-map';
-import { LinkedCodeMap } from './lib/linkedCodeMap';
 import type {
 	CodegenContext,
-	IScriptSnapshot,
-	Language,
 	LanguagePlugin,
-	Mapper,
-	MapperFactory,
+	ScriptInput,
+	ScriptVersion,
 	SourceScript,
 	VirtualCode,
 } from './lib/types';
+import { resolveFileLanguageId } from './lib/utils';
 
-export const defaultMapperFactory: MapperFactory = mappings => new SourceMap(mappings);
+const noScripts: ReadonlyMap<string, never> = new Map<string, never>();
 
-export function createLanguage<T>(
-	plugins: LanguagePlugin<T>[],
-	scriptRegistry: Map<T, SourceScript<T>>,
-	sync: (id: T, includeFsFiles: boolean, shouldRegister: boolean) => void,
-	onAssociationDirty?: (targetId: T) => void,
-) {
-	const virtualCodeToSourceScriptMap = new WeakMap<VirtualCode, SourceScript<T>>();
-	const virtualCodeToSourceMap = new WeakMap<IScriptSnapshot, WeakMap<IScriptSnapshot, Mapper>>();
-	const virtualCodeToLinkedCodeMap = new WeakMap<IScriptSnapshot, [IScriptSnapshot, LinkedCodeMap | undefined]>();
-	const language: Language<T> = {
-		mapperFactory: defaultMapperFactory,
-		plugins,
-		scripts: {
-			fromVirtualCode(virtualCode) {
-				return virtualCodeToSourceScriptMap.get(virtualCode)!;
-			},
-			get(id, includeFsFiles = true, shouldRegister = false) {
-				sync(id, includeFsFiles, shouldRegister);
-				const result = scriptRegistry.get(id);
-				// The sync function provider may not always call the set function due to caching, so it is necessary to explicitly check isAssociationDirty.
-				if (result?.isAssociationDirty) {
-					this.set(id, result.snapshot, result.languageId);
-				}
-				return scriptRegistry.get(id);
-			},
-			set(id, snapshot, languageId, _plugins = plugins) {
-				const scriptPlugins = filterPluginsByExtension(id, plugins);
-				if (!languageId) {
-					for (const plugin of scriptPlugins) {
-						languageId = plugin.getLanguageId?.(id);
-						if (languageId) {
-							break;
-						}
-					}
-				}
-				if (!languageId) {
-					console.warn(`languageId not found for ${String(id)}`);
-					return;
-				}
-				let associatedOnly = false;
-				for (const plugin of scriptPlugins) {
-					if (plugin.isAssociatedFileOnly?.(id, languageId)) {
-						associatedOnly = true;
-						break;
-					}
-				}
-				if (scriptRegistry.has(id)) {
-					const sourceScript = scriptRegistry.get(id)!;
-					if (sourceScript.languageId !== languageId || sourceScript.associatedOnly !== associatedOnly) {
-						this.delete(id);
-						triggerTargetsDirty(sourceScript);
-						return this.set(id, snapshot, languageId);
-					}
-					else if (associatedOnly) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
-						}
-					}
-					else if (sourceScript.isAssociationDirty || sourceScript.snapshot !== snapshot) {
-						if (sourceScript.snapshot !== snapshot) {
-							sourceScript.snapshot = snapshot;
-							triggerTargetsDirty(sourceScript);
-						}
-						const codegenCtx = prepareCreateVirtualCode(sourceScript);
-						if (sourceScript.generated) {
-							const { updateVirtualCode, createVirtualCode } = sourceScript.generated.languagePlugin;
-							const newVirtualCode = updateVirtualCode
-								? updateVirtualCode(id, sourceScript.generated.root, snapshot, codegenCtx)
-								: createVirtualCode?.(id, languageId, snapshot, codegenCtx);
-							if (newVirtualCode) {
-								sourceScript.generated.root = newVirtualCode;
-								sourceScript.generated.embeddedCodes.clear();
-								for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-									virtualCodeToSourceScriptMap.set(code, sourceScript);
-									sourceScript.generated.embeddedCodes.set(code.id, code);
-								}
-								return sourceScript;
-							}
-							else {
-								this.delete(id);
-								return;
-							}
-						}
-					}
-					else {
-						// not changed
-						return sourceScript;
-					}
-				}
-				else {
-					// created
-					const sourceScript: SourceScript<T> = {
-						id: id,
-						languageId,
-						snapshot,
-						associatedIds: new Set(),
-						targetIds: new Set(),
-						associatedOnly,
-					};
-					scriptRegistry.set(id, sourceScript);
-					if (associatedOnly) {
-						return sourceScript;
-					}
-					for (const languagePlugin of filterPluginsByExtension(id, _plugins)) {
-						const virtualCode = languagePlugin.createVirtualCode?.(
-							id,
-							languageId,
-							snapshot,
-							prepareCreateVirtualCode(sourceScript),
-						);
-						if (virtualCode) {
-							sourceScript.generated = {
-								root: virtualCode,
-								languagePlugin,
-								embeddedCodes: new Map(),
-							};
-							for (const code of forEachEmbeddedCode(virtualCode)) {
-								virtualCodeToSourceScriptMap.set(code, sourceScript);
-								sourceScript.generated.embeddedCodes.set(code.id, code);
-							}
-							break;
-						}
-					}
-
-					return sourceScript;
-				}
-			},
-			delete(id) {
-				const sourceScript = scriptRegistry.get(id);
-				if (sourceScript) {
-					sourceScript.generated?.languagePlugin.disposeVirtualCode?.(id, sourceScript.generated.root);
-					scriptRegistry.delete(id);
-					triggerTargetsDirty(sourceScript);
-				}
-			},
-		},
-		maps: {
-			get(virtualCode, sourceScript) {
-				let mapCache = virtualCodeToSourceMap.get(virtualCode.snapshot);
-				if (!mapCache) {
-					virtualCodeToSourceMap.set(
-						virtualCode.snapshot,
-						mapCache = new WeakMap(),
-					);
-				}
-				if (!mapCache.has(sourceScript.snapshot)) {
-					const mappings = virtualCode.associatedScriptMappings?.get(sourceScript.id) ?? virtualCode.mappings;
-					mapCache.set(
-						sourceScript.snapshot,
-						language.mapperFactory(mappings),
-					);
-				}
-				return mapCache.get(sourceScript.snapshot)!;
-			},
-			*forEach(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
-				yield [
-					sourceScript,
-					this.get(virtualCode, sourceScript),
-				];
-				if (virtualCode.associatedScriptMappings) {
-					for (const [relatedScriptId] of virtualCode.associatedScriptMappings) {
-						const relatedSourceScript = scriptRegistry.get(relatedScriptId as T);
-						if (relatedSourceScript) {
-							yield [
-								relatedSourceScript,
-								this.get(virtualCode, relatedSourceScript),
-							];
-						}
-					}
-				}
-			},
-		},
-		linkedCodeMaps: {
-			get(virtualCode) {
-				const sourceScript = virtualCodeToSourceScriptMap.get(virtualCode)!;
-				let mapCache = virtualCodeToLinkedCodeMap.get(virtualCode.snapshot);
-				if (mapCache?.[0] !== sourceScript.snapshot) {
-					virtualCodeToLinkedCodeMap.set(
-						virtualCode.snapshot,
-						mapCache = [
-							sourceScript.snapshot,
-							virtualCode.linkedCodeMappings
-								? new LinkedCodeMap(virtualCode.linkedCodeMappings)
-								: undefined,
-						],
-					);
-				}
-				return mapCache[1];
-			},
-		},
-	};
-
-	return language;
-
-	function triggerTargetsDirty(sourceScript: SourceScript<T>) {
-		sourceScript.targetIds.forEach(id => {
-			const sourceScript = scriptRegistry.get(id);
-			if (sourceScript) {
-				sourceScript.isAssociationDirty = true;
-				onAssociationDirty?.(sourceScript.id);
-			}
-		});
-	}
-
-	function prepareCreateVirtualCode(sourceScript: SourceScript<T>): CodegenContext<T> {
-		for (const id of sourceScript.associatedIds) {
-			scriptRegistry.get(id)?.targetIds.delete(sourceScript.id);
+/**
+ * The function that gives the current version of a script, for a host that keeps the versions in `scripts`.
+ *
+ * `read` gives what a script is now, from the documents of the host. A script is generated again only when that, or what
+ * `read` gives of a script associated with it, has changed.
+ *
+ * `asId` gives the ID that the host has for a file name: a language plugin asks for associated scripts by file name.
+ *
+ * The last version of a script stays in `scripts` until it is read again: the host deletes a file from there that it is done
+ * with, as one that was closed.
+ */
+export function createScriptReader<T>(
+	plugins: LanguagePlugin[],
+	read: (id: T) => ScriptInput<T> | undefined,
+	asId: (fileName: string) => T,
+	scripts: Map<T, SourceScript<T>>,
+): (id: T) => SourceScript<T> | undefined {
+	assertLanguagePlugins(plugins);
+	const readFile = (fileName: string) => read(asId(fileName));
+	return id => {
+		const input = read(id);
+		const script = input && createSourceScript(plugins, input, readFile, scripts.get(id));
+		if (script) {
+			scripts.set(id, script);
 		}
-		sourceScript.associatedIds.clear();
-		sourceScript.isAssociationDirty = false;
-		return {
-			getAssociatedScript(id) {
-				sync(id, true, true);
-				const relatedSourceScript = scriptRegistry.get(id);
-				if (relatedSourceScript) {
-					relatedSourceScript.targetIds.add(sourceScript.id);
-					sourceScript.associatedIds.add(relatedSourceScript.id);
-				}
-				return relatedSourceScript;
-			},
-		};
+		else {
+			scripts.delete(id);
+		}
+		return script;
+	};
+}
+
+/**
+ * For a host that is given language plugins: throws if one of them has no `languages`, as one that is written for an earlier
+ * version. It would never be asked for a file, and nobody would be told why.
+ */
+export function assertLanguagePlugins(plugins: LanguagePlugin[]) {
+	// The types say that it is there: the plugin may have been written against others.
+	const index = plugins.findIndex(({ languages }) => !(languages as LanguagePlugin['languages'] | undefined));
+	if (index >= 0) {
+		throw new Error(
+			`Language plugin ${index + 1} of ${plugins.length} has no "languages": it is written for Volar 2.4 and needs `
+				+ `an update, see https://github.com/volarjs/volar.js/blob/master/MIGRATION.md#language-plugins`,
+		);
 	}
 }
 
-function filterPluginsByExtension<T>(id: T, plugins: LanguagePlugin<T>[]) {
-	const fileName = String(id);
-	let longestExtension: string | undefined;
-	for (const plugin of plugins) {
-		for (const extension of plugin.extensions ?? []) {
-			if (fileName.endsWith(extension) && extension.length > (longestExtension?.length ?? -1)) {
-				longestExtension = extension;
+/**
+ * Makes a version of a script, with the code that the first plugin to take it generates.
+ *
+ * `readFile` gives the scripts that a plugin asks for to generate the code from them too.
+ *
+ * `old` is an earlier version of the same script, made with the same plugins, if the host kept one. It only saves time: it
+ * is returned itself if nothing changed since, and else given to the plugin that generated it.
+ */
+export function createSourceScript<T>(
+	plugins: LanguagePlugin[],
+	input: ScriptInput<T>,
+	readFile?: (fileName: string) => ScriptInput<T> | undefined,
+	old?: SourceScript<T>,
+): SourceScript<T> {
+	if (old && isUpToDate(old, plugins, input, readFile)) {
+		return old;
+	}
+	const { snapshot } = input;
+	const { id, fileName } = old ?? input;
+	const listedId = findListedId(plugins, input);
+	const script = {
+		...resolveVersion(plugins, input),
+		id,
+		fileName,
+		associatedOnly: false,
+		associatedScripts: noScripts,
+	};
+	if (listedId === undefined) {
+		return script;
+	}
+	const languagePlugins = findLanguagePlugins(plugins, input.fileName, listedId);
+	if (languagePlugins.some(plugin => plugin.isAssociatedFileOnly?.(fileName, listedId))) {
+		return { ...script, languageId: listedId, associatedOnly: true };
+	}
+	// Also what is not there, and what a plugin asked for that then took nothing: the result depends on all of them.
+	const associatedScripts = new Map<string, ScriptVersion<T> | undefined>();
+	const ctx: CodegenContext = {
+		getAssociatedScript(fileName) {
+			const input = readFile?.(fileName);
+			const associated = input && resolveVersion(plugins, input);
+			associatedScripts.set(fileName, associated);
+			return associated;
+		},
+	};
+	for (const languagePlugin of languagePlugins) {
+		const root = languagePlugin.createVirtualCode?.(
+			fileName,
+			listedId,
+			snapshot,
+			ctx,
+			old?.generated?.languagePlugin === languagePlugin && old.languageId === listedId
+				? old.generated.root
+				: undefined,
+		);
+		if (root) {
+			return {
+				...script,
+				languageId: listedId,
+				associatedScripts,
+				generated: { root, languagePlugin, embeddedCodes: getEmbeddedCodes(root) },
+			};
+		}
+	}
+	return { ...script, associatedScripts };
+}
+
+/**
+ * Whether `createSourceScript`, given `script` as the old version, returns it itself: nothing that it was made from changed.
+ */
+export function isUpToDate<T>(
+	script: Omit<SourceScript<T>, 'generated'> & { generated?: unknown },
+	plugins: LanguagePlugin[],
+	input: ScriptInput<T>,
+	readFile?: (fileName: string) => ScriptInput<T> | undefined,
+): boolean {
+	const isTaken = script.generated || script.associatedOnly;
+	return script.snapshot === input.snapshot
+		&& script.languageId === (isTaken ? findListedId(plugins, input) : resolveVersion(plugins, input).languageId)
+		&& [...script.associatedScripts].every(([associatedFileName, associated]) => {
+			const input = readFile?.(associatedFileName);
+			return input && associated
+				? associated.snapshot === input.snapshot
+					&& associated.languageId === resolveVersion(plugins, input).languageId
+				: !input && !associated;
+		});
+}
+
+/** With the language that a script has if no plugin takes it. An editor also has IDs that no plugin lists, as `jsonc`. */
+function resolveVersion<T>(plugins: LanguagePlugin[], input: ScriptInput<T>): ScriptVersion<T> {
+	const { id, fileName, snapshot } = input;
+	const languageId = input.languageId ?? findListedId(plugins, input) ?? resolveFileLanguageId(fileName) ?? 'plaintext';
+	return { id, fileName, languageId, snapshot };
+}
+
+/**
+ * The language as which the plugins are given a script: the one that the host gives, if a plugin lists it, else the one that
+ * is listed with the longest extension that the file name has.
+ */
+function findListedId(plugins: LanguagePlugin[], { fileName, languageId }: ScriptInput): string | undefined {
+	if (languageId !== undefined && plugins.some(plugin => Object.keys(plugin.languages).includes(languageId))) {
+		return languageId;
+	}
+	let listedId: string | undefined;
+	let longest = -1;
+	for (const { languages } of plugins) {
+		for (const languageId in languages) {
+			const length = getExtensionLength(fileName, languages[languageId]);
+			if (length > longest) {
+				longest = length;
+				listedId = languageId;
 			}
 		}
 	}
-	return plugins.filter(plugin =>
-		!plugin.extensions || (longestExtension !== undefined && plugin.extensions.includes(longestExtension))
+	return listedId;
+}
+
+/**
+ * The plugins that list a language. If the file name has an extension that they list for it, those with the longest one:
+ * `a.vue.md` is not for a plugin that lists `.md`, if another lists `.vue.md`.
+ */
+function findLanguagePlugins(plugins: LanguagePlugin[], fileName: string, languageId: string) {
+	const lengths = new Map(
+		plugins
+			.filter(plugin => Object.keys(plugin.languages).includes(languageId))
+			.map(plugin => [plugin, getExtensionLength(fileName, plugin.languages[languageId])]),
 	);
+	const longest = Math.max(...lengths.values());
+	return [...lengths.keys()].filter(plugin => lengths.get(plugin) === longest);
+}
+
+/** The length of the longest of the extensions that the file name has, or -1. */
+function getExtensionLength(fileName: string, extensions: readonly string[]) {
+	let longest = -1;
+	for (const extension of extensions) {
+		if (extension.length > longest && fileName.endsWith(extension)) {
+			longest = extension.length;
+		}
+	}
+	return longest;
+}
+
+// A code is never changed, and neither is what is embedded in it.
+const embeddedCodes = new WeakMap<VirtualCode, ReadonlyMap<string, VirtualCode>>();
+
+/** The code itself and all that is embedded in it, by their IDs. Of those with the same ID, it has the first. */
+export function getEmbeddedCodes(root: VirtualCode): ReadonlyMap<string, VirtualCode> {
+	const known = embeddedCodes.get(root);
+	if (known) {
+		return known;
+	}
+	const codes = new Map<string, VirtualCode>();
+	for (const code of forEachEmbeddedCode(root)) {
+		if (!codes.has(code.id)) {
+			codes.set(code.id, code);
+		}
+	}
+	embeddedCodes.set(root, codes);
+	return codes;
 }
 
 export function* forEachEmbeddedCode(virtualCode: VirtualCode): Generator<VirtualCode> {

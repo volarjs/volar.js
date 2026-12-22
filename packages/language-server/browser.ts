@@ -4,11 +4,13 @@ import { handler as httpSchemaRequestHandler } from './lib/fileSystemProviders/h
 import { listenEditorSettings, provider as httpFsProvider } from './lib/fileSystemProviders/http';
 import { createServerBase } from './lib/server';
 
+export { TextDocument } from 'vscode-languageserver-textdocument';
 export * from 'vscode-languageserver/browser';
 export * from './index';
 export * from './lib/project/simpleProject';
 export * from './lib/project/typescriptProject';
 export * from './lib/server';
+export { createUriConverter } from './lib/utils/uriConverter';
 
 export function createConnection() {
 	const messageReader = new vscode.BrowserMessageReader(self);

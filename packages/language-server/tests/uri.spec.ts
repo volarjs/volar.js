@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createUriConverter } from '../lib/project/typescriptProject';
+import { createUriConverter } from '../lib/utils/uriConverter';
 
 describe('URI', () => {
 	test('recoverable', () => {
@@ -23,6 +23,35 @@ describe('URI', () => {
 		}
 	});
 
+	test('file names', () => {
+		const names = (folder: string, uris: string[]) => {
+			const { asFileName } = createUriConverter([URI.parse(folder)]);
+			return uris.map(uri => asFileName(URI.parse(uri)));
+		};
+
+		expect(names('file:///a', [
+			'file:///a/b.vue',
+			'file:///c%3A/a/b.vue',
+			'file:///C:/a/b.vue',
+			'untitled:Untitled-1',
+			'untitled:/a/New.vue',
+			'git:/a/b.vue?%7B%22ref%22%3A%22~%22%7D',
+			'vscode-notebook-cell:/a/b.ipynb#W0sZmlsZQ',
+		])).toEqual([
+			'/a/b.vue',
+			'c:/a/b.vue',
+			'c:/a/b.vue',
+			'/untitled%3A%2F%2FUntitled-1',
+			'/untitled%3A%2F%2F/a/New.vue',
+			'/git%3A%2F%2F/a/b.vue',
+			'/vscode-notebook-cell%3A%2F%2F/a/b.ipynb/%23W0sZmlsZQ',
+		]);
+		expect(names('vscode-vfs://github/o/r', [
+			'vscode-vfs://github/o/r/src/a.vue',
+			'untitled:Untitled-1',
+		])).toEqual(['/o/r/src/a.vue', '/untitled%3A%2F%2FUntitled-1']);
+	});
+
 	test('HTTPs', () => {
 		const uriConverter = createUriConverter([URI.parse('http://a')]);
 
@@ -40,5 +69,8 @@ describe('URI', () => {
 
 		expect(uriConverter.asFileName(URI.parse('file:///a/b'))).toBe('/a/b');
 		expect(uriConverter.asUri('/a/b').toString()).toBe('file:///a/b');
+
+		const untitled = uriConverter.asFileName(URI.parse('untitled:Untitled-1'));
+		expect(uriConverter.asUri(untitled).toString()).toBe('untitled:Untitled-1');
 	});
 });

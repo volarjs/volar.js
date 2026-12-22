@@ -35,7 +35,7 @@ export function createServerBase(connection: vscode.Connection, env: LanguageSer
 	const documents = registerTextDocumentRegistry(state);
 	const workspaceFolders = registerWorkspaceFolderRegistry(state);
 	const fileWatcher = registerFileWatcher(state);
-	const languageFeatures = registerLanguageFeatures(state, documents, configurations);
+	const { cancelPending, ...languageFeatures } = registerLanguageFeatures(state, documents, configurations);
 	const fileSystem = registerFileSystemSupport(documents, fileWatcher);
 	const server = {
 		...state,
@@ -65,6 +65,7 @@ export function createServerBase(connection: vscode.Connection, env: LanguageSer
 			state.project.setup(server);
 		},
 		shutdown() {
+			cancelPending();
 			state.project.reload();
 		},
 		configurations,
