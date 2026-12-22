@@ -144,6 +144,12 @@ const file = parse(getScript(fileName).snapshot);
 A version of a file has one snapshot, so each is parsed once. Reading it generates nothing, also for a file that is not open, and it goes with the
 version. Keep only what you read again: it stays in memory for every file of the project.
 
+### Files without code
+
+When `createVirtualCode` returns nothing, the file is what it is without the plugin: a `.ts` file is read by TypeScript as usual. An
+import of a file with an extension of your own is not found (TS2307), and if a tsconfig includes the file, TypeScript reads its
+text as TypeScript. Return a code with an empty snapshot for a file that you cannot parse.
+
 ### Errors that the plugin finds
 
 What the parser or compiler of your language reports can be returned with the code, on the outermost virtual code, at positions of the file:
@@ -263,23 +269,36 @@ given is made for the request, and plugins still get the one of the language ser
 const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
 ```
 
+These paths are public. They are not exported by the entry of `@volar/typescript`, which is also used in a browser and would
+take `tsc` and tsserver 10 ms more to load:
+
+- `@volar/typescript/lib/quickstart/createLanguageServicePlugin` and `…/createAsyncLanguageServicePlugin`
+- `@volar/typescript/lib/quickstart/runTsc`
+- `@volar/typescript/lib/node/transform`
+
 Only the service script and its mappings are kept for files that are not open in the editor, and for all files of `runTsc`.
 `getServiceScript` reads those. `getScript(fileName).generated.root` generates the rest again, so do not read it in a loop
 over the files of a project when the service script is enough.
 
 ## Known plugins
 
-What we found in their published code. All but MDX and Twoslash replace `getLanguageId` with `languages`. Those with file extensions of their own also change `extraFileExtensions`.
+What we found in their published code. Those with `languages` in their row replace `getLanguageId` with it, and also change `extraFileExtensions` if they have file extensions of their own.
 
 | | To change |
 | --- | --- |
-| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
+| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`; the errors of `compilerDiagnostics` can be `diagnostics`, for `tsc` and editors to report them without the service plugin. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
 | MDX | nothing |
 | Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, the errors of the transform → `diagnostics`, instead of the patch of `decorateProgram` that reports them; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
 | CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors → `diagnostics`; `mapperFactory` → `createMapper` |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
-| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; `mapperFactory` → `createMapper` |
-| Twoslash | `mapperFactory` → `createMapper` |
-| MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode` |
-| Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go |
-| unplugin-dts | `scripts.delete` can go |
+| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go |
+| Twoslash | `createLanguage` and `scripts.set` → `createSourceScript` |
+| MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode`; the errors of its `diagnostics` → `diagnostics` of the code, so that `tsc` reports them too, and its warnings stay in the service plugin |
+| Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go; `errors` of the template can be `diagnostics`, if `tsc` should report what the build does |
+| unplugin-dts, vue-sfc-transformer | `scripts.delete` can go |
+| TSRX | `getLanguageId` → `languages`; `updateVirtualCode` → return a new code; `setup` of `createLanguageServicePlugin` instead of the copy of it, whose internal functions changed; the compile errors → `diagnostics`, instead of the patches of `decorateProgram` and `process.exit`. Its warnings stay in the service plugin |
+| Vue Vine | `languages: { typescript: ['.vine.ts'] }`; `createLanguage` of the server; `context.language.scripts.get` → `context.getScript`, and `language.maps.get` → `getMapper`; `vineCompileErrs` → `diagnostics`. Its warnings stay in the service plugin |
+| golar | `getLanguageId` → `languages`; `createSourceScript` instead of calling the plugins; `getVirtualCodeErrors` → `diagnostics` |
+| TSSLint | `createLanguage` → `createServiceScripts`, and its `getServiceScript` instead of `language` for `initialize` and the functions of `lib/node/transform`; `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)`; the plugin with `resolveFileLanguageId` can go |
+| storybook-solidjs-vite | `createLanguage` → `createScriptReader` without plugins; `createLanguageServiceHost(ts, sys, [], getScript, projectHost)` |
+| prettify-ts, Vue plugin of JetBrains | not language plugins: they read `project.__vue__.language` of the Vue plugin, which has `getServiceScript` instead. `toGeneratedOffset` and `toSourceRanges` of `lib/node/transform` replace their own mapping |
