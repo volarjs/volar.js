@@ -54,13 +54,12 @@ export function createLanguageServicePlugin(
 						// TypeScript logs it, and the plugin is not active in the project.
 						throw error;
 					}
-					logFailedCreate(info, error, 'scripts');
+					logFailedCreate(info, error);
 					return info.languageService;
 				}
 
 				// All of the create is built: from now on, it serves the project.
 				host.setScripts(created.languagePlugins, created.serviceScripts);
-				// TODO: the async variant (createAsyncLanguageServicePlugin) gives no external files... bug?
 				externalFiles.setExtensions(info.project, created.extensions);
 
 				if (returned) {

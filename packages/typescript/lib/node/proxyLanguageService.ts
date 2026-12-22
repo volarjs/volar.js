@@ -48,9 +48,9 @@ const windowsPathReg = /\\/g;
 /**
  * Creates and returns a Proxy around the base TypeScript LanguageService.
  *
- * This is used by the Volar TypeScript Plugin (which can be created by `createLanguageServicePlugin`
- * and `createAsyncLanguageServicePlugin`) as an adapter layer between the TypeScript Language Service
- * plugin API (see https://github.com/microsoft/TypeScript/wiki/Writing-a-Language-Service-Plugin)
+ * This is used by the Volar TypeScript Plugin (which can be created by `createLanguageServicePlugin`)
+ * as an adapter layer between the TypeScript Language Service plugin API
+ * (see https://github.com/microsoft/TypeScript/wiki/Writing-a-Language-Service-Plugin)
  * and the scripts of the plugin.
  *
  * Once the `initialize` method is called, the proxy will begin intercepting requests and

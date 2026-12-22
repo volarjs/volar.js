@@ -6,16 +6,12 @@ import * as ts from 'typescript';
 import { setFlagsFromString } from 'v8';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runInNewContext } from 'vm';
-import { createAsyncLanguageServicePlugin } from '../lib/quickstart/createAsyncLanguageServicePlugin';
 import { createLanguageServicePlugin } from '../lib/quickstart/createLanguageServicePlugin';
 import type { createPluginCallbackReturnValue } from '../lib/quickstart/languageServicePluginCommon';
 
 interface VfileOptions {
 	exportName: string;
-	// `promise`: for the async plugins, the promise their callback returns rejects.
-	throwIn?: 'callback' | 'promise' | 'setup';
-	// For the async plugins: how long their callback takes, in milliseconds.
-	delay?: number;
+	throwIn?: 'callback' | 'setup';
 }
 
 // How many times a `.vfile` was generated.
@@ -141,28 +137,6 @@ function createReleasingPluginResult(
 	};
 }
 
-// Its callback returns a promise, which takes `delay` to resolve, or rejects.
-function createAsyncPluginResult(
-	createPluginResult: (
-		ts: typeof import('typescript'),
-		info: ts.server.PluginCreateInfo,
-	) => createPluginCallbackReturnValue,
-) {
-	return (ts: typeof import('typescript'), info: ts.server.PluginCreateInfo) => {
-		const { delay, throwIn } = readOptions(ts, info);
-		const result = createPluginResult(ts, info);
-		return new Promise<createPluginCallbackReturnValue>((resolve, reject) => {
-			const settle = () => throwIn === 'promise' ? reject(new Error('The callback failed.')) : resolve(result);
-			if (delay) {
-				setTimeout(settle, delay);
-			}
-			else {
-				settle();
-			}
-		});
-	};
-}
-
 function addMarker(languageService: ts.LanguageService, marker: string): ts.LanguageService {
 	return new Proxy(languageService, {
 		get: (target, p, receiver) =>
@@ -185,17 +159,7 @@ function createMarker(messageText: string): ts.Diagnostic {
 
 const plugins: Record<string, ts.server.PluginModuleFactory> = {
 	'vfile-plugin': createLanguageServicePlugin(createPluginResult),
-	'vfile-plugin-async': createAsyncLanguageServicePlugin(
-		['.vfile'],
-		ts.ScriptKind.TS,
-		createAsyncPluginResult(createPluginResult),
-	),
 	'releasing-plugin': createLanguageServicePlugin(createReleasingPluginResult),
-	'releasing-plugin-async': createAsyncLanguageServicePlugin(
-		['.vfile'],
-		ts.ScriptKind.TS,
-		createAsyncPluginResult(createReleasingPluginResult),
-	),
 	// Like the one of Angular, generates the code of a TypeScript file from its template too.
 	'template-plugin': createLanguageServicePlugin(ts => ({
 		languagePlugins: [{
@@ -260,19 +224,12 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 	}),
 };
 
-// What the plugins logged about their creates that failed.
-const failedCreates: string[] = [];
-
 const logger: ts.server.Logger = {
 	close: () => {},
 	hasLevel: () => false,
 	loggingEnabled: () => false,
 	perftrc: () => {},
-	info: message => {
-		if (message.startsWith('Plugin create failed')) {
-			failedCreates.push(message.slice(0, message.indexOf(':')));
-		}
-	},
+	info: () => {},
 	startGroup: () => {},
 	endGroup: () => {},
 	msg: () => {},
@@ -373,8 +330,8 @@ function markers(service: ts.server.ProjectService, fileName: string) {
 		.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-function wait(milliseconds = 0) {
-	return new Promise(resolve => setTimeout(resolve, milliseconds));
+function wait() {
+	return new Promise(resolve => setTimeout(resolve));
 }
 
 describe('createLanguageServicePlugin', () => {
@@ -645,242 +602,6 @@ describe('createLanguageServicePlugin', () => {
 		// TypeScript closes the project of a closed file when it opens another one.
 		service.closeClientFile(index);
 		service.openClientFile(`${root}/closed-other/index.ts`);
-		expect(service.configuredProjects.size).toBe(1);
-
-		expect(await getUsedLanguages()).toEqual([false, false, true]);
-	});
-});
-
-describe('createAsyncLanguageServicePlugin', () => {
-	it('finds a file that a closed file imports, once it is ready', async () => {
-		writeTsconfig('closed-importer', { exportName: 'foo' }, { include: ['*.ts'] });
-		const vfile = writeVfile('closed-importer', '');
-		const index = writeIndex('closed-importer', 'foo', './comp.vfile');
-		const other = `${root}/closed-importer/other.ts`;
-		fs.writeFileSync(other, 'export {};\n');
-		// None of them changes what the project imports once the plugin is ready.
-		for (const opened of [vfile, other]) {
-			const service = createProjectService('vfile-plugin-async');
-			service.openClientFile(opened);
-			await wait();
-			service.openClientFile(index);
-			expect(semanticErrors(service, index)).toEqual([]);
-		}
-	});
-
-	it('generates code from the new options when the project reloads', async () => {
-		writeTsconfig('async', { exportName: 'foo' });
-		writeVfile('async', '');
-		const index = writeIndex('async', 'foo', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([]);
-
-		writeTsconfig('async', { exportName: 'bar' });
-		service.reloadProjects();
-		await wait();
-
-		expect(semanticErrors(service, index)).toEqual([
-			`Module '"./comp.vfile"' has no exported member 'foo'.`,
-		]);
-	});
-
-	it('gives the methods a later plugin took from it the language service of the latest create', async () => {
-		writeTsconfig('async-copied', { exportName: 'foo' });
-		writeVfile('async-copied', '');
-		const index = writeIndex('async-copied', 'foo', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async', 'copy-plugin');
-		service.openClientFile(index);
-		await wait();
-		expect(markers(service, index)).toEqual(['vfile-plugin before the proxy: foo']);
-
-		writeTsconfig('async-copied', { exportName: 'bar' });
-		service.reloadProjects();
-		await wait();
-
-		expect(markers(service, index)).toEqual(['vfile-plugin before the proxy: bar']);
-	});
-
-	it('maps positions with the language of the latest create', async () => {
-		writeTsconfig('async-mapped', { exportName: 'foo' });
-		const vfile = writeVfile('async-mapped');
-		const index = writeIndex('async-mapped', 'foo', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-
-		writeTsconfig('async-mapped', { exportName: 'foobar' });
-		service.reloadProjects();
-		await wait();
-
-		expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-	});
-
-	it('keeps the language of the latest create when an earlier one resolves later', async () => {
-		writeTsconfig('async-overtaken', { exportName: 'foo' });
-		writeVfile('async-overtaken', '');
-		const index = writeIndex('async-overtaken', 'baz', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-
-		writeTsconfig('async-overtaken', { exportName: 'bar', delay: 50 });
-		service.reloadProjects();
-		writeTsconfig('async-overtaken', { exportName: 'baz' });
-		service.reloadProjects();
-		await wait(100);
-
-		expect(semanticErrors(service, index)).toEqual([]);
-	});
-
-	it('keeps the language it had when setup throws on a reload', async () => {
-		writeTsconfig('async-setup-throws', { exportName: 'foo' });
-		const vfile = writeVfile('async-setup-throws');
-		const index = writeIndex('async-setup-throws', 'foo', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-
-		writeTsconfig('async-setup-throws', { exportName: 'foobar', throwIn: 'setup' });
-		service.reloadProjects();
-		await wait();
-
-		expect(semanticErrors(service, index)).toEqual([]);
-		expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-		expect(markers(service, index)).toEqual(['vfile-plugin before the proxy: foo']);
-	});
-
-	it('keeps the language of a create that succeeds after a later one failed', async () => {
-		writeTsconfig('async-later-fails', { exportName: 'foo', delay: 50 });
-		const vfile = writeVfile('async-later-fails');
-		const index = writeIndex('async-later-fails', 'foo', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-
-		failedCreates.length = 0;
-		writeTsconfig('async-later-fails', { exportName: 'bar', throwIn: 'callback' });
-		service.reloadProjects();
-		expect(failedCreates).toEqual([
-			'Plugin create failed, the plugin keeps initializing while another create is pending',
-		]);
-		await wait(100);
-
-		expect(semanticErrors(service, index)).toEqual([]);
-		expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-	});
-
-	it('takes the language of the latest create that succeeds', async () => {
-		writeTsconfig('async-latest-succeeds', { exportName: 'foo' });
-		writeVfile('async-latest-succeeds', '');
-		const index = writeIndex('async-latest-succeeds', 'bar', './comp.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-
-		writeTsconfig('async-latest-succeeds', { exportName: 'bar', delay: 50 });
-		service.reloadProjects();
-		writeTsconfig('async-latest-succeeds', { exportName: 'baz', throwIn: 'callback' });
-		service.reloadProjects();
-		await wait(100);
-
-		expect(semanticErrors(service, index)).toEqual([]);
-	});
-
-	it.each(['callback', 'promise'] as const)(
-		'leaves the project as without the plugin until a create succeeds, when the first fails in its %s',
-		async throwIn => {
-			const dir = `async-first-fails-${throwIn}`;
-			writeTsconfig(dir, { exportName: 'foo', throwIn });
-			const vfile = writeVfile(dir);
-			const index = writeIndex(dir, 'foo', './comp.vfile');
-			const service = createProjectService('vfile-plugin-async');
-			service.openClientFile(index);
-			await wait();
-
-			expect(semanticErrors(service, index)).toEqual([
-				`Cannot find module './comp.vfile' or its corresponding type declarations.`,
-			]);
-			expect(markers(service, index)).toEqual([]);
-
-			writeTsconfig(dir, { exportName: 'foo' });
-			service.reloadProjects();
-			await wait();
-
-			expect(semanticErrors(service, index)).toEqual([]);
-			expect(semanticErrors(service, vfile)).toEqual([`4: Type 'number' is not assignable to type 'string'.`]);
-		},
-	);
-
-	it('keeps the host methods setup wraps around its decoration', async () => {
-		writeTsconfig('async-alias', { exportName: 'foo' });
-		writeVfile('async-alias', '');
-		const index = writeIndex('async-alias', 'foo', './alias.vfile');
-		const service = createProjectService('vfile-plugin-async');
-		service.openClientFile(index);
-		await wait();
-
-		expect(semanticErrors(service, index)).toEqual([]);
-	});
-
-	it('keeps no language a create replaced once the project has a program without it', async () => {
-		writeTsconfig('async-released', { exportName: 'released' });
-		writeVfile('async-released', '');
-		const index = writeIndex('async-released', 'released', './comp.vfile');
-		const service = createProjectService('releasing-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([]);
-
-		service.reloadProjects();
-		await wait();
-		writeTsconfig('async-released', { exportName: 'changed' });
-		service.reloadProjects();
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([
-			`Module '"./comp.vfile"' has no exported member 'released'.`,
-		]);
-
-		expect(await getUsedLanguages()).toEqual([false, false, true]);
-	});
-
-	it('keeps no language of a create that failed', async () => {
-		writeTsconfig('async-released-failed', { exportName: 'failed' });
-		writeVfile('async-released-failed', '');
-		const index = writeIndex('async-released-failed', 'failed', './comp.vfile');
-		const service = createProjectService('releasing-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([]);
-
-		writeTsconfig('async-released-failed', { exportName: 'failed', throwIn: 'setup' });
-		service.reloadProjects();
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([]);
-
-		expect(await getUsedLanguages()).toEqual([true, false]);
-	});
-
-	it('keeps no language of a project that TypeScript closed', async () => {
-		writeTsconfig('async-closed', { exportName: 'closed' });
-		writeVfile('async-closed', '');
-		const index = writeIndex('async-closed', 'closed', './comp.vfile');
-		writeTsconfig('async-closed-other', { exportName: 'closedOther' });
-		fs.writeFileSync(`${root}/async-closed-other/index.ts`, 'export {};\n');
-		const service = createProjectService('releasing-plugin-async');
-		service.openClientFile(index);
-		await wait();
-		expect(semanticErrors(service, index)).toEqual([]);
-
-		// The language of this create replaces the other one, and no program was built with it yet.
-		service.reloadProjects();
-		await wait();
-		// TypeScript closes the project of a closed file when it opens another one.
-		service.closeClientFile(index);
-		service.openClientFile(`${root}/async-closed-other/index.ts`);
-		await wait();
 		expect(service.configuredProjects.size).toBe(1);
 
 		expect(await getUsedLanguages()).toEqual([false, false, true]);

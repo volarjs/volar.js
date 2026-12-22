@@ -3,7 +3,6 @@ import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createAsyncLanguageServicePlugin } from '../lib/quickstart/createAsyncLanguageServicePlugin';
 import { createLanguageServicePlugin } from '../lib/quickstart/createLanguageServicePlugin';
 import type { createPluginCallbackReturnValue } from '../lib/quickstart/languageServicePluginCommon';
 import { startSession } from './startSession';
@@ -39,19 +38,12 @@ describe('two plugins of one project that share a copy of this package', () => {
 		})
 	);
 
-	it.each([
-		['both sync', createPlugin, createPlugin],
-		['the first async', createAsyncPlugin, createPlugin],
-		['the second async', createPlugin, createAsyncPlugin],
-		['both async', createAsyncPlugin, createAsyncPlugin],
-	])('generates the code of the files of each: %s', async (_title, createFirst, createSecond) => {
+	it('generates the code of the files of each', () => {
 		const { open, insertLine, getErrors, reloadProject } = start(['main.ts'], [
-			createFirst('a', 'aaa'),
-			createSecond('b', 'bbb'),
+			createPlugin('a', 'aaa'),
+			createPlugin('b', 'bbb'),
 		]);
 		files.forEach(open);
-		files.forEach(getErrors);
-		await wait();
 		const getAllErrors = () => Object.fromEntries(files.map(file => [file, getErrors(file)]));
 		expect(getAllErrors()).toEqual(errors);
 
@@ -60,7 +52,6 @@ describe('two plugins of one project that share a copy of this package', () => {
 		expect(getAllErrors()).toEqual(errors);
 
 		reloadProject();
-		await wait();
 		expect(getAllErrors()).toEqual(errors);
 
 		insertLine('x.aaa', 'const added: 0 = 1;');
@@ -72,16 +63,6 @@ describe('two plugins of one project that share a copy of this package', () => {
 		});
 	});
 
-	it('finds the files of the first when it is ready after the second generated code that imports them', async () => {
-		const { open, getErrors } = start(['*'], [createAsyncPlugin('a', 'aaa'), createPlugin('b', 'bbb')]);
-		open('y.bbb');
-		getErrors('y.bbb');
-		await wait();
-		expect(getErrors('y.bbb')).toEqual(errors['y.bbb']);
-		// Closed: TypeScript read it before too.
-		expect(getErrors('main.ts')).toEqual(errors['main.ts']);
-	});
-
 	it('takes the files of both into the project that nothing imports', () => {
 		write({ 'main.ts': '' });
 		const { open, getProjectFiles } = start(['*'], [createPlugin('a', 'aaa'), createPlugin('b', 'bbb')]);
@@ -90,36 +71,30 @@ describe('two plugins of one project that share a copy of this package', () => {
 	});
 });
 
-it('has the code of the first of two plugins for a file that both take', async () => {
+it('has the code of the first of two plugins for a file that both take', () => {
 	write({
 		'x.aaa': 'const wrong: 0 = 1;\n',
 		'main.ts': `import { first } from './x.aaa';\nimport { second } from './x.aaa';\n`,
 	});
-	for (const createSecond of [createPlugin, createAsyncPlugin]) {
-		const { open, insertLine, getErrors, reloadProject } = start(['main.ts'], [
-			createPlugin('first', 'aaa'),
-			createSecond('second', 'aaa'),
+	const { open, insertLine, getErrors, reloadProject } = start(['main.ts'], [
+		createPlugin('first', 'aaa'),
+		createPlugin('second', 'aaa'),
+	]);
+	open('main.ts');
+	open('x.aaa');
+	const expectFirst = () => {
+		expect(getErrors('x.aaa')).toEqual([`wrong: Type '1' is not assignable to type '0'.`]);
+		expect(getErrors('main.ts')).toEqual([
+			`second: Module '"./x.aaa"' has no exported member 'second'.`,
 		]);
-		open('main.ts');
-		open('x.aaa');
-		await wait();
-		const expectFirst = () => {
-			expect(getErrors('x.aaa')).toEqual([`wrong: Type '1' is not assignable to type '0'.`]);
-			expect(getErrors('main.ts')).toEqual([
-				`second: Module '"./x.aaa"' has no exported member 'second'.`,
-			]);
-		};
-		expectFirst();
-		insertLine('x.aaa', '// edited');
-		expectFirst();
-		reloadProject();
-		await wait();
-		insertLine('x.aaa', '// edited');
-		expectFirst();
-	}
+	};
+	expectFirst();
+	insertLine('x.aaa', '// edited');
+	expectFirst();
+	reloadProject();
+	insertLine('x.aaa', '// edited');
+	expectFirst();
 });
-
-const wait = () => new Promise(resolve => setTimeout(resolve));
 
 function write(files: Record<string, string>) {
 	for (const fileName in files) {
@@ -157,14 +132,6 @@ function createResult(name: string, extension: string): createPluginCallbackRetu
 
 function createPlugin(name: string, extension: string) {
 	return createLanguageServicePlugin(() => createResult(name, extension));
-}
-
-function createAsyncPlugin(name: string, extension: string) {
-	return createAsyncLanguageServicePlugin(
-		['.' + extension],
-		ts.ScriptKind.TS,
-		async () => createResult(name, extension),
-	);
 }
 
 function start(include: string[], plugins: ts.server.PluginModuleFactory[]) {

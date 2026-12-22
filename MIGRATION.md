@@ -395,6 +395,7 @@ Without it, nothing is renamed after the refactoring, and the lens with the numb
 | `createProxyLanguageService(…).initialize(language)` | `.initialize(getServiceScript)` |
 | `decorateProgram(language, program)` | `decorateProgram(getServiceScript, program)` |
 | `language.scripts.delete(fileName)`, for a file that left the program | removed: it is released when the next program is created |
+| `createAsyncLanguageServicePlugin(extensions, scriptKind, callback)` | removed: `createLanguageServicePlugin(callback)`, see [A plugin that loads ES modules](#a-plugin-that-loads-es-modules) |
 
 ```ts
 const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
@@ -405,16 +406,39 @@ and its mappings are kept, which is what `getServiceScript` reads. A loop over t
 `language.scripts.get` to `getScript` works, and compiles each file twice. Keep what it needs [by snapshot](#what-a-plugin-keeps), and
 read it with `targetScript.snapshot`.
 
-`createLanguageServicePlugin` and `createAsyncLanguageServicePlugin` need no copy to change what they do. Assign
+`createLanguageServicePlugin` needs no copy to change what it does. Assign
 `info.languageService` in the callback, for what Volar asks TypeScript, or in `setup`, for what the editor is answered.
 
 These paths are public. They are not exported by the entry of `@volar/typescript`, which is also used in a browser and would
 take `tsc` and tsserver 10 ms more to load:
 
-- `@volar/typescript/lib/quickstart/createLanguageServicePlugin` and `…/createAsyncLanguageServicePlugin`
+- `@volar/typescript/lib/quickstart/createLanguageServicePlugin`
 - `@volar/typescript/lib/quickstart/runTsc`
 - `@volar/typescript/lib/node/transform`
 - `@volar/typescript/lib/node/serviceScripts`, for the types `SetupContext` and `ServiceScriptReader`
+
+### A plugin that loads ES modules
+
+`createAsyncLanguageServicePlugin` was for a plugin that has to wait for `import()`. Until it was ready, its files were empty for
+TypeScript, which could keep errors from that time. `require()` loads ES modules too, in Node 20.19, 22.12 and later, and in
+VS Code 1.100 and later:
+
+```ts
+// 2.4
+module.exports = createAsyncLanguageServicePlugin(['.foo'], ts.ScriptKind.TS, async () => {
+	const { fooPlugin } = await import('foo-language');
+	return { languagePlugins: [fooPlugin] };
+});
+
+// 2.5
+module.exports = createLanguageServicePlugin(() => {
+	const { fooPlugin } = require('foo-language');
+	return { languagePlugins: [fooPlugin] };
+});
+```
+
+A module with a top-level `await` cannot be loaded this way. For it, and for an older editor, bundle the plugin to CommonJS or load
+the module with [jiti](https://github.com/unjs/jiti).
 
 ## What you can remove
 
