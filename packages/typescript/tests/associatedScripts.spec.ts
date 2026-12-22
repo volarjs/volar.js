@@ -89,3 +89,22 @@ describe.each([
 		expect(getErrors(index)).toEqual([error]);
 	});
 });
+
+it('updates the errors of a file when the one that it is generated from is created', () => {
+	const other = `${root}/other.ts`;
+	fs.writeFileSync(other, 'export {};');
+	fs.rmSync(template);
+	const { request, getErrors } = startSession(
+		root,
+		['index.ts', 'other.ts'],
+		() => ({ languagePlugins: [languagePlugin] }),
+	);
+	request('open', { file: index });
+	request('open', { file: other });
+	expect(getErrors(index)).toEqual([`Cannot find name 'Value'.`]);
+
+	// No file of the project is changed by this: TypeScript asks for the files again after the next edit.
+	fs.writeFileSync(template, 'type Value = number;');
+	request('change', { file: other, line: 1, offset: 1, endLine: 1, endOffset: 1, insertString: ' ' });
+	expect(getErrors(index)).toEqual([]);
+});

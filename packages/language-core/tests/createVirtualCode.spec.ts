@@ -127,16 +127,39 @@ describe('createScriptReader', () => {
 
 		expect(new Set([script, script2, script3]).size).toBe(3);
 		expect(script.generated).toBe(generated);
-		expect([...script.associatedScripts.values()].map(({ id, snapshot }) => [id, snapshot])).toEqual([[
+		expect([...script.associatedScripts].map(([name, script]) => [name, script!.snapshot])).toEqual([[
 			'b',
 			scriptB.snapshot,
 		]]);
 		for (const { associatedScripts } of [script2, script3]) {
-			expect([...associatedScripts.values()].map(({ id, snapshot }) => [id, snapshot])).toEqual([[
+			expect([...associatedScripts].map(([name, script]) => [name, script!.snapshot])).toEqual([[
 				'b',
 				host.get('b')!.snapshot,
 			]]);
 		}
+	});
+
+	it('generates the code again when a file that the plugin asked for appears, also if it took nothing without it', () => {
+		const plugin: LanguagePlugin = {
+			languages: { a: ['a'], b: ['b'] },
+			createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
+				const template = getAssociatedScript('template');
+				if (template || fileName === 'a') {
+					return { id: template ? 'with' : 'without', languageId, snapshot, mappings: [] };
+				}
+			},
+		};
+		const host = createHost(plugin);
+		host.set('a', createSnapshot(''));
+		host.set('b', createSnapshot(''));
+		const getIds = () => ['a', 'b'].map(id => host.get(id)!.generated?.root.id);
+		expect(getIds()).toEqual(['without', undefined]);
+
+		host.set('template', createSnapshot(''));
+		expect(getIds()).toEqual(['with', 'with']);
+
+		host.delete('template');
+		expect(getIds()).toEqual(['without', undefined]);
 	});
 
 	it('does not keep the earlier versions of scripts that are associated with each other', async () => {

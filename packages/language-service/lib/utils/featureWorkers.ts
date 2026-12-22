@@ -208,7 +208,7 @@ export function* forEachMappedScript(
 	for (const [fileName, map] of getMappers(script, code)) {
 		const mappedScript = fileName === script.fileName
 			? script
-			: [...script.associatedScripts.values()].find(associated => associated.fileName === fileName);
+			: [...script.associatedScripts.values()].find(associated => associated?.fileName === fileName);
 		if (mappedScript) {
 			yield [mappedScript, map];
 		}

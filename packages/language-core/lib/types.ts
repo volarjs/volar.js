@@ -59,10 +59,11 @@ export interface ScriptVersion<T = unknown> extends ScriptInput<T> {
 export interface SourceScript<T = unknown> extends ScriptVersion<T> {
 	readonly associatedOnly: boolean;
 	/**
-	 * The scripts that `generated` was generated from too, in the version that was used, by the file name that the plugin asked
-	 * for. The host may have another name for the same file, as with a small drive letter: that one is their `fileName`.
+	 * What the plugins got for each file name that they asked for: the scripts that `generated` was generated from too, in the
+	 * version that was used, and nothing for a file that was not there. The host may have another name for the same file, as
+	 * with a small drive letter: that one is the `fileName` of the script.
 	 */
-	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<T>>;
+	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<T> | undefined>;
 	readonly generated?: {
 		readonly root: VirtualCode;
 		readonly languagePlugin: LanguagePlugin;

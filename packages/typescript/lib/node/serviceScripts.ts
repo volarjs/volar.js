@@ -19,7 +19,7 @@ import { createTextSnapshot } from './utils';
 export interface TargetScript extends ScriptVersion<string> {
 	readonly associatedOnly: boolean;
 	/** The scripts that the code was generated from too, in the version that was used. */
-	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<string>>;
+	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<string> | undefined>;
 	readonly generated?: {
 		readonly languagePlugin: LanguagePlugin;
 		readonly serviceScript: TypeScriptServiceScript | undefined;
@@ -166,14 +166,10 @@ export function createServiceScripts(
 	}
 
 	function createScript(input: ScriptInput<string>, old: StoredScript | undefined) {
-		let hasAsked = false;
 		const script = createSourceScript(
 			languagePlugins,
 			input,
-			fileName => {
-				hasAsked = true;
-				return read(fileName);
-			},
+			read,
 			old?.root ? old.script : undefined,
 		);
 		const stored = storeScript(languagePlugins, script);
@@ -181,7 +177,7 @@ export function createServiceScripts(
 			stored.root = script.generated?.root;
 		}
 		// Another project may have other associated scripts, or none.
-		if (!hasAsked) {
+		if (!script.associatedScripts.size) {
 			shared.set(input.snapshot, stored);
 		}
 		return stored;
@@ -223,7 +219,10 @@ export function createServiceScripts(
  */
 function getMappedScripts(target: TargetScript | undefined) {
 	const mappings = target?.generated?.serviceScript?.code.associatedScriptMappings;
-	return mappings ? [...target.associatedScripts.values()].filter(({ fileName }) => mappings.has(fileName)) : [];
+	const associatedScripts = mappings ? [...target.associatedScripts.values()] : [];
+	return associatedScripts.filter((script): script is ScriptVersion<string> =>
+		!!script && mappings!.has(script.fileName)
+	);
 }
 
 /**

@@ -5,7 +5,14 @@ export * from './lib/maps';
 export * from './lib/types';
 export * from './lib/utils';
 
-import type { LanguagePlugin, ScriptInput, ScriptVersion, SourceScript, VirtualCode } from './lib/types';
+import type {
+	CodegenContext,
+	LanguagePlugin,
+	ScriptInput,
+	ScriptVersion,
+	SourceScript,
+	VirtualCode,
+} from './lib/types';
 import { resolveFileLanguageId } from './lib/utils';
 
 const noScripts: ReadonlyMap<string, never> = new Map<string, never>();
@@ -75,22 +82,22 @@ export function createSourceScript<T>(
 	if (languagePlugins.some(plugin => plugin.isAssociatedFileOnly?.(fileName, listedId))) {
 		return { ...script, languageId: listedId, associatedOnly: true };
 	}
+	// Also what is not there, and what a plugin asked for that then took nothing: the result depends on all of them.
+	const associatedScripts = new Map<string, ScriptVersion<T> | undefined>();
+	const ctx: CodegenContext = {
+		getAssociatedScript(fileName) {
+			const input = readFile?.(fileName);
+			const associated = input && resolveVersion(plugins, input);
+			associatedScripts.set(fileName, associated);
+			return associated;
+		},
+	};
 	for (const languagePlugin of languagePlugins) {
-		const associatedScripts = new Map<string, ScriptVersion<T>>();
 		const root = languagePlugin.createVirtualCode?.(
 			fileName,
 			listedId,
 			snapshot,
-			{
-				getAssociatedScript(associatedFileName) {
-					const input = readFile?.(associatedFileName);
-					const associated = input && resolveVersion(plugins, input);
-					if (associated) {
-						associatedScripts.set(associatedFileName, associated);
-					}
-					return associated;
-				},
-			},
+			ctx,
 			old?.generated?.languagePlugin === languagePlugin && old.languageId === listedId
 				? old.generated.root
 				: undefined,
@@ -108,7 +115,7 @@ export function createSourceScript<T>(
 			};
 		}
 	}
-	return script;
+	return { ...script, associatedScripts };
 }
 
 /**
@@ -125,9 +132,10 @@ export function isUpToDate<T>(
 		&& script.languageId === (isTaken ? findListedId(plugins, input) : resolveVersion(plugins, input).languageId)
 		&& [...script.associatedScripts].every(([associatedFileName, associated]) => {
 			const input = readFile?.(associatedFileName);
-			return input
-				&& associated.snapshot === input.snapshot
-				&& associated.languageId === resolveVersion(plugins, input).languageId;
+			return input && associated
+				? associated.snapshot === input.snapshot
+					&& associated.languageId === resolveVersion(plugins, input).languageId
+				: !input && !associated;
 		});
 }
 

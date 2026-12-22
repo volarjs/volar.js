@@ -128,7 +128,7 @@ projects with the same options one plugin object instead of keeping codes in the
 | `language.maps.get(code, sourceScript)` | `getMapper(sourceScript, code)` |
 | `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the file name of each source instead of the script |
 | `language.linkedCodeMaps.get(code)` | `getLinkedCodeMap(code)` |
-| `sourceScript.associatedIds` | `sourceScript.associatedScripts`, a `Map` by the file name that the plugin asked for |
+| `sourceScript.associatedIds` | `sourceScript.associatedScripts`, a `Map` by the file name that the plugin asked for, with `undefined` for a file that was not there |
 | no script for a file whose language ID nobody knows | a script with the ID `plaintext` |
 | a plugin with only `getLanguageId`, for the documents of the editor or for TypeScript's own files | removed: `read` returns the `languageId` of a document, and nothing for any other file |
 | a plugin with only `getLanguageId`, for other files, as `.css` in Monaco | `{ languages: { css: ['.css'] } }` |

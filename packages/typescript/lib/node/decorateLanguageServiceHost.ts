@@ -169,7 +169,7 @@ export function createDecoratedHost(
 		// A project of tsserver takes a file as one of its own here, and is built again only for a change of those: so also a
 		// file with generated code, and what that is generated from too.
 		const snapshot = getScriptSnapshot(fileName);
-		virtualScript?.associatedScripts.forEach(({ fileName }) => getScriptSnapshot(fileName));
+		virtualScript?.associatedScripts.forEach((_, fileName) => getScriptSnapshot(fileName));
 		return virtualScript?.snapshot ?? snapshot;
 	};
 

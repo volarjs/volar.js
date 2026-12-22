@@ -206,6 +206,20 @@ describe('createServiceScripts', () => {
 		expect(plugin.calls.length).toBe(3);
 	});
 
+	it('does not share a script that asked for a file which is not there, and generates it again when it is', () => {
+		const plugin = createPlugin();
+		const [a, b] = [setup(plugin), setup(plugin)];
+		const snapshot = ts.ScriptSnapshot.fromString('// b');
+		a.files.set('a.ts', snapshot);
+		b.files.set('a.ts', snapshot);
+		b.write('b', 'text');
+		const getCodes = () => [a, b].map(({ getServiceScript }) => getText(getServiceScript('a.ts')[0]!.code));
+		expect(getCodes()).toEqual(['// b;undefined', '// b;text']);
+
+		a.write('b', 'new');
+		expect(getCodes()).toEqual(['// b;new', '// b;text']);
+	});
+
 	it('does not share a script between files, other plugins, or if it asked for an associated one', () => {
 		const plugin = createPlugin();
 		const projects = [setup(plugin), setup(plugin), setup(), setup(plugin)];
