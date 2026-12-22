@@ -13,7 +13,12 @@ import { URI } from 'vscode-uri';
 import type { EmbeddedCodeFormattingOptions, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { stringToSnapshot } from '../utils/common';
-import { type DocumentsAndMap, getGeneratedPositions, getSourceRange } from '../utils/featureWorkers';
+import {
+	type DocumentsAndMap,
+	getGeneratedPositions,
+	getSourceRange,
+	hasEmbeddedDocument,
+} from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -49,7 +54,7 @@ export function register(context: LanguageServiceContext) {
 		const startOffset = document.offsetAt(range.start);
 		const endOffset = document.offsetAt(range.end);
 
-		for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
+		for (const code of sourceScript.generated.embeddedCodes.values()) {
 			const map = getMapper(sourceScript, code);
 			if (map) {
 				const embeddedRange = findOverlapCodeRange(startOffset, endOffset, map, isFormattingEnabled);
@@ -316,7 +321,7 @@ function getNestedEmbeddedFiles(context: LanguageServiceContext, uri: URI, rootC
 		for (const code of nestedCodesByLevel[nestedCodesByLevel.length - 1]) {
 			if (code.embeddedCodes) {
 				for (const embedded of code.embeddedCodes) {
-					if (!context.disabledEmbeddedDocumentUris.get(context.encodeEmbeddedDocumentUri(uri, embedded.id))) {
+					if (hasEmbeddedDocument(context, uri, rootCode, embedded)) {
 						nestedCodes.push(embedded);
 					}
 				}

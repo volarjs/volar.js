@@ -183,12 +183,11 @@ export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
 }
 
 export function encodeEmbeddedDocumentUri(documentUri: URI, embeddedContentId: string): URI {
-	if (embeddedContentId !== embeddedContentId.toLowerCase()) {
-		console.error(`embeddedContentId must be lowercase: ${embeddedContentId}`);
-	}
 	return URI.from({
 		scheme: embeddedContentScheme,
-		authority: encodeURIComponent(embeddedContentId),
+		// The authority of a URI has no case, and its text is in lower case: capitals are escaped, as other characters are.
+		authority: encodeURIComponent(embeddedContentId)
+			.replace(/%..|[A-Z]/g, text => text.length === 1 ? `%${text.charCodeAt(0).toString(16)}` : text),
 		path: '/' + encodeURIComponent(documentUri.toString()),
 	});
 }

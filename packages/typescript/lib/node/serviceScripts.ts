@@ -2,7 +2,7 @@ import {
 	assertLanguagePlugins,
 	createSourceScript,
 	FileMap,
-	forEachEmbeddedCode,
+	getEmbeddedCodes,
 	isUpToDate,
 	type LanguagePlugin,
 	type ScriptDiagnostic,
@@ -319,16 +319,6 @@ function createStoredScript(
 		root: undefined,
 	};
 	return stored;
-}
-
-const embeddedCodes = new WeakMap<VirtualCode, ReadonlyMap<string, VirtualCode>>();
-
-function getEmbeddedCodes(root: VirtualCode) {
-	let codes = embeddedCodes.get(root);
-	if (!codes) {
-		embeddedCodes.set(root, codes = new Map([...forEachEmbeddedCode(root)].map(code => [code.id, code])));
-	}
-	return codes;
 }
 
 function copyDiagnostics(diagnostics: readonly ScriptDiagnostic[] = []): readonly ScriptDiagnostic[] {

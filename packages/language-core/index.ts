@@ -119,15 +119,11 @@ export function createSourceScript<T>(
 				: undefined,
 		);
 		if (root) {
-			const embeddedCodes = new Map<string, VirtualCode>();
-			for (const code of forEachEmbeddedCode(root)) {
-				embeddedCodes.set(code.id, code);
-			}
 			return {
 				...script,
 				languageId: listedId,
 				associatedScripts,
-				generated: { root, languagePlugin, embeddedCodes },
+				generated: { root, languagePlugin, embeddedCodes: getEmbeddedCodes(root) },
 			};
 		}
 	}
@@ -207,6 +203,25 @@ function getExtensionLength(fileName: string, extensions: readonly string[]) {
 		}
 	}
 	return longest;
+}
+
+// A code is never changed, and neither is what is embedded in it.
+const embeddedCodes = new WeakMap<VirtualCode, ReadonlyMap<string, VirtualCode>>();
+
+/** The code itself and all that is embedded in it, by their IDs. Of those with the same ID, it has the first. */
+export function getEmbeddedCodes(root: VirtualCode): ReadonlyMap<string, VirtualCode> {
+	const known = embeddedCodes.get(root);
+	if (known) {
+		return known;
+	}
+	const codes = new Map<string, VirtualCode>();
+	for (const code of forEachEmbeddedCode(root)) {
+		if (!codes.has(code.id)) {
+			codes.set(code.id, code);
+		}
+	}
+	embeddedCodes.set(root, codes);
+	return codes;
 }
 
 export function* forEachEmbeddedCode(virtualCode: VirtualCode): Generator<VirtualCode> {

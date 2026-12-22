@@ -74,6 +74,10 @@ export interface SourceScript<T = unknown> extends ScriptVersion<T> {
 export type CodeMapping = Mapping<CodeInformation>;
 
 export interface VirtualCode {
+	/**
+	 * Any text, but no other code of the file has it: a language service knows the code by it. It leaves out one with the ID
+	 * of a code before it, and logs that.
+	 */
 	id: string;
 	languageId: string;
 	snapshot: IScriptSnapshot;

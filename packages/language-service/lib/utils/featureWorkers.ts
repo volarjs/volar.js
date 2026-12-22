@@ -6,7 +6,7 @@ import type {
 	SourceScript,
 	VirtualCode,
 } from '@volar/language-core';
-import { getMapper, getMappers } from '@volar/language-core';
+import { getEmbeddedCodes, getMapper, getMappers } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
@@ -188,14 +188,35 @@ export function* forEachEmbeddedDocument(
 			yield* forEachEmbeddedDocument(context, sourceScript, embeddedCode);
 		}
 	}
-	const embeddedDocumentUri = context.encodeEmbeddedDocumentUri(sourceScript.id, current.id);
-	if (!context.disabledEmbeddedDocumentUris.get(embeddedDocumentUri)) {
+	if (hasEmbeddedDocument(context, sourceScript.id, sourceScript.generated!.root, current)) {
 		yield [
 			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
+			context.documents.get(
+				context.encodeEmbeddedDocumentUri(sourceScript.id, current.id),
+				current.languageId,
+				current.snapshot,
+			),
 			getMapper(sourceScript, current),
 		];
 	}
+}
+
+const reportedCodes = new WeakSet<VirtualCode>();
+
+/** Whether `code`, embedded in `root`, is asked for features. One that has the ID of another would get those of that one. */
+export function hasEmbeddedDocument(context: LanguageServiceContext, uri: URI, root: VirtualCode, code: VirtualCode) {
+	const first = getEmbeddedCodes(root).get(code.id);
+	if (first && first !== code) {
+		if (!reportedCodes.has(code)) {
+			reportedCodes.add(code);
+			console.error(
+				`Two codes that a language plugin generated from ${uri.toString()} have the ID "${code.id}" `
+					+ `(${first.languageId} and ${code.languageId}): the second one is left out. Each needs an ID of its own.`,
+			);
+		}
+		return false;
+	}
+	return !context.disabledEmbeddedDocumentUris.get(context.encodeEmbeddedDocumentUri(uri, code.id));
 }
 
 /**
