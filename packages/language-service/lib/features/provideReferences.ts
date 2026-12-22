@@ -4,12 +4,7 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import {
-	type DocumentsAndMap,
-	getGeneratedPositions,
-	getSourceRange,
-	languageFeatureWorker,
-} from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (
@@ -33,27 +28,13 @@ export function register(context: LanguageServiceContext) {
 				const results: vscode.Location[] = [];
 
 				for (const reference of data) {
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(URI.parse(reference.uri));
 
-					if (sourceScript && virtualCode) {
-						const embeddedDocument = context.documents.get(
-							context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-							virtualCode.languageId,
-							virtualCode.snapshot,
-						);
-						const map = context.language.maps.get(virtualCode);
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-						const range = getSourceRange(docs, reference.range, SpanMapFeature.References);
+					if (embedded) {
+						const range = getSourceRange(embedded, reference.range, SpanMapFeature.References);
 						if (range) {
 							results.push({
-								uri: sourceDocument.uri,
+								uri: embedded.source.uri,
 								range,
 							});
 						}

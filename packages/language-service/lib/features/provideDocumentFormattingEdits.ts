@@ -11,10 +11,10 @@ import {
 import type * as vscode from 'vscode-languageserver-protocol';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { EmbeddedCodeFormattingOptions, LanguageServiceContext } from '../types';
+import type { EmbeddedCodeFormattingOptions, LanguageServiceContext, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { stringToSnapshot } from '../utils/common';
-import { type DocumentsAndMap, getGeneratedPositions, getSourceRange } from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceRange } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -128,24 +128,24 @@ export function register(context: LanguageServiceContext) {
 						continue;
 					}
 
-					const docs: DocumentsAndMap = [
-						context.documents.get(uri, sourceScript.languageId, tempSourceSnapshot),
-						context.documents.get(
+					const docs: MappedDocument = {
+						source: context.documents.get(uri, sourceScript.languageId, tempSourceSnapshot),
+						document: context.documents.get(
 							context.encodeEmbeddedDocumentUri(uri, code.id),
 							code.languageId,
 							code.snapshot,
 						),
-						createMapper(context.language.mapperFactory, sourceScript.id, tempSourceSnapshot, code),
-					];
+						map: createMapper(context.language.mapperFactory, sourceScript.id, tempSourceSnapshot, code),
+					};
 
-					const firstSegment = docs[2].segments[0];
+					const firstSegment = docs.map.segments[0];
 					let embeddedResult: Awaited<ReturnType<typeof tryFormat>> | undefined;
 
 					if (onTypeParams) {
 						for (const embeddedPosition of getGeneratedPositions(docs, onTypeParams.position, SpanMapFeature.All)) {
 							embeddedResult = await tryFormat(
-								docs[0],
-								docs[1],
+								docs.source,
+								docs.document,
 								sourceScript,
 								code,
 								firstSegment,
@@ -158,15 +158,15 @@ export function register(context: LanguageServiceContext) {
 					}
 					else if (currentRange) {
 						embeddedResult = await tryFormat(
-							docs[0],
-							docs[1],
+							docs.source,
+							docs.document,
 							sourceScript,
 							code,
 							firstSegment,
 							depth,
 							{
-								start: docs[1].positionAt(currentRange.start),
-								end: docs[1].positionAt(currentRange.end),
+								start: docs.document.positionAt(currentRange.start),
+								end: docs.document.positionAt(currentRange.end),
 							},
 						);
 					}
@@ -182,7 +182,8 @@ export function register(context: LanguageServiceContext) {
 						// that is what a formatter changes.
 						if (
 							range
-							&& withoutWhiteSpace(docs[0].getText(range)) === withoutWhiteSpace(docs[1].getText(textEdit.range))
+							&& withoutWhiteSpace(docs.source.getText(range))
+								=== withoutWhiteSpace(docs.document.getText(textEdit.range))
 						) {
 							edits.push({
 								newText: textEdit.newText,

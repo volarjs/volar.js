@@ -11,10 +11,16 @@ import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePluginInstance } from '../index';
+import {
+	createLanguage,
+	createLanguageService,
+	createUriMap,
+	type LanguageServicePluginInstance,
+	type MappedDocument,
+} from '../index';
 import { NoneCancellationToken } from '../lib/utils/cancellation';
 import { stringToSnapshot } from '../lib/utils/common';
-import { type DocumentsAndMap, getSourcePosition, getSourceRange } from '../lib/utils/featureWorkers';
+import { getSourcePosition, getSourceRange } from '../lib/utils/featureWorkers';
 
 const { SpanMap: TypeScriptSpanMap } = require('typescript-7/ast') as typeof import('typescript-7/ast', {
 	with: { 'resolution-mode': 'import' },
@@ -52,11 +58,11 @@ function rangeOf(marked: string): vscode.Range {
 }
 
 for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, typescriptMapperFactory })) {
-	const docs: DocumentsAndMap = [
-		TextDocument.create('file:///source', 'source', 0, source),
-		TextDocument.create('file:///generated', 'generated', 0, generated),
-		mapperFactory(segments),
-	];
+	const docs: MappedDocument = {
+		source: TextDocument.create('file:///source', 'source', 0, source),
+		document: TextDocument.create('file:///generated', 'generated', 0, generated),
+		map: mapperFactory(segments),
+	};
 
 	describe(`getSourceRange with ${name}`, () => {
 		it('takes the end of a segment as a place in the source, also if generated text follows it', () => {
@@ -89,34 +95,34 @@ for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, types
 
 		it('maps a range up to the text of the source that generated text is in front of', () => {
 			// `_` stands for a content that the generator left out
-			const element: DocumentsAndMap = [
-				TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
-				TextDocument.create('file:///generated', 'generated', 0, '<a>_</a>'),
-				mapperFactory([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
+			const element: MappedDocument = {
+				source: TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
+				document: TextDocument.create('file:///generated', 'generated', 0, '<a>_</a>'),
+				map: mapperFactory([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
 					virtualStart,
 					virtualEnd,
 					originalStart,
 					originalEnd: originalStart + virtualEnd - virtualStart,
 					kind: SpanMapKind.Verbatim,
 				}))),
-			];
+			};
 			const rangeTo = (character: number) => ({ start: { line: 0, character: 0 }, end: { line: 0, character } });
 			expect(getSourceRange(element, rangeTo(4))).toEqual(rangeTo(10));
 		});
 
 		it('maps a range that ends with generated text up to an empty segment, which says where it ends', () => {
 			// `</ul>` stands for no text of the source, and the empty segment for the end of the element
-			const element: DocumentsAndMap = [
-				TextDocument.create('file:///source', 'source', 0, 'ul a'),
-				TextDocument.create('file:///generated', 'generated', 0, 'ul>a</ul>'),
-				mapperFactory([[0, 2, 0], [3, 4, 3], [9, 9, 4]].map(([virtualStart, virtualEnd, originalStart]) => ({
+			const element: MappedDocument = {
+				source: TextDocument.create('file:///source', 'source', 0, 'ul a'),
+				document: TextDocument.create('file:///generated', 'generated', 0, 'ul>a</ul>'),
+				map: mapperFactory([[0, 2, 0], [3, 4, 3], [9, 9, 4]].map(([virtualStart, virtualEnd, originalStart]) => ({
 					virtualStart,
 					virtualEnd,
 					originalStart,
 					originalEnd: originalStart + virtualEnd - virtualStart,
 					kind: SpanMapKind.Verbatim,
 				}))),
-			];
+			};
 			const rangeTo = (character: number) => ({ start: { line: 0, character: 0 }, end: { line: 0, character } });
 			expect(getSourceRange(element, rangeTo(9), SpanMapFeature.DocumentSymbols)).toEqual(rangeTo(4));
 			expect(getSourceRange(element, rangeTo(8), SpanMapFeature.DocumentSymbols)).toBeUndefined();

@@ -4,12 +4,7 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import {
-	type DocumentsAndMap,
-	getGeneratedPositions,
-	getSourceRange,
-	languageFeatureWorker,
-} from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export function register(
 	context: LanguageServiceContext,
@@ -39,36 +34,22 @@ export function register(
 						link.originSelectionRange = originSelectionRange;
 					}
 
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(link.targetUri));
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const targetVirtualFile = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const targetUri = URI.parse(link.targetUri);
+					const target = context.getEmbeddedDocument(targetUri);
 
-					if (sourceScript && targetVirtualFile) {
-						const embeddedDocument = context.documents.get(
-							context.encodeEmbeddedDocumentUri(sourceScript.id, targetVirtualFile.id),
-							targetVirtualFile.languageId,
-							targetVirtualFile.snapshot,
-						);
-						const map = context.language.maps.get(targetVirtualFile);
-						const sourceDocument = context.documents.get(
-							sourceScript.id,
-							sourceScript.languageId,
-							sourceScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-
-						const targetSelectionRange = getSourceRange(docs, link.targetSelectionRange);
+					if (target) {
+						const targetSelectionRange = getSourceRange(target, link.targetSelectionRange);
 						if (targetSelectionRange) {
-							link.targetUri = sourceDocument.uri;
+							link.targetUri = target.source.uri;
 							// loose range mapping to for template slots, slot properties
-							link.targetRange = getSourceRange(docs, link.targetRange) ?? targetSelectionRange;
+							link.targetRange = getSourceRange(target, link.targetRange) ?? targetSelectionRange;
 							link.targetSelectionRange = targetSelectionRange;
 						}
-						else if (sourceScript.id.toString() !== uri.toString()) {
+						else if (target.source.uri !== uri.toString()) {
 							// the generated code is about the file as a whole, as is the default export of a component
 							return {
 								...link,
-								targetUri: sourceScript.id.toString(),
+								targetUri: target.source.uri,
 								targetRange: {
 									start: { line: 0, character: 0 },
 									end: { line: 0, character: 0 },
@@ -83,7 +64,7 @@ export function register(
 							return;
 						}
 					}
-					else if (decoded) {
+					else if (context.decodeEmbeddedDocumentUri(targetUri)) {
 						// the script or its virtual code is gone
 						return;
 					}

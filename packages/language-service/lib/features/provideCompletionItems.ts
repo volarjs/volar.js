@@ -1,15 +1,10 @@
-import { type SourceScript, SpanMapFeature, type VirtualCode } from '@volar/language-core';
+import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { LanguageServiceContext, LanguageServicePluginInstance } from '../types';
+import type { LanguageServiceContext, LanguageServicePluginInstance, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import {
-	type DocumentsAndMap,
-	getEmbeddedDocuments,
-	getGeneratedPositions,
-	getSourceRange,
-} from '../utils/featureWorkers';
+import { getEmbeddedDocuments, getGeneratedPositions, getSourceRange } from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
@@ -47,18 +42,11 @@ export function register(context: LanguageServiceContext) {
 			order: ++started,
 			results: [],
 		};
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-		let sourceScript: SourceScript<URI> | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			sourceScript = context.language.scripts.get(uri);
-			langaugeIdAndSnapshot = sourceScript;
-		}
-		if (!langaugeIdAndSnapshot) {
+		const embedded = context.getEmbeddedDocument(uri);
+		const sourceScript = context.language.scripts.get(uri);
+		const document = embedded?.document
+			?? (sourceScript && context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot));
+		if (!document) {
 			return {
 				isIncomplete: false,
 				items: [],
@@ -81,34 +69,19 @@ export function register(context: LanguageServiceContext) {
 				const pluginIndex = context.plugins.findIndex(plugin => plugin[1] === cacheData.plugin);
 
 				if (cacheData.embeddedDocumentUri) {
-					const decoded = context.decodeEmbeddedDocumentUri(cacheData.embeddedDocumentUri);
-					const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(cacheData.embeddedDocumentUri);
 
-					if (!sourceScript || !virtualCode) {
+					if (!embedded) {
 						continue;
 					}
 
-					const embeddedDocument = context.documents.get(
-						context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-						virtualCode.languageId,
-						virtualCode.snapshot,
-					);
-					const map = context.language.maps.get(virtualCode);
-					const sourceDocument = context.documents.get(
-						sourceScript.id,
-						sourceScript.languageId,
-						sourceScript.snapshot,
-					);
-					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-
-					for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
+					for (const mapped of getGeneratedPositions(embedded, position, SpanMapFeature.Completion)) {
 						if (!cacheData.plugin.provideCompletionItems) {
 							continue;
 						}
 
 						cacheData.list = await cacheData.plugin.provideCompletionItems(
-							embeddedDocument,
+							embedded.document,
 							mapped,
 							completionContext,
 							token,
@@ -128,7 +101,7 @@ export function register(context: LanguageServiceContext) {
 										data: item.data,
 									},
 									pluginIndex: pluginIndex,
-									embeddedDocumentUri: embeddedDocument.uri,
+									embeddedDocumentUri: embedded.document.uri,
 								} satisfies ServiceCompletionData;
 							}
 							else {
@@ -138,8 +111,8 @@ export function register(context: LanguageServiceContext) {
 
 						cacheData.list = transformCompletionList(
 							cacheData.list,
-							range => getSourceRange(docs, range),
-							embeddedDocument,
+							range => getSourceRange(embedded, range),
+							embedded.document,
 							context,
 						);
 					}
@@ -149,7 +122,6 @@ export function register(context: LanguageServiceContext) {
 						continue;
 					}
 
-					const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
 					cacheData.list = await cacheData.plugin.provideCompletionItems(document, position, completionContext, token);
 
 					if (!cacheData.list) {
@@ -188,7 +160,7 @@ export function register(context: LanguageServiceContext) {
 			const worker = async (
 				document: TextDocument,
 				position: vscode.Position,
-				docs?: DocumentsAndMap,
+				docs?: MappedDocument,
 			) => {
 				for (const plugin of sortedPlugins) {
 					if (token.isCancellationRequested) {
@@ -275,13 +247,11 @@ export function register(context: LanguageServiceContext) {
 			if (sourceScript?.generated) {
 				for (const docs of getEmbeddedDocuments(context, sourceScript, sourceScript.generated.root)) {
 					for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
-						await worker(docs[1], mappedPosition, docs);
+						await worker(docs.document, mappedPosition, docs);
 					}
 				}
 			}
 			else {
-				const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
-
 				await worker(document, position);
 			}
 		}

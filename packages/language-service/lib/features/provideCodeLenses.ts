@@ -25,7 +25,7 @@ export function register(context: LanguageServiceContext) {
 		return await documentFeatureWorker(
 			context,
 			uri,
-			docs => docs[2].segments.some(segment => isCodeLensEnabled(segment.features)),
+			docs => docs.map.segments.some(segment => isCodeLensEnabled(segment.features)),
 			async (plugin, document) => {
 				if (token.isCancellationRequested) {
 					return;

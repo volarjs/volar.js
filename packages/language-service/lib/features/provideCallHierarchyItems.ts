@@ -4,12 +4,7 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import {
-	type DocumentsAndMap,
-	getGeneratedPositions,
-	getSourceRange,
-	languageFeatureWorker,
-} from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export interface PluginCallHierarchyData {
 	uri: string;
@@ -42,7 +37,7 @@ export function register(context: LanguageServiceContext) {
 								data: item.data,
 							},
 							pluginIndex: context.plugins.indexOf(plugin),
-							embeddedDocumentUri: map?.[1].uri,
+							embeddedDocumentUri: map?.document.uri,
 						} satisfies PluginCallHierarchyData;
 					});
 					return items;
@@ -81,7 +76,7 @@ export function register(context: LanguageServiceContext) {
 								data: item.data,
 							},
 							pluginIndex: context.plugins.indexOf(plugin),
-							embeddedDocumentUri: map?.[1].uri,
+							embeddedDocumentUri: map?.document.uri,
 						} satisfies PluginCallHierarchyData;
 					});
 					return items;
@@ -277,43 +272,32 @@ export function register(context: LanguageServiceContext) {
 		tsItem: T,
 		tsRanges: vscode.Range[],
 	): [T, vscode.Range[]] | undefined {
-		const decoded = context.decodeEmbeddedDocumentUri(URI.parse(tsItem.uri));
-		const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-		const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
-		if (!sourceScript || !virtualCode) {
+		const embedded = context.getEmbeddedDocument(URI.parse(tsItem.uri));
+		if (!embedded) {
 			return [tsItem, tsRanges];
 		}
 
-		const embeddedDocument = context.documents.get(
-			context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-			virtualCode.languageId,
-			virtualCode.snapshot,
-		);
-		const map = context.language.maps.get(virtualCode);
-		const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-		const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-
-		let range = getSourceRange(docs, tsItem.range);
+		let range = getSourceRange(embedded, tsItem.range);
 		if (!range) {
 			// TODO: <script> range
 			range = {
-				start: sourceDocument.positionAt(0),
-				end: sourceDocument.positionAt(sourceDocument.getText().length),
+				start: embedded.source.positionAt(0),
+				end: embedded.source.positionAt(embedded.source.getText().length),
 			};
 		}
 
-		const selectionRange = getSourceRange(docs, tsItem.selectionRange);
+		const selectionRange = getSourceRange(embedded, tsItem.selectionRange);
 		if (!selectionRange) {
 			return;
 		}
 
-		const vueRanges = tsRanges.map(tsRange => getSourceRange(docs, tsRange)).filter(range => !!range);
+		const vueRanges = tsRanges.map(tsRange => getSourceRange(embedded, tsRange)).filter(range => !!range);
 		const vueItem: T = {
 			...tsItem,
-			name: tsItem.name === embeddedDocument.uri.substring(embeddedDocument.uri.lastIndexOf('/') + 1)
-				? sourceDocument.uri.substring(sourceDocument.uri.lastIndexOf('/') + 1)
+			name: tsItem.name === embedded.document.uri.substring(embedded.document.uri.lastIndexOf('/') + 1)
+				? embedded.source.uri.substring(embedded.source.uri.lastIndexOf('/') + 1)
 				: tsItem.name,
-			uri: sourceDocument.uri,
+			uri: embedded.source.uri,
 			// TS Bug: `range: range` not works
 			range: {
 				start: range.start,

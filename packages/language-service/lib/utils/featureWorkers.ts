@@ -9,23 +9,23 @@ import {
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type { LanguageServiceContext, LanguageServicePlugin, LanguageServicePluginInstance } from '../types';
-
-export type DocumentsAndMap = [
-	sourceDocument: TextDocument,
-	embeddedDocument: TextDocument,
-	map: Mapper,
-];
+import type {
+	EmbeddedDocument,
+	LanguageServiceContext,
+	LanguageServicePlugin,
+	LanguageServicePluginInstance,
+	MappedDocument,
+} from '../types';
 
 export function documentFeatureWorker<T>(
 	context: LanguageServiceContext,
 	uri: URI,
-	valid: (info: DocumentsAndMap) => boolean,
+	valid: (info: MappedDocument) => boolean,
 	worker: (
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
-	transformResult: (result: T, map?: DocumentsAndMap) => T | undefined,
+	transformResult: (result: T, map?: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
 	return languageFeatureWorker(
@@ -47,40 +47,26 @@ export async function languageFeatureWorker<T, K>(
 	context: LanguageServiceContext,
 	uri: URI,
 	getRealDocParams: () => K,
-	eachVirtualDocParams: (map: DocumentsAndMap) => Generator<K>,
+	eachVirtualDocParams: (map: MappedDocument) => Generator<K>,
 	worker: (
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
 		params: K,
-		map?: DocumentsAndMap,
+		map?: MappedDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
-	transformResult: (result: T, map?: DocumentsAndMap) => T | undefined,
+	transformResult: (result: T, map?: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
-	let sourceScript: SourceScript<URI> | undefined;
-	const decoded = context.decodeEmbeddedDocumentUri(uri);
-	if (decoded) {
-		sourceScript = context.language.scripts.get(decoded[0]);
-	}
-	else {
-		sourceScript = context.language.scripts.get(uri);
-	}
+	const embedded = context.getEmbeddedDocument(uri);
+	const sourceScript = embedded?.script ?? context.language.scripts.get(uri);
 	if (!sourceScript) {
 		return;
 	}
 
 	let results: T[] = [];
 
-	if (decoded) {
-		const virtualCode = sourceScript.generated?.embeddedCodes.get(decoded[1]);
-		if (virtualCode) {
-			const docs: DocumentsAndMap = [
-				context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-				context.documents.get(uri, virtualCode.languageId, virtualCode.snapshot),
-				context.language.maps.get(virtualCode),
-			];
-			await docsWorker(docs, false);
-		}
+	if (embedded) {
+		await docsWorker(embedded, false);
 	}
 	else if (sourceScript.generated) {
 		for (const docs of getEmbeddedDocuments(context, sourceScript, sourceScript.generated.root)) {
@@ -130,7 +116,7 @@ export async function languageFeatureWorker<T, K>(
 		return results[0];
 	}
 
-	async function docsWorker(docs: DocumentsAndMap, transform: boolean) {
+	async function docsWorker(docs: MappedDocument, transform: boolean) {
 		for (const mappedArg of eachVirtualDocParams(docs)) {
 			if (results.length && !combineResult) {
 				continue;
@@ -146,10 +132,10 @@ export async function languageFeatureWorker<T, K>(
 				}
 
 				const embeddedResult = await safeCall(
-					() => worker(plugin, docs[1], mappedArg, docs),
-					`Language service plugin "${plugin[0].name}" (${pluginIndex}) failed to provide document feature for ${
-						docs[1].uri
-					}.`,
+					() => worker(plugin, docs.document, mappedArg, docs),
+					`Language service plugin "${
+						plugin[0].name
+					}" (${pluginIndex}) failed to provide document feature for ${docs.document.uri}.`,
 				);
 				if (!embeddedResult) {
 					continue;
@@ -185,15 +171,11 @@ export function getEmbeddedDocuments(
 	context: LanguageServiceContext,
 	sourceScript: SourceScript<URI>,
 	current: VirtualCode,
-): DocumentsAndMap[] {
+): EmbeddedDocument[] {
 	const documents = (current.embeddedCodes ?? []).flatMap(code => getEmbeddedDocuments(context, sourceScript, code));
 	const embeddedDocumentUri = context.encodeEmbeddedDocumentUri(sourceScript.id, current.id);
 	if (!context.disabledEmbeddedDocumentUris.get(embeddedDocumentUri)) {
-		documents.push([
-			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-			context.documents.get(embeddedDocumentUri, current.languageId, current.snapshot),
-			context.language.maps.get(current),
-		]);
+		documents.push(context.getEmbeddedDocument(embeddedDocumentUri)!);
 	}
 	return documents;
 }
@@ -206,17 +188,17 @@ export function getEmbeddedDocuments(
  * there.
  */
 export function getSourceRange(
-	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
+	{ source, document, map }: MappedDocument,
 	range: vscode.Range,
 	feature?: SpanMapFeature,
 	fidelity = SpanMapFidelity.Approximate,
 ): vscode.Range | undefined {
-	const pos = embeddedDocument.offsetAt(range.start);
-	const end = embeddedDocument.offsetAt(range.end);
+	const pos = document.offsetAt(range.start);
+	const end = document.offsetAt(range.end);
 	if (pos >= end) {
 		const mapped = toOriginalPosition(map, pos, feature);
 		if (mapped.fidelity !== SpanMapFidelity.None && mapped.fidelity <= fidelity) {
-			const position = sourceDocument.positionAt(mapped.position);
+			const position = source.positionAt(mapped.position);
 			return { start: position, end: position };
 		}
 		return;
@@ -232,8 +214,8 @@ export function getSourceRange(
 		// behind generated text, the map gives the end of the segment before that text
 		const endsWithSegment = map.virtualToOriginalPosition(end - 1).fidelity !== SpanMapFidelity.None;
 		return {
-			start: sourceDocument.positionAt(mapped.range.pos),
-			end: sourceDocument.positionAt(
+			start: source.positionAt(mapped.range.pos),
+			end: source.positionAt(
 				endsWithSegment ? mapped.range.end : Math.max(mapped.range.pos, places[places.length - 1].position),
 			),
 		};
@@ -241,38 +223,38 @@ export function getSourceRange(
 }
 
 export function getSourcePosition(
-	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
+	{ source, document, map }: MappedDocument,
 	position: vscode.Position,
 	feature?: SpanMapFeature,
 ): vscode.Position | undefined {
-	const mapped = toOriginalPosition(map, embeddedDocument.offsetAt(position), feature);
+	const mapped = toOriginalPosition(map, document.offsetAt(position), feature);
 	if (mapped.fidelity !== SpanMapFidelity.None) {
-		return sourceDocument.positionAt(mapped.position);
+		return source.positionAt(mapped.position);
 	}
 }
 
 export function* getGeneratedRanges(
-	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
+	{ source, document, map }: MappedDocument,
 	range: vscode.Range,
 	feature: SpanMapFeature,
 ): Generator<vscode.Range> {
-	const pos = sourceDocument.offsetAt(range.start);
-	const end = sourceDocument.offsetAt(range.end);
+	const pos = source.offsetAt(range.start);
+	const end = source.offsetAt(range.end);
 	for (const mapped of map.originalToVirtualSpans({ pos, end }, feature)) {
 		yield {
-			start: embeddedDocument.positionAt(mapped.range.pos),
-			end: embeddedDocument.positionAt(mapped.range.end),
+			start: document.positionAt(mapped.range.pos),
+			end: document.positionAt(mapped.range.end),
 		};
 	}
 }
 
 export function* getGeneratedPositions(
-	[sourceDocument, embeddedDocument, map]: DocumentsAndMap,
+	{ source, document, map }: MappedDocument,
 	position: vscode.Position,
 	feature: SpanMapFeature,
 ): Generator<vscode.Position> {
-	for (const mapped of map.originalToVirtualPositions(sourceDocument.offsetAt(position), feature)) {
-		yield embeddedDocument.positionAt(mapped.position);
+	for (const mapped of map.originalToVirtualPositions(source.offsetAt(position), feature)) {
+		yield document.positionAt(mapped.position);
 	}
 }
 

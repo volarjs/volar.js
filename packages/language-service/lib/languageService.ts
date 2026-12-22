@@ -55,6 +55,21 @@ export function createLanguageService(
 	const snapshot2Doc = new WeakMap<IScriptSnapshot, UriMap<TextDocument>>();
 	const context: LanguageServiceContext = {
 		language,
+		getEmbeddedDocument(uri) {
+			const decoded = decodeEmbeddedDocumentUri(uri);
+			const script = decoded && language.scripts.get(decoded[0]);
+			const code = decoded && script?.generated?.embeddedCodes.get(decoded[1]);
+			if (!script || !code) {
+				return;
+			}
+			return {
+				script,
+				code,
+				source: context.documents.get(script.id, script.languageId, script.snapshot),
+				document: context.documents.get(uri, code.languageId, code.snapshot),
+				map: language.maps.get(code),
+			};
+		},
 		getLanguageService: () => langaugeService,
 		documents: {
 			get(uri, languageId, snapshot) {
