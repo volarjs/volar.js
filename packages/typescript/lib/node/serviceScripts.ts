@@ -31,7 +31,8 @@ export interface TargetScript extends ScriptVersion<string> {
  *
  * - `serviceScript`: that code.
  * - `targetScript`: the script it is generated from, which TypeScript knows by its file name.
- * - `sourceScript`: the file itself: the target, or a script associated with it, in the version the code was generated from.
+ * - `sourceScript`: the file itself: the target, or a script associated with it that the code has mappings for, in the version
+ *   the code was generated from.
  *
  * A file that exists only for others to be generated from, and that none is, is its own target without a service script.
  */
@@ -100,7 +101,7 @@ export function createServiceScripts(
 ): ServiceScripts {
 	const scripts = new FileMap<StoredScript>(useCaseSensitiveFileNames);
 	const openScripts = new Map<string, StoredScript>();
-	// The scripts whose code is generated from a script too, by that script.
+	// The scripts whose service script has mappings for a script associated with them, by that script.
 	const associatedToTargets = new FileMap<FileMap<true>>(useCaseSensitiveFileNames);
 	const shared = getSharedScripts(languagePlugins);
 
@@ -120,10 +121,10 @@ export function createServiceScripts(
 				: getSharedScript(input) ?? createScript(input, old)
 		);
 		if (stored !== old) {
-			for (const { id } of old?.target.associatedScripts ?? []) {
+			for (const { id } of getMappedScripts(old?.target)) {
 				associatedToTargets.get(id)?.delete(fileName);
 			}
-			for (const { id } of stored?.target.associatedScripts ?? []) {
+			for (const { id } of getMappedScripts(stored?.target)) {
 				let targets = associatedToTargets.get(id);
 				if (!targets) {
 					associatedToTargets.set(id, targets = new FileMap(useCaseSensitiveFileNames));
@@ -196,7 +197,7 @@ export function createServiceScripts(
 			const target = readScript(targetFileName)?.target;
 			const serviceScript = target?.generated?.serviceScript;
 			// Not among them any more if the target is another version now.
-			const source = target?.associatedScripts.find(({ id }) =>
+			const source = getMappedScripts(target).find(({ id }) =>
 				scripts.normalizeId(id) === scripts.normalizeId(fileName)
 			);
 			if (serviceScript && source) {
@@ -210,6 +211,15 @@ export function createServiceScripts(
 		const serviceScript = target?.generated?.serviceScript;
 		return target && serviceScript ? [serviceScript, target, target] : [undefined, undefined, undefined];
 	}
+}
+
+/**
+ * The associated scripts that TypeScript has the service script of `target` for. A plugin can also only read a script: that
+ * one stays what it is, with its own errors.
+ */
+function getMappedScripts(target: TargetScript | undefined) {
+	const mappings = target?.generated?.serviceScript?.code.associatedScriptMappings;
+	return mappings ? target!.associatedScripts.filter(({ id }) => mappings.has(id)) : [];
 }
 
 /**

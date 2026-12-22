@@ -1,4 +1,4 @@
-import type { IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core';
+import type { CodegenContext, IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -93,6 +93,24 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		expect(plugin.generated).toBe(1);
 		expect(queryObjects(Parsed, { format: 'count' })).toBe(0);
 		expect(getErrors(program)).toEqual(['comp.vfile:13:5', 'index.ts:51:4']);
+	});
+
+	it('keeps the errors of a TypeScript file that the code of another file was generated from', () => {
+		fs.writeFileSync(`${root}/read.ts`, `export const read: string = 1;\n`);
+		fs.writeFileSync(`${root}/reader.vfile`, `export {};\n`);
+		const plugin = new VfilePlugin();
+		const { createVirtualCode } = plugin;
+		plugin.createVirtualCode = (fileName, languageId, snapshot, ctx?: CodegenContext<string>) => {
+			ctx!.getAssociatedScript(`${root}/read.ts`);
+			return createVirtualCode.call(plugin, fileName, languageId, snapshot);
+		};
+		const program = proxyCreateProgram(ts, ts.createProgram, () => [plugin])({
+			rootNames: [`${root}/reader.vfile`, `${root}/read.ts`],
+			options: { noLib: true, types: [], strict: true, allowNonTsExtensions: true },
+			host: ts.createCompilerHost({}),
+		});
+		expect(getErrors(program)).toEqual(['read.ts:13:4']);
+		expect(program.getSemanticDiagnostics(program.getSourceFile(`${root}/read.ts`)).length).toBe(1);
 	});
 
 	it('does not pile up what the plugin parsed until the end of the build', () => {

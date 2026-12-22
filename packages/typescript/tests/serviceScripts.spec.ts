@@ -13,11 +13,12 @@ class Root implements VirtualCode {
 	mappings: VirtualCode['mappings'] = [];
 	embeddedCodes: VirtualCode[];
 
-	constructor(public snapshot: IScriptSnapshot, public text: string) {
+	constructor(public snapshot: IScriptSnapshot, public text: string, associatedIds: string[]) {
 		this.embeddedCodes = [{
 			id: 'script',
 			languageId: 'typescript',
 			mappings: [],
+			associatedScriptMappings: new Map(associatedIds.map(id => [id, []])),
 			snapshot: {
 				getText: (start, end) => this.text.slice(start, end),
 				getLength: () => this.text.length,
@@ -35,12 +36,16 @@ function createPlugin() {
 		isAssociatedFileOnly: (_id, languageId) => languageId === 'template',
 		createVirtualCode(_id, _languageId, snapshot, { getAssociatedScript }, old) {
 			let text = getText({ snapshot });
+			const associatedIds: string[] = [];
 			for (const name of text.match(/^\/\/ (.*)/)?.[1].split(' ') ?? []) {
 				const associated = getAssociatedScript(name);
 				text += `;${associated && getText(associated)}`;
+				if (associated) {
+					associatedIds.push(associated.id);
+				}
 			}
 			calls.push({ text, old: (old as Root | undefined)?.text });
-			return new Root(snapshot, text);
+			return new Root(snapshot, text, associatedIds);
 		},
 		typescript: {
 			extraFileExtensions: [],
