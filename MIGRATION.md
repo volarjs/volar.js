@@ -199,6 +199,8 @@ projects with the same options one plugin object instead of keeping codes in the
 | a plugin with only `getLanguageId`, for the documents of the editor or for TypeScript's own files | removed: `read` returns the `languageId` of a document, and nothing for any other file |
 | a plugin with only `getLanguageId`, for other files, as `.css` in Monaco | `{ languages: { css: ['.css'] } }` |
 | `sourceScript.targetIds`, `isAssociationDirty` | removed: `getScript(id)` is always up to date |
+| `context.commands.rename`, `context.commands.showReferences` | sent only to an editor that says it has them, see [Commands of the editor](#commands-of-the-editor) |
+| `context.commands.setSelection`, and `is` of the others | removed |
 | `setup({ language, project })` | `setup({ project })` |
 | `createTypeScriptChecker(…).language` in `@volar/kit` | `.getScript` |
 | the `extraFileExtensions` of the plugins, given to TypeScript to parse a tsconfig | `getExtraFileExtensions(plugins)` of `@volar/typescript` |
@@ -246,6 +248,27 @@ The map is the host's. It keeps the last version of each file, with all of its g
 `getScript(id)` returns another object once the file, or a file its code is generated from too, has changed. Read a script
 once and pass it on, instead of its ID. A request of `@volar/language-service` does so: the `context` that its features are
 given is made for the request, and plugins still get the one of the language service, which reads the latest version.
+
+### Commands of the editor
+
+After "Extract to function", `volar-service-typescript` asks the editor to rename the new function, with a command that VS Code
+has. Editors without it got it too. It is now sent only to an editor that says that it has the command. An extension for VS
+Code says so with one line, and needs `middleware`, which converts the arguments:
+
+```ts
+import { editorCommands, middleware } from '@volar/vscode';
+
+const client = new LanguageClient(id, name, serverOptions, { ...clientOptions, middleware });
+client.registerFeature(editorCommands); // before `client.start()`
+```
+
+In other editors it is a client capability, the one that rust-analyzer reads:
+
+```json
+{ "experimental": { "commands": { "commands": ["editor.action.rename", "editor.action.showReferences"] } } }
+```
+
+Without it, nothing is renamed after the refactoring, and the lens with the number of references opens no list.
 
 ## TypeScript plugins and `runTsc`
 

@@ -107,52 +107,17 @@ export function createLanguageService(
 		commands: {
 			rename: {
 				create(uri, position) {
-					return {
-						title: '',
-						command: 'editor.action.rename',
-						arguments: [
-							uri,
-							position,
-						],
-					};
-				},
-				is(command) {
-					return command.command === 'editor.action.rename';
+					if (hasEditorCommand('editor.action.rename')) {
+						return { title: '', command: 'editor.action.rename', arguments: [uri, position] };
+					}
 				},
 			},
 			showReferences: {
 				create(uri, position, locations) {
-					return {
-						title: locations.length === 1 ? '1 reference' : `${locations.length} references`,
-						command: 'editor.action.showReferences',
-						arguments: [
-							uri,
-							position,
-							locations,
-						],
-					};
-				},
-				is(command) {
-					return command.command === 'editor.action.showReferences';
-				},
-			},
-			setSelection: {
-				create(position: vscode.Position) {
-					return {
-						title: '',
-						command: 'setSelection',
-						arguments: [{
-							selection: {
-								selectionStartLineNumber: position.line + 1,
-								positionLineNumber: position.line + 1,
-								selectionStartColumn: position.character + 1,
-								positionColumn: position.character + 1,
-							},
-						}],
-					};
-				},
-				is(command) {
-					return command.command === 'setSelection';
+					const title = locations.length === 1 ? '1 reference' : `${locations.length} references`;
+					return hasEditorCommand('editor.action.showReferences')
+						? { title, command: 'editor.action.showReferences', arguments: [uri, position, locations] }
+						: { title, command: '' };
 				},
 			},
 		},
@@ -166,6 +131,10 @@ export function createLanguageService(
 	}
 	const langaugeService = createLanguageServiceBase(plugins, context);
 	return langaugeService;
+
+	function hasEditorCommand(command: string): boolean {
+		return env.clientCapabilities?.experimental?.commands?.commands?.includes(command) ?? false;
+	}
 }
 
 export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
@@ -218,7 +187,7 @@ function createLanguageServiceBase(
 			plugin.capabilities.signatureHelpProvider?.retriggerCharacters ?? []
 		).flat(),
 
-		executeCommand(command: string, args: any[], token = NoneCancellationToken) {
+		executeCommand(command: string, args: any[], token: vscode.CancellationToken = NoneCancellationToken) {
 			for (const plugin of context.plugins) {
 				if (context.disabledServicePlugins.has(plugin[1])) {
 					continue;

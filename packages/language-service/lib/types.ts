@@ -11,6 +11,10 @@ export type * from 'vscode-languageserver-protocol';
 export interface LanguageServiceEnvironment {
 	workspaceFolders: URI[];
 	locale?: string;
+	/**
+	 * What the editor can do. The commands that it has for a server, which the protocol has no place for, are in
+	 * `experimental.commands.commands`, where rust-analyzer looks for them too.
+	 */
 	clientCapabilities?: vscode.ClientCapabilities;
 	fs?: FileSystem;
 	console?: Console;
@@ -41,7 +45,6 @@ export enum FileType {
 
 export interface LanguageServiceCommand<T extends any[]> {
 	create(...args: T): vscode.Command | undefined;
-	is(value: vscode.Command): boolean;
 }
 
 export interface ProjectContext {}
@@ -56,10 +59,12 @@ export interface LanguageServiceContext {
 		key: K,
 		...args: Provide[K] extends (...args: any) => any ? Parameters<Provide[K]> : never
 	): ReturnType<Provide[K] extends (...args: any) => any ? Provide[K] : never> | undefined;
+	/** Commands of the editor. One that its `clientCapabilities` do not have is not sent to it. */
 	commands: {
+		/** `editor.action.showReferences`. Without it, the number of references is shown all the same. */
 		showReferences: LanguageServiceCommand<[uri: string, position: vscode.Position, locations: vscode.Location[]]>;
+		/** `editor.action.rename` */
 		rename: LanguageServiceCommand<[uri: string, position: vscode.Position]>;
-		setSelection: LanguageServiceCommand<[position: vscode.Position]>;
 	};
 	documents: {
 		get(uri: URI, languageId: string, snapshot: ts.IScriptSnapshot): TextDocument;
