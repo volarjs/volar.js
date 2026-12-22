@@ -3,11 +3,12 @@ import { getEmbeddedCodes, getMappers } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type {
-	EmbeddedDocument,
-	LanguageServiceContext,
-	LanguageServicePlugin,
-	LanguageServicePluginInstance,
+import {
+	type EmbeddedDocument,
+	isContentModified,
+	type LanguageServiceContext,
+	type LanguageServicePlugin,
+	type LanguageServicePluginInstance,
 } from '../types';
 import { toEmbeddedDocument } from './embeddedDocument';
 
@@ -159,6 +160,9 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 		return await cb();
 	}
 	catch (err) {
+		if (isContentModified(err)) {
+			throw err;
+		}
 		console.warn(errorMsg, err);
 	}
 }

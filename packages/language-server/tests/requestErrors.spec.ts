@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { type LanguageServerHandle, startLanguageServer } from '../../test-utils';
-import { LogMessageNotification, MessageType } from '../node';
+import { DocumentDiagnosticRequest, LogMessageNotification, LSPErrorCodes, MessageType } from '../node';
 
 let server: LanguageServerHandle;
 const errors: string[] = [];
@@ -31,4 +31,12 @@ test('an error inside of a request or a diagnostics pass fails only that', async
 	expect(server.process.exitCode).toBeNull();
 	const valid = await server.openUntitledDocument('valid', 'text');
 	expect(await server.sendHoverRequest(valid.uri, start)).toMatchObject({ contents: { value: 'hover' } });
+});
+
+test('a plugin that cannot answer because of an edit makes the client ask again', async () => {
+	const { uri } = await server.openUntitledDocument('edited', 'text');
+	await expect(server.sendHoverRequest(uri, { line: 0, character: 0 })).rejects
+		.toMatchObject({ code: LSPErrorCodes.ContentModified });
+	await expect(server.connection.sendRequest(DocumentDiagnosticRequest.type, { textDocument: { uri } })).rejects
+		.toMatchObject({ code: LSPErrorCodes.ServerCancelled, data: { retriggerRequest: true } });
 });

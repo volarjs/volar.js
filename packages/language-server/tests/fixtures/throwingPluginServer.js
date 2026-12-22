@@ -1,5 +1,5 @@
-// A server with a language plugin that throws for the language `invalid`.
-const { createConnection, createServer, createSimpleProject } = require('../../node');
+// A server with a language plugin that throws for the language `invalid`, and a service plugin that cannot answer for `edited`.
+const { createConnection, createServer, createSimpleProject, LSPErrorCodes } = require('../../node');
 
 const connection = createConnection();
 const server = createServer(connection);
@@ -21,7 +21,16 @@ connection.onInitialize(params =>
 				diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },
 			},
 			create() {
-				return { provideHover: () => ({ contents: 'hover' }) };
+				const answer = (document, result) => {
+					if (document.languageId === 'edited') {
+						throw Object.assign(new Error('edited after the request'), { code: LSPErrorCodes.ContentModified });
+					}
+					return result;
+				};
+				return {
+					provideHover: document => answer(document, { contents: 'hover' }),
+					provideDiagnostics: document => answer(document, []),
+				};
 			},
 		}],
 	)
