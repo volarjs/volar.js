@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startSession } from './startSession';
 
 // Generates the code of a `.ts` file from the `.tpl` file of the same name too.
-const languagePlugin: LanguagePlugin<string> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { template: ['.tpl'], typescript: ['.ts'] },
 	isAssociatedFileOnly: (_fileName, languageId) => languageId === 'template',
 	createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
@@ -25,7 +25,7 @@ const languagePlugin: LanguagePlugin<string> = {
 				languageId: 'typescript',
 				snapshot: ts.ScriptSnapshot.fromString(text + templateText),
 				mappings: createMappings(0, text.length),
-				associatedScriptMappings: new Map([[template.id, createMappings(text.length, templateText.length)]]),
+				associatedScriptMappings: new Map([[template.fileName, createMappings(text.length, templateText.length)]]),
 			};
 		}
 	},

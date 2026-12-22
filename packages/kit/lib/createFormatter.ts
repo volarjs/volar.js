@@ -10,9 +10,10 @@ import * as ts from 'typescript';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { createServiceEnvironment } from './createServiceEnvironment';
+import { asFileName } from './utils';
 
 export function createFormatter(
-	languages: LanguagePlugin<URI>[],
+	languages: LanguagePlugin[],
 	services: LanguageServicePlugin[],
 ) {
 	let settings = {};
@@ -35,7 +36,7 @@ export function createFormatter(
 
 	async function format(content: string, languageId: string, options: FormattingOptions): Promise<string> {
 		const snapshot = ts.ScriptSnapshot.fromString(content);
-		script = createSourceScript(languages, { id: fakeUri, snapshot, languageId });
+		script = createSourceScript(languages, { id: fakeUri, fileName: asFileName(fakeUri), snapshot, languageId });
 
 		const document = languageService.context.documents.get(fakeUri, languageId, snapshot);
 		const edits = await languageService.getDocumentFormattingEdits(fakeUri, options, undefined, undefined);

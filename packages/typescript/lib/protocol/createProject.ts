@@ -34,7 +34,7 @@ let lastSnapshotVersion = 0;
 export function createLanguageServiceHost(
 	ts: typeof import('typescript'),
 	sys: ReturnType<typeof createSys> | ts.System,
-	languagePlugins: LanguagePlugin<any>[],
+	languagePlugins: LanguagePlugin[],
 	getScript: (fileName: string) => SourceScript | undefined,
 	projectHost: TypeScriptProjectHost,
 ) {

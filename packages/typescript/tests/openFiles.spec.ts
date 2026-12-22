@@ -43,7 +43,7 @@ afterEach(() => {
 it('keeps all that the plugin generated for the open files only', { timeout: 60_000 }, async () => {
 	const generated: string[] = [];
 	let getScript!: SetupContext['getScript'];
-	const languagePlugin: LanguagePlugin<string> = {
+	const languagePlugin: LanguagePlugin = {
 		languages: { vfile: ['.vfile'] },
 		createVirtualCode(fileName, languageId, snapshot, _ctx, old) {
 			if (languageId === 'vfile') {

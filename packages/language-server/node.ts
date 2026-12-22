@@ -8,6 +8,7 @@ export * from './index';
 export * from './lib/project/simpleProject';
 export * from './lib/project/typescriptProject';
 export * from './lib/server';
+export { createUriConverter } from './lib/utils/uriConverter';
 
 export function createConnection() {
 	return vscode.createConnection(vscode.ProposedFeatures.all);

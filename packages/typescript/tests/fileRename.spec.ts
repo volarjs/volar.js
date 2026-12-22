@@ -11,7 +11,7 @@ import { createServiceScripts } from '../lib/node/serviceScripts';
 const { devDependencies } = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
 const typescriptVersions = Object.keys(devDependencies).filter(name => /^typescript-\d+\.\d+$/.test(name));
 
-const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin<string> => ({
+const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin => ({
 	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) =>
 		languageId === 'vfile'
@@ -78,7 +78,7 @@ describe.each(typescriptVersions)('getEditsForFileRename after the file has move
 			[languagePlugin],
 			fileName =>
 				fs.existsSync(fileName)
-					? { id: fileName, snapshot: ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')) }
+					? ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8'))
 					: undefined,
 			true,
 		);

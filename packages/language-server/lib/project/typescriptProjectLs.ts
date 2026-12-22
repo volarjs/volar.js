@@ -54,7 +54,7 @@ export async function createTypeScriptLS(
 		asFileName(uri: URI): string;
 	},
 	create: (projectContext: ProjectExposeContext) => ProviderResult<{
-		languagePlugins: LanguagePlugin<URI>[];
+		languagePlugins: LanguagePlugin[];
 		setup?(options: {
 			project: ProjectContext;
 		}): void;
@@ -130,20 +130,26 @@ export async function createTypeScriptLS(
 	const getScript = createScriptReader<URI>(
 		languagePlugins,
 		uri => {
+			const fileName = uriConverter.asFileName(uri);
 			const syncedDocument = server.documents.get(uri);
 			if (syncedDocument) {
-				return { id: uri, snapshot: syncedDocument.getSnapshot(), languageId: syncedDocument.languageId };
+				return {
+					id: uri,
+					fileName,
+					snapshot: syncedDocument.getSnapshot(),
+					languageId: syncedDocument.languageId,
+				};
 			}
 			const cache = fsFileSnapshots.get(uri);
-			const fileName = uriConverter.asFileName(uri);
 			const modifiedTime = sys.getModifiedTime?.(fileName)?.valueOf();
 			if (!cache || cache[0] !== modifiedTime) {
 				const text = sys.fileExists(fileName) ? sys.readFile(fileName) : undefined;
 				fsFileSnapshots.set(uri, [modifiedTime, text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined]);
 			}
 			const snapshot = fsFileSnapshots.get(uri)?.[1];
-			return snapshot && { id: uri, snapshot };
+			return snapshot && { id: uri, fileName, snapshot };
 		},
+		uriConverter.asUri,
 		createUriMap(sys.useCaseSensitiveFileNames),
 	);
 	const project: ProjectContext = {

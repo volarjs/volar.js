@@ -10,7 +10,7 @@ function createSnapshot(text = ''): IScriptSnapshot {
 }
 
 /** Its code names the plugin and the ID it was given. */
-function createPlugin(name: string, languages: LanguagePlugin<any>['languages'], takes = true): LanguagePlugin<any> {
+function createPlugin(name: string, languages: LanguagePlugin['languages'], takes = true): LanguagePlugin {
 	return {
 		languages,
 		createVirtualCode: (_id, languageId, snapshot) =>
@@ -19,8 +19,8 @@ function createPlugin(name: string, languages: LanguagePlugin<any>['languages'],
 }
 
 /** What the plugins make of a file, and the language it has. */
-function take(plugins: LanguagePlugin<any>[], id: unknown, languageId?: string) {
-	const script = createSourceScript(plugins, { id, snapshot: createSnapshot(), languageId });
+function take(plugins: LanguagePlugin[], fileName: string, languageId?: string) {
+	const script = createSourceScript(plugins, { id: {}, fileName, snapshot: createSnapshot(), languageId });
 	return [script.languageId, script.generated?.root.id];
 }
 
@@ -35,7 +35,7 @@ describe('LanguagePlugin.languages', () => {
 	});
 
 	it('takes the word of the host for a language that is listed, whatever the extension', () => {
-		expect(take([vue], 'untitled:Untitled-1', 'vue')).toEqual(['vue', 'vue vue']);
+		expect(take([vue], '^/untitled/ts-nul-authority/Untitled-1', 'vue')).toEqual(['vue', 'vue vue']);
 		expect(take([vue], '/a.vue', 'html')).toEqual(['html', 'vue html']);
 		expect(take([vue], '/a.html', 'html')).toEqual(['html', 'vue html']);
 		expect(take([vue], '/a.html')).toEqual(['plaintext', undefined]);
@@ -79,14 +79,14 @@ describe('LanguagePlugin.languages', () => {
 		expect(take(plugins, '/a.vue.md', 'markdown')).toEqual(['markdown', 'vitepress markdown']);
 		expect(take(plugins, '/a.vue.md')).toEqual(['markdown', 'vitepress markdown']);
 		expect(take(plugins, '/a.md', 'markdown')).toEqual(['markdown', 'md markdown']);
-		expect(take(plugins, 'untitled:Untitled-1', 'markdown')).toEqual(['markdown', 'md markdown']);
+		expect(take(plugins, '^/untitled/ts-nul-authority/Untitled-1', 'markdown')).toEqual(['markdown', 'md markdown']);
 	});
 
 	it('tries the plugins of the same language in order', () => {
 		const declining = createPlugin('declining', { vue: ['.vue'] }, false);
 
 		expect(take([declining, vue], '/a.vue')).toEqual(['vue', 'vue vue']);
-		expect(take([declining, vue], 'untitled:Untitled-1', 'vue')).toEqual(['vue', 'vue vue']);
+		expect(take([declining, vue], '^/untitled/ts-nul-authority/Untitled-1', 'vue')).toEqual(['vue', 'vue vue']);
 		expect(take([declining], '/a.vue')).toEqual(['vue', undefined]);
 	});
 
@@ -106,13 +106,13 @@ describe('LanguagePlugin.languages', () => {
 
 	it('asks only the plugins of the language whether a file is an associated one', () => {
 		const asked: string[] = [];
-		const createTemplatePlugin = (name: string, languages: LanguagePlugin<any>['languages']): LanguagePlugin<any> => ({
+		const createTemplatePlugin = (name: string, languages: LanguagePlugin['languages']): LanguagePlugin => ({
 			languages,
 			isAssociatedFileOnly: (_id, languageId) => asked.push(`${name} ${languageId}`) > 0,
 		});
 		const script = createSourceScript(
 			[createTemplatePlugin('ts', { typescript: ['.ts'] }), createTemplatePlugin('template', { html: ['.html'] })],
-			{ id: '/a.html', snapshot: createSnapshot() },
+			{ id: '/a.html', fileName: '/a.html', snapshot: createSnapshot() },
 		);
 
 		expect(script.associatedOnly).toBe(true);
@@ -120,17 +120,19 @@ describe('LanguagePlugin.languages', () => {
 		expect(asked).toEqual(['template html']);
 	});
 
-	it('finds the extension of Windows paths and URIs', () => {
+	it('goes by the file name, not by what the host knows the script by', () => {
 		class Uri {
-			constructor(private readonly value: string) {}
-			toString() {
-				return this.value;
-			}
+			toString = () => 'git:/a/b.vue?%7B%22ref%22%3A%22~%22%7D';
 		}
+		const snapshot = createSnapshot();
 
-		expect(take([vue], 'C:\\src\\a.vue')).toEqual(['vue', 'vue vue']);
-		expect(take([vue], new Uri('file:///c%3A/src/a.vue'))).toEqual(['vue', 'vue vue']);
-		expect(take([vue], new Uri('file:///c%3A/src/a.ts'))).toEqual(['typescript', undefined]);
+		expect(createSourceScript([vue], { id: new Uri(), fileName: '/git%3A%2F%2F/a/b.vue', snapshot }).languageId).toBe(
+			'vue',
+		);
+		expect(createSourceScript([vue], { id: '/a.vue', fileName: '/a.md', snapshot }).languageId).toBe('markdown');
+		expect(take([vue], 'C:/src/a.vue')).toEqual(['vue', 'vue vue']);
+		expect(take([vue], '^/untitled/ts-nul-authority/home/me/New.vue')).toEqual(['vue', 'vue vue']);
+		expect(take([vue], '^/untitled/ts-nul-authority/Untitled-1')).toEqual(['plaintext', undefined]);
 	});
 
 	it('returns a script itself as long as nothing changed, whoever gives its language', () => {
@@ -140,13 +142,13 @@ describe('LanguagePlugin.languages', () => {
 		];
 		const snapshot = createSnapshot();
 		const inputs: ScriptInput<string>[] = [
-			{ id: '/a.md', snapshot },
-			{ id: '/a.md', snapshot, languageId: 'unlisted' },
-			{ id: '/a.vue', snapshot },
-			{ id: '/a.vue', snapshot, languageId: 'html' },
-			{ id: '/a.vue', snapshot, languageId: 'unlisted' },
-			{ id: '/a.ts', snapshot, languageId: 'unlisted' },
-			{ id: '/a.ts', snapshot },
+			{ id: '/a.md', fileName: '/a.md', snapshot },
+			{ id: '/a.md', fileName: '/a.md', snapshot, languageId: 'unlisted' },
+			{ id: '/a.vue', fileName: '/a.vue', snapshot },
+			{ id: '/a.vue', fileName: '/a.vue', snapshot, languageId: 'html' },
+			{ id: '/a.vue', fileName: '/a.vue', snapshot, languageId: 'unlisted' },
+			{ id: '/a.ts', fileName: '/a.ts', snapshot, languageId: 'unlisted' },
+			{ id: '/a.ts', fileName: '/a.ts', snapshot },
 		];
 		for (const input of inputs) {
 			const script = createSourceScript(plugins, input);
@@ -162,13 +164,34 @@ describe('LanguagePlugin.languages', () => {
 		}
 	});
 
+	it('keeps the name of a script that is asked for in another spelling', () => {
+		const names: string[] = [];
+		const plugin: LanguagePlugin = {
+			languages: { vue: ['.vue'] },
+			createVirtualCode: (fileName, languageId, snapshot) => {
+				names.push(fileName);
+				return { id: 'root', languageId, snapshot, mappings: [] };
+			},
+		};
+		const old = createSourceScript([plugin], { id: 1, fileName: '/App.vue', snapshot: createSnapshot() });
+		const script = createSourceScript(
+			[plugin],
+			{ id: 2, fileName: '/app.vue', snapshot: createSnapshot() },
+			undefined,
+			old,
+		);
+
+		expect([script.id, script.fileName]).toEqual([1, '/App.vue']);
+		expect(names).toEqual(['/App.vue', '/App.vue']);
+	});
+
 	it('generates a script again if one that it is associated with changed', () => {
 		const files = new Map([
 			['/a.ts', createSnapshot('a')],
 			['/a.tpl', createSnapshot('1')],
 		]);
-		const read = (id: string) => files.has(id) ? { id, snapshot: files.get(id)! } : undefined;
-		const plugin: LanguagePlugin<string> = {
+		const read = (id: string) => files.has(id) ? { id, fileName: id, snapshot: files.get(id)! } : undefined;
+		const plugin: LanguagePlugin = {
 			languages: { typescript: ['.ts'] },
 			createVirtualCode: (_id, languageId, _snapshot, { getAssociatedScript }) => ({
 				id: 'root',

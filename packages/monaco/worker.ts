@@ -28,7 +28,7 @@ export function createSimpleWorkerLanguageService({
 }: {
 	env: LanguageServiceEnvironment;
 	workerContext: monaco.worker.IWorkerContext<any>;
-	languagePlugins: LanguagePlugin<URI>[];
+	languagePlugins: LanguagePlugin[];
 	languageServicePlugins: LanguageServicePlugin[];
 	setup?(options: { project: ProjectContext }): void;
 }) {
@@ -37,7 +37,11 @@ export function createSimpleWorkerLanguageService({
 		languagePlugins,
 		uri => {
 			const snapshot = getModelSnapshot(uri);
-			return snapshot && { id: uri, snapshot };
+			return snapshot && { id: uri, fileName: asFileName(uri), snapshot };
+		},
+		fileName => {
+			const model = workerContext.getMirrorModels().find(model => asFileName(URI.from(model.uri)) === fileName);
+			return model ? URI.from(model.uri) : URI.file(fileName);
 		},
 		createUriMap(false),
 	);
@@ -72,7 +76,7 @@ export function createTypeScriptWorkerLanguageService({
 		asFileName(uri: URI): string;
 	};
 	workerContext: monaco.worker.IWorkerContext<any>;
-	languagePlugins: LanguagePlugin<URI>[];
+	languagePlugins: LanguagePlugin[];
 	languageServicePlugins: LanguageServicePlugin[];
 	setup?(options: { project: ProjectContext }): void;
 }) {
@@ -95,8 +99,9 @@ export function createTypeScriptWorkerLanguageService({
 		languagePlugins,
 		uri => {
 			const snapshot = getModelSnapshot(uri) ?? getFileSnapshot(uri);
-			return snapshot && { id: uri, snapshot };
+			return snapshot && { id: uri, fileName: uriConverter.asFileName(uri), snapshot };
 		},
+		uriConverter.asUri,
 		createUriMap(sys.useCaseSensitiveFileNames),
 	);
 	const project: ProjectContext = {
@@ -158,6 +163,10 @@ export function createTypeScriptWorkerLanguageService({
 		}
 		return fsFileSnapshots.get(uri)?.[1];
 	}
+}
+
+function asFileName(uri: URI) {
+	return uri.fsPath.replace(/\\/g, '/');
 }
 
 function createModelSnapshotReader(workerContext: monaco.worker.IWorkerContext<any>) {

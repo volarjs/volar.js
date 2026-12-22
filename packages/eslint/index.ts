@@ -14,7 +14,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 const windowsPath = /\\/g;
 
 export function createProcessor(
-	languagePlugins: LanguagePlugin<string>[],
+	languagePlugins: LanguagePlugin[],
 	caseSensitive: boolean,
 	extensionsMap: Record<string, string> = {
 		'javascript': '.js',
@@ -49,6 +49,7 @@ export function createProcessor(
 			const files: Linter.ProcessorFile[] = [];
 			const sourceScript = createSourceScript(languagePlugins, {
 				id: filename,
+				fileName: filename,
 				snapshot: {
 					getLength() {
 						return text.length;

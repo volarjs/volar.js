@@ -18,7 +18,7 @@ async function select(
 	const source = marked.replaceAll('|', '');
 	const sourceDocument = TextDocument.create(uri.toString(), 'test', 0, source);
 	const cursors = marked.split('|').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('').length);
-	const languagePlugin: LanguagePlugin<URI> = {
+	const languagePlugin: LanguagePlugin = {
 		languages: { test: ['.test'] },
 		createVirtualCode: () => ({
 			id: 'root',
@@ -48,7 +48,11 @@ async function select(
 				),
 		}),
 	}));
-	const script = createSourceScript([languagePlugin], { id: uri, snapshot: stringToSnapshot(source) });
+	const script = createSourceScript([languagePlugin], {
+		id: uri,
+		fileName: uri.path,
+		snapshot: stringToSnapshot(source),
+	});
 	const service = createLanguageService(() => script, servicePlugins, { workspaceFolders: [] }, {});
 	const result = await service.getSelectionRanges(uri, cursors.map(cursor => sourceDocument.positionAt(cursor)));
 	return result?.map(first => {

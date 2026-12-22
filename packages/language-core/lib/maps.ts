@@ -3,9 +3,9 @@ import { LinkedCodeMap } from './linkedCodeMap';
 import type { CodeMapping, LanguagePlugin, Mapper, VirtualCode } from './types';
 
 /** What a mapper needs of a script: also a host that keeps less of a script than a `SourceScript` has it. */
-export interface MappedScript<T = unknown> {
-	readonly id: T;
-	readonly generated?: { readonly languagePlugin: LanguagePlugin<T> };
+export interface MappedScript {
+	readonly fileName: string;
+	readonly generated?: { readonly languagePlugin: LanguagePlugin };
 }
 
 // A code is never changed, so what is made of its mappings holds for as long as they are used.
@@ -16,10 +16,12 @@ export const defaultMapperFactory = (mappings: CodeMapping[]): Mapper => new Sou
 
 /**
  * Maps between `code`, generated from `script`, and the script itself, or else the script associated with it that has
- * the id `sourceId`.
+ * the file name `sourceFileName`.
  */
-export function getMapper<T>(script: MappedScript<T>, code: VirtualCode, sourceId = script.id): Mapper {
-	const mappings = sourceId === script.id ? code.mappings : code.associatedScriptMappings?.get(sourceId) ?? [];
+export function getMapper(script: MappedScript, code: VirtualCode, sourceFileName = script.fileName): Mapper {
+	const mappings = sourceFileName === script.fileName
+		? code.mappings
+		: code.associatedScriptMappings?.get(sourceFileName) ?? [];
 	let mapper = mappers.get(mappings);
 	if (!mapper) {
 		mapper = script.generated?.languagePlugin.createMapper?.(mappings) ?? defaultMapperFactory(mappings);
@@ -31,14 +33,14 @@ export function getMapper<T>(script: MappedScript<T>, code: VirtualCode, sourceI
 /**
  * The mapper of `code` for `script`, that it was generated from, and those for each script it has mappings for too.
  */
-export function* getMappers<T>(
-	script: MappedScript<T>,
+export function* getMappers(
+	script: MappedScript,
 	code: VirtualCode,
-): Generator<[sourceId: T, mapper: Mapper]> {
-	yield [script.id, getMapper(script, code)];
-	for (const sourceId of code.associatedScriptMappings?.keys() ?? []) {
-		if (sourceId !== script.id) {
-			yield [sourceId as T, getMapper(script, code, sourceId as T)];
+): Generator<[sourceFileName: string, mapper: Mapper]> {
+	yield [script.fileName, getMapper(script, code)];
+	for (const sourceFileName of code.associatedScriptMappings?.keys() ?? []) {
+		if (sourceFileName !== script.fileName) {
+			yield [sourceFileName, getMapper(script, code, sourceFileName)];
 		}
 	}
 }

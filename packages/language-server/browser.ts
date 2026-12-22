@@ -9,6 +9,7 @@ export * from './index';
 export * from './lib/project/simpleProject';
 export * from './lib/project/typescriptProject';
 export * from './lib/server';
+export { createUriConverter } from './lib/utils/uriConverter';
 
 export function createConnection() {
 	const messageReader = new vscode.BrowserMessageReader(self);

@@ -1378,7 +1378,7 @@ function provideInlayHints(
 			return [];
 		}
 		if (serviceScript) {
-			const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
+			const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 			const mapped = findOverlapCodeRange(span.start, span.start + span.length, map, isSemanticTokensEnabled);
 			if (!mapped) {
 				return [];

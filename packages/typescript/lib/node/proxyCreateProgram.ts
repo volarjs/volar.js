@@ -21,7 +21,7 @@ const arrayEqual = (a: readonly any[], b: readonly any[]) => {
 interface ProgramState {
 	rootNames: readonly string[];
 	options: ts.CompilerOptions;
-	languagePlugins: LanguagePlugin<string>[];
+	languagePlugins: LanguagePlugin[];
 	getTargetScript: (fileName: string) => TargetScript | undefined;
 	getServiceScript: ServiceScriptReader;
 	moduleResolutionCache: ts.ModuleResolutionCache;
@@ -37,8 +37,8 @@ const projectStateReleasers = new WeakMap<object, (isActiveProject: (configFileP
 export function proxyCreateProgram(
 	ts: typeof import('typescript'),
 	original: typeof ts['createProgram'],
-	create: (ts: typeof import('typescript'), options: ts.CreateProgramOptions) => LanguagePlugin<string>[] | {
-		languagePlugins: LanguagePlugin<string>[];
+	create: (ts: typeof import('typescript'), options: ts.CreateProgramOptions) => LanguagePlugin[] | {
+		languagePlugins: LanguagePlugin[];
 		setup?(context: SetupContext): void;
 	},
 ) {
@@ -317,13 +317,12 @@ export function proxyCreateProgram(
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
 		const { getScript, getServiceScript, getTargetScript } = createServiceScripts(
 			languagePlugins,
-			id => {
-				if (!sourceFileSnapshots.has(id)) {
-					const sourceFileText = host.readFile(id);
-					sourceFileSnapshots.set(id, sourceFileText !== undefined ? createTextSnapshot(sourceFileText) : undefined);
+			fileName => {
+				if (!sourceFileSnapshots.has(fileName)) {
+					const text = host.readFile(fileName);
+					sourceFileSnapshots.set(fileName, text !== undefined ? createTextSnapshot(text) : undefined);
 				}
-				const snapshot = sourceFileSnapshots.get(id);
-				return snapshot && { id, snapshot };
+				return sourceFileSnapshots.get(fileName);
 			},
 			ts.sys.useCaseSensitiveFileNames,
 		);

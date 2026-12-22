@@ -7,7 +7,7 @@ import * as ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { proxyCreateProgram, releaseRemovedProjects } from '../lib/node/proxyCreateProgram';
 
-const plugin: LanguagePlugin<string> = {
+const plugin: LanguagePlugin = {
 	languages: { vfile: ['.vfile'] },
 	typescript: {
 		extraFileExtensions: ['.vfile'],

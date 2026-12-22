@@ -4,7 +4,7 @@ import type * as ts from 'typescript';
 export { resolveFileLanguageId } from '@volar/language-core';
 
 /** The file extensions of the plugins, as TypeScript takes them to parse a tsconfig. */
-export function getExtraFileExtensions(languagePlugins: LanguagePlugin<any>[]): ts.FileExtensionInfo[] {
+export function getExtraFileExtensions(languagePlugins: LanguagePlugin[]): ts.FileExtensionInfo[] {
 	return languagePlugins
 		.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? [])
 		.map(extension => ({

@@ -24,7 +24,7 @@ import { createServiceEnvironment } from './createServiceEnvironment';
 import { asFileName, asPosix, asUri, defaultCompilerOptions } from './utils';
 
 export function createTypeScriptChecker(
-	languagePlugins: LanguagePlugin<URI>[],
+	languagePlugins: LanguagePlugin[],
 	languageServicePlugins: LanguageServicePlugin[],
 	tsconfig: string,
 	includeProjectReference = false,
@@ -52,7 +52,7 @@ export function createTypeScriptChecker(
 }
 
 export function createTypeScriptInferredChecker(
-	languagePlugins: LanguagePlugin<URI>[],
+	languagePlugins: LanguagePlugin[],
 	languageServicePlugins: LanguageServicePlugin[],
 	getScriptFileNames: () => string[],
 	compilerOptions = defaultCompilerOptions,
@@ -77,7 +77,7 @@ export function createTypeScriptInferredChecker(
 const fsFileSnapshots = createUriMap<[number | undefined, ts.IScriptSnapshot | undefined]>();
 
 function createTypeScriptCheckerWorker(
-	languagePlugins: LanguagePlugin<URI>[],
+	languagePlugins: LanguagePlugin[],
 	languageServicePlugins: LanguageServicePlugin[],
 	configFileName: string | undefined,
 	getCommandLine: () => ts.ParsedCommandLine,
@@ -110,8 +110,9 @@ function createTypeScriptCheckerWorker(
 				fsFileSnapshots.set(uri, [modifiedTime, text !== undefined ? ts.ScriptSnapshot.fromString(text) : undefined]);
 			}
 			const snapshot = fsFileSnapshots.get(uri)?.[1];
-			return snapshot && { id: uri, snapshot };
+			return snapshot && { id: uri, fileName, snapshot };
 		},
+		asUri,
 		createUriMap(ts.sys.useCaseSensitiveFileNames),
 	);
 	const [projectHost, languageService] = createTypeScriptCheckerLanguageService(
@@ -334,7 +335,7 @@ function createTypeScriptCheckerWorker(
 
 function createTypeScriptCheckerLanguageService(
 	env: LanguageServiceEnvironment,
-	languagePlugins: LanguagePlugin<URI>[],
+	languagePlugins: LanguagePlugin[],
 	getScript: (uri: URI) => SourceScript<URI> | undefined,
 	languageServicePlugins: LanguageServicePlugin[],
 	configFileName: string | undefined,

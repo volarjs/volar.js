@@ -8,8 +8,8 @@ import type { SetupContext } from '../node/serviceScripts';
 export let getLanguagePlugins: (
 	ts: typeof import('typescript'),
 	options: ts.CreateProgramOptions,
-) => LanguagePlugin<string>[] | {
-	languagePlugins: LanguagePlugin<string>[];
+) => LanguagePlugin[] | {
+	languagePlugins: LanguagePlugin[];
 	setup?(context: SetupContext): void;
 } = () => [];
 

@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { getExtraFileExtensions } from '..';
 
 it('takes the files of the plugins as source files of a tsconfig, without `allowJs`', () => {
-	const plugin: LanguagePlugin<string> = {
+	const plugin: LanguagePlugin = {
 		languages: { vfile: ['.vfile'] },
 		typescript: { extraFileExtensions: ['.vfile'], getServiceScript: () => undefined },
 	};

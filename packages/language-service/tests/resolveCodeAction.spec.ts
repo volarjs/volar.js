@@ -47,7 +47,7 @@ describe(`Test resolveCodeAction()`, () => {
 	it(`does not report Volar's internal document counter as the edit's document version`, async () => {
 		const uri = URI.parse('file:///a.test');
 
-		const languagePlugin: LanguagePlugin<URI> = {
+		const languagePlugin: LanguagePlugin = {
 			languages: { test: ['.test'] },
 			createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
 		};
@@ -88,7 +88,7 @@ describe(`Test resolveCodeAction()`, () => {
 		let text = 'a';
 		for (let i = 0; i < 3; i++) {
 			text += 'a';
-			script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+			script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
 			await service.getCodeActions(uri, {
 				start: { line: 0, character: 0 },
 				end: { line: 0, character: 1 },

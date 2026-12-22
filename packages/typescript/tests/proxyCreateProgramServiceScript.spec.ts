@@ -21,7 +21,7 @@ class VfileCode implements VirtualCode {
 
 // Generates the service script as an embedded code, beside one that only an editor reads. The root, and the snapshot of
 // the service script, refer to what the plugin parsed. A class, as `createVirtualCode` may use `this`.
-class VfilePlugin implements LanguagePlugin<string> {
+class VfilePlugin implements LanguagePlugin {
 	generated = 0;
 	typescript = {
 		extraFileExtensions: ['.vfile'],
@@ -100,7 +100,7 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		fs.writeFileSync(`${root}/reader.vfile`, `export {};\n`);
 		const plugin = new VfilePlugin();
 		const { createVirtualCode } = plugin;
-		plugin.createVirtualCode = (fileName, languageId, snapshot, ctx?: CodegenContext<string>) => {
+		plugin.createVirtualCode = (fileName, languageId, snapshot, ctx?: CodegenContext) => {
 			ctx!.getAssociatedScript(`${root}/read.ts`);
 			return createVirtualCode.call(plugin, fileName, languageId, snapshot);
 		};

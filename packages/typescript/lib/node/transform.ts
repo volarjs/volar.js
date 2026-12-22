@@ -324,7 +324,7 @@ export function* toSourceRanges(
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, start: number, end: number]> {
 	if (sourceScript) {
-		const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
+		const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 		for (
 			const [sourceStart, sourceEnd] of map.toSourceRange(
 				start - getMappingOffset(serviceScript, targetScript),
@@ -333,11 +333,11 @@ export function* toSourceRanges(
 				filter,
 			)
 		) {
-			yield [sourceScript.id, sourceStart, sourceEnd];
+			yield [sourceScript.fileName, sourceStart, sourceEnd];
 		}
 	}
 	else {
-		for (const [sourceId, map] of getMappers(targetScript, serviceScript.code)) {
+		for (const [fileName, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
 				const [sourceStart, sourceEnd] of map.toSourceRange(
 					start - getMappingOffset(serviceScript, targetScript),
@@ -346,7 +346,7 @@ export function* toSourceRanges(
 					filter,
 				)
 			) {
-				yield [sourceId, sourceStart, sourceEnd];
+				yield [fileName, sourceStart, sourceEnd];
 			}
 		}
 	}
@@ -360,22 +360,22 @@ export function* toSourceOffsets(
 	filter: (data: CodeInformation) => boolean,
 ): Generator<[fileName: string, offset: number]> {
 	if (sourceScript) {
-		const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
+		const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 		for (
 			const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
 		) {
 			if (filter(mapping.data)) {
-				yield [sourceScript.id, sourceOffset];
+				yield [sourceScript.fileName, sourceOffset];
 			}
 		}
 	}
 	else {
-		for (const [sourceId, map] of getMappers(targetScript, serviceScript.code)) {
+		for (const [fileName, map] of getMappers(targetScript, serviceScript.code)) {
 			for (
 				const [sourceOffset, mapping] of map.toSourceLocation(position - getMappingOffset(serviceScript, targetScript))
 			) {
 				if (filter(mapping.data)) {
-					yield [sourceId, sourceOffset];
+					yield [fileName, sourceOffset];
 				}
 			}
 		}
@@ -403,7 +403,7 @@ export function* toGeneratedRanges(
 	end: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
+	const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 	for (const [generateStart, generateEnd] of map.toGeneratedRange(start, end, true, filter)) {
 		yield [
 			generateStart + getMappingOffset(serviceScript, targetScript),
@@ -433,7 +433,7 @@ export function* toGeneratedOffsets(
 	position: number,
 	filter: (data: CodeInformation) => boolean,
 ) {
-	const map = getMapper(targetScript, serviceScript.code, sourceScript.id);
+	const map = getMapper(targetScript, serviceScript.code, sourceScript.fileName);
 	for (const [generateOffset, mapping] of map.toGeneratedLocation(position)) {
 		if (filter(mapping.data)) {
 			yield [generateOffset + getMappingOffset(serviceScript, targetScript), mapping] as const;

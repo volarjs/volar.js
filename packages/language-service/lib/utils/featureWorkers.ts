@@ -205,10 +205,10 @@ export function* forEachMappedScript(
 	script: SourceScript<URI>,
 	code: VirtualCode,
 ): Generator<[ScriptVersion<URI>, Mapper]> {
-	for (const [id, map] of getMappers(script, code)) {
-		const mappedScript = id === script.id
+	for (const [fileName, map] of getMappers(script, code)) {
+		const mappedScript = fileName === script.fileName
 			? script
-			: script.associatedScripts.find(associated => associated.id.toString() === id.toString());
+			: [...script.associatedScripts.values()].find(associated => associated.fileName === fileName);
 		if (mappedScript) {
 			yield [mappedScript, map];
 		}

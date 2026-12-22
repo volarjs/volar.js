@@ -14,7 +14,7 @@ function snapshotOf(text: string): IScriptSnapshot {
 }
 
 // Generates the words of the file in reverse order, so a word added at the end of the file moves all of them.
-const languagePlugin: LanguagePlugin<URI> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { words: ['.words'] },
 	createVirtualCode(_id, _languageId, snapshot) {
 		const text = snapshot.getText(0, snapshot.getLength());
@@ -50,7 +50,12 @@ function findWord(document: TextDocument, word: string) {
 function setup(servicePlugins: (edit: () => Promise<void>) => LanguageServicePlugin[], after = 'aa bb cc') {
 	const uri = URI.parse('file:///a.words');
 	let snapshot = snapshotOf(before);
-	const getScript = createScriptReader([languagePlugin], () => ({ id: uri, snapshot }), createUriMap());
+	const getScript = createScriptReader(
+		[languagePlugin],
+		() => ({ id: uri, fileName: uri.path, snapshot }),
+		URI.file,
+		createUriMap(),
+	);
 	const edit = async () => {
 		await Promise.resolve();
 		snapshot = snapshotOf(after);

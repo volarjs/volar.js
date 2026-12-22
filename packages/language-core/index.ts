@@ -8,23 +8,29 @@ export * from './lib/utils';
 import type { LanguagePlugin, ScriptInput, ScriptVersion, SourceScript, VirtualCode } from './lib/types';
 import { resolveFileLanguageId } from './lib/utils';
 
+const noScripts: ReadonlyMap<string, never> = new Map<string, never>();
+
 /**
  * The function that gives the current version of a script, for a host that keeps the versions in `scripts`.
  *
  * `read` gives what a script is now, from the documents of the host. A script is generated again only when that, or what
  * `read` gives of a script associated with it, has changed.
  *
+ * `asId` gives the ID that the host has for a file name: a language plugin asks for associated scripts by file name.
+ *
  * The last version of a script stays in `scripts` until it is read again: the host deletes a file from there that it is done
  * with, as one that was closed.
  */
 export function createScriptReader<T>(
-	plugins: LanguagePlugin<T>[],
+	plugins: LanguagePlugin[],
 	read: (id: T) => ScriptInput<T> | undefined,
+	asId: (fileName: string) => T,
 	scripts: Map<T, SourceScript<T>>,
 ): (id: T) => SourceScript<T> | undefined {
+	const readFile = (fileName: string) => read(asId(fileName));
 	return id => {
 		const input = read(id);
-		const script = input && createSourceScript(plugins, input, read, scripts.get(id));
+		const script = input && createSourceScript(plugins, input, readFile, scripts.get(id));
 		if (script) {
 			scripts.set(id, script);
 		}
@@ -38,43 +44,49 @@ export function createScriptReader<T>(
 /**
  * Makes a version of a script, with the code that the first plugin to take it generates.
  *
- * `read` gives the scripts that a plugin asks for to generate the code from them too.
+ * `readFile` gives the scripts that a plugin asks for to generate the code from them too.
  *
  * `old` is an earlier version of the same script, made with the same plugins, if the host kept one. It only saves time: it
  * is returned itself if nothing changed since, and else given to the plugin that generated it.
  */
 export function createSourceScript<T>(
-	plugins: LanguagePlugin<T>[],
+	plugins: LanguagePlugin[],
 	input: ScriptInput<T>,
-	read?: (id: T) => ScriptInput<T> | undefined,
+	readFile?: (fileName: string) => ScriptInput<T> | undefined,
 	old?: SourceScript<T>,
 ): SourceScript<T> {
-	if (old && isUpToDate(old, plugins, input, read)) {
+	if (old && isUpToDate(old, plugins, input, readFile)) {
 		return old;
 	}
 	const { snapshot } = input;
-	const id = old?.id ?? input.id;
+	const { id, fileName } = old ?? input;
 	const listedId = findListedId(plugins, input);
-	const script = { ...resolveVersion(plugins, input), id, associatedOnly: false, associatedScripts: [] };
+	const script = {
+		...resolveVersion(plugins, input),
+		id,
+		fileName,
+		associatedOnly: false,
+		associatedScripts: noScripts,
+	};
 	if (listedId === undefined) {
 		return script;
 	}
-	const languagePlugins = findLanguagePlugins(plugins, input.id, listedId);
-	if (languagePlugins.some(plugin => plugin.isAssociatedFileOnly?.(id, listedId))) {
+	const languagePlugins = findLanguagePlugins(plugins, input.fileName, listedId);
+	if (languagePlugins.some(plugin => plugin.isAssociatedFileOnly?.(fileName, listedId))) {
 		return { ...script, languageId: listedId, associatedOnly: true };
 	}
 	for (const languagePlugin of languagePlugins) {
 		const associatedScripts = new Map<string, ScriptVersion<T>>();
 		const root = languagePlugin.createVirtualCode?.(
-			id,
+			fileName,
 			listedId,
 			snapshot,
 			{
-				getAssociatedScript(associatedId) {
-					const input = read?.(associatedId);
+				getAssociatedScript(associatedFileName) {
+					const input = readFile?.(associatedFileName);
 					const associated = input && resolveVersion(plugins, input);
 					if (associated) {
-						associatedScripts.set(String(associated.id), associated);
+						associatedScripts.set(associatedFileName, associated);
 					}
 					return associated;
 				},
@@ -91,7 +103,7 @@ export function createSourceScript<T>(
 			return {
 				...script,
 				languageId: listedId,
-				associatedScripts: [...associatedScripts.values()],
+				associatedScripts,
 				generated: { root, languagePlugin, embeddedCodes },
 			};
 		}
@@ -104,15 +116,15 @@ export function createSourceScript<T>(
  */
 export function isUpToDate<T>(
 	script: Omit<SourceScript<T>, 'generated'> & { generated?: unknown },
-	plugins: LanguagePlugin<T>[],
+	plugins: LanguagePlugin[],
 	input: ScriptInput<T>,
-	read?: (id: T) => ScriptInput<T> | undefined,
+	readFile?: (fileName: string) => ScriptInput<T> | undefined,
 ): boolean {
 	const isTaken = script.generated || script.associatedOnly;
 	return script.snapshot === input.snapshot
 		&& script.languageId === (isTaken ? findListedId(plugins, input) : resolveVersion(plugins, input).languageId)
-		&& script.associatedScripts.every(associated => {
-			const input = read?.(associated.id);
+		&& [...script.associatedScripts].every(([associatedFileName, associated]) => {
+			const input = readFile?.(associatedFileName);
 			return input
 				&& associated.snapshot === input.snapshot
 				&& associated.languageId === resolveVersion(plugins, input).languageId;
@@ -120,22 +132,20 @@ export function isUpToDate<T>(
 }
 
 /** With the language that a script has if no plugin takes it. An editor also has IDs that no plugin lists, as `jsonc`. */
-function resolveVersion<T>(plugins: LanguagePlugin<T>[], input: ScriptInput<T>): ScriptVersion<T> {
-	const { id, snapshot } = input;
-	const languageId = input.languageId ?? findListedId(plugins, input) ?? resolveFileLanguageId(String(id))
-		?? 'plaintext';
-	return { id, languageId, snapshot };
+function resolveVersion<T>(plugins: LanguagePlugin[], input: ScriptInput<T>): ScriptVersion<T> {
+	const { id, fileName, snapshot } = input;
+	const languageId = input.languageId ?? findListedId(plugins, input) ?? resolveFileLanguageId(fileName) ?? 'plaintext';
+	return { id, fileName, languageId, snapshot };
 }
 
 /**
  * The language as which the plugins are given a script: the one that the host gives, if a plugin lists it, else the one that
  * is listed with the longest extension that the file name has.
  */
-function findListedId(plugins: LanguagePlugin<any>[], { id, languageId }: ScriptInput): string | undefined {
+function findListedId(plugins: LanguagePlugin[], { fileName, languageId }: ScriptInput): string | undefined {
 	if (languageId !== undefined && plugins.some(plugin => Object.keys(plugin.languages).includes(languageId))) {
 		return languageId;
 	}
-	const fileName = String(id);
 	let listedId: string | undefined;
 	let longest = -1;
 	for (const { languages } of plugins) {
@@ -154,11 +164,11 @@ function findListedId(plugins: LanguagePlugin<any>[], { id, languageId }: Script
  * The plugins that list a language. If the file name has an extension that they list for it, those with the longest one:
  * `a.vue.md` is not for a plugin that lists `.md`, if another lists `.vue.md`.
  */
-function findLanguagePlugins<T>(plugins: LanguagePlugin<T>[], id: T, languageId: string) {
+function findLanguagePlugins(plugins: LanguagePlugin[], fileName: string, languageId: string) {
 	const lengths = new Map(
 		plugins
 			.filter(plugin => Object.keys(plugin.languages).includes(languageId))
-			.map(plugin => [plugin, getExtensionLength(String(id), plugin.languages[languageId])]),
+			.map(plugin => [plugin, getExtensionLength(fileName, plugin.languages[languageId])]),
 	);
 	const longest = Math.max(...lengths.values());
 	return [...lengths.keys()].filter(plugin => lengths.get(plugin) === longest);

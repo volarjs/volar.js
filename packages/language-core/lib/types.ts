@@ -28,7 +28,16 @@ export interface Mapper {
  * What a host reads of a script.
  */
 export interface ScriptInput<T = unknown> {
+	/** What the host knows the script by, as the URI of a document. Only the host reads it. */
 	readonly id: T;
+	/**
+	 * The file name that TypeScript has for the script, or would have, with slashes: it is what a language plugin knows of
+	 * where the script is.
+	 *
+	 * It is absolute for a file. A document of an editor that is not a file has a name too, in which nothing is found: in
+	 * tsserver `^/untitled/ts-nul-authority/Untitled-1`, which is not absolute.
+	 */
+	readonly fileName: string;
 	readonly snapshot: IScriptSnapshot;
 	/** Only if the host knows it, as an editor does of its documents. Else the file name decides. */
 	readonly languageId?: string;
@@ -49,11 +58,14 @@ export interface ScriptVersion<T = unknown> extends ScriptInput<T> {
  */
 export interface SourceScript<T = unknown> extends ScriptVersion<T> {
 	readonly associatedOnly: boolean;
-	/** The scripts that `generated` was generated from too, in the version that was used. */
-	readonly associatedScripts: readonly ScriptVersion<T>[];
+	/**
+	 * The scripts that `generated` was generated from too, in the version that was used, by the file name that the plugin asked
+	 * for. The host may have another name for the same file, as with a small drive letter: that one is their `fileName`.
+	 */
+	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<T>>;
 	readonly generated?: {
 		readonly root: VirtualCode;
-		readonly languagePlugin: LanguagePlugin<T>;
+		readonly languagePlugin: LanguagePlugin;
 		readonly embeddedCodes: ReadonlyMap<string, VirtualCode>;
 	};
 }
@@ -65,7 +77,8 @@ export interface VirtualCode {
 	languageId: string;
 	snapshot: IScriptSnapshot;
 	mappings: CodeMapping[];
-	associatedScriptMappings?: Map<unknown, CodeMapping[]>;
+	/** By the `fileName` that `getAssociatedScript` returned. */
+	associatedScriptMappings?: Map<string, CodeMapping[]>;
 	embeddedCodes?: VirtualCode[];
 	linkedCodeMappings?: Mapping[];
 }
@@ -124,14 +137,14 @@ export interface CodeInformation {
 	format?: boolean;
 }
 
-export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode> {
+export interface LanguagePlugin<K extends VirtualCode = VirtualCode> {
 	/**
 	 * The languages that this plugin takes: per language ID, the extensions of its files, with the dot, as
 	 * `{ vue: ['.vue'] }`. An extension can have more than one dot.
 	 *
 	 * A script has one language. It is the ID that the host gave, if a plugin of the host lists it; the extensions may then be
-	 * none, as for an ID that only an editor gives. Else it is the ID with the longest extension that `String(scriptId)` ends
-	 * with, in the given case, and the first of the same length.
+	 * none, as for an ID that only an editor gives. Else it is the ID with the longest extension that the file name has, in the
+	 * given case, and the first of the same length.
 	 *
 	 * The plugins that list that ID are given the script in their order, until one returns code. If the file name has an
 	 * extension that they list for it, only those with the longest one are.
@@ -139,6 +152,7 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 	languages: Record<string, readonly string[]>;
 	/**
 	 * Generates the virtual code of a script, a pure function of the arguments before `old`. `languageId` is one of `languages`.
+	 * `fileName` is `ScriptInput.fileName`.
 	 *
 	 * Returns nothing for a script that this plugin does not take after all, as one outside of its project.
 	 *
@@ -150,10 +164,10 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 	 * by a `snapshot` that is the same object that the text of a code did not change.
 	 */
 	createVirtualCode?(
-		scriptId: T,
+		fileName: string,
 		languageId: string,
 		snapshot: IScriptSnapshot,
-		ctx: CodegenContext<T>,
+		ctx: CodegenContext,
 		old?: K,
 	): K | undefined;
 	/**
@@ -166,11 +180,11 @@ export interface LanguagePlugin<T = unknown, K extends VirtualCode = VirtualCode
 	 *
 	 * This functionality is required only in TS plugin mode.
 	 */
-	isAssociatedFileOnly?(scriptId: T, languageId: string): boolean;
+	isAssociatedFileOnly?(fileName: string, languageId: string): boolean;
 }
 
-export interface CodegenContext<T = unknown> {
-	getAssociatedScript(scriptId: T): ScriptVersion<T> | undefined;
+export interface CodegenContext {
+	getAssociatedScript(fileName: string): Omit<ScriptVersion, 'id'> | undefined;
 }
 
 export interface IScriptSnapshot {

@@ -25,7 +25,7 @@ const lib = [
 	.map(name => `interface ${name} {}\n`)
 	.join('');
 
-const plugin: LanguagePlugin<string> = {
+const plugin: LanguagePlugin = {
 	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId) =>
 		languageId === 'vfile'
@@ -251,9 +251,9 @@ describe('proxyCreateProgram in watch mode', () => {
 		const config = (strict: boolean) =>
 			JSON.stringify({ compilerOptions: { noLib: true, noEmit: true, strict }, files: ['index.ts', 'lib.d.ts'] });
 		fs.writeFileSync(`${dir}/tsconfig.json`, config(false));
-		const languagePlugins: WeakRef<LanguagePlugin<string>>[] = [];
+		const languagePlugins: WeakRef<LanguagePlugin>[] = [];
 		const watch = startWatch(() => {
-			const languagePlugin: LanguagePlugin<string> = {
+			const languagePlugin: LanguagePlugin = {
 				...plugin,
 				createVirtualCode: (_fileName, languageId, snapshot) =>
 					languageId === 'vfile'

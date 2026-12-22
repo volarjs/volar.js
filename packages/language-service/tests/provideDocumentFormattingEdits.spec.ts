@@ -40,13 +40,13 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		const uri = URI.parse('file:///a.vfile');
 		const text = 'let   a   =  1;';
 
-		const generated: { id: string; text: string; old: string | undefined }[] = [];
+		const generated: { fileName: string; text: string; old: string | undefined }[] = [];
 		const getText = ({ snapshot }: VirtualCode) => snapshot.getText(0, snapshot.getLength());
-		const languagePlugin: LanguagePlugin<URI> = {
+		const languagePlugin: LanguagePlugin = {
 			languages: { vfile: ['.vfile'] },
-			createVirtualCode(id, _languageId, snapshot, _ctx, old) {
+			createVirtualCode(fileName, _languageId, snapshot, _ctx, old) {
 				const code = createCode(snapshot);
-				generated.push({ id: id.toString(), text: getText(code), old: old && getText(old) });
+				generated.push({ fileName, text: getText(code), old: old && getText(old) });
 				return code;
 			},
 		};
@@ -63,7 +63,11 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			},
 		};
 
-		const sourceScript = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const sourceScript = createSourceScript([languagePlugin], {
+			id: uri,
+			fileName: uri.path,
+			snapshot: snapshotOf(text),
+		});
 		const service = createLanguageService(() => sourceScript, [servicePlugin], { workspaceFolders: [] }, {});
 		const root = sourceScript.generated!.root;
 
@@ -79,9 +83,9 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		expect(sourceScript.generated!.root).toBe(root);
 		// The document's own code is not given as the old one: it is that of the document's next version.
 		expect(generated).toEqual([
-			{ id: uri.toString(), text, old: undefined },
-			{ id: uri.toString(), text: 'let  a  = 1;', old: undefined },
-			{ id: uri.toString(), text: 'let a = 1;', old: 'let  a  = 1;' },
+			{ fileName: '/a.vfile', text, old: undefined },
+			{ fileName: '/a.vfile', text: 'let  a  = 1;', old: undefined },
+			{ fileName: '/a.vfile', text: 'let a = 1;', old: 'let  a  = 1;' },
 		]);
 	});
 
@@ -93,7 +97,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		edits: [start: number, end: number, newText: string][],
 	) => {
 		const uri = URI.parse('file:///a.vfile');
-		const languagePlugin: LanguagePlugin<URI> = {
+		const languagePlugin: LanguagePlugin = {
 			languages: { vfile: ['.vfile'] },
 			createVirtualCode: () => ({
 				id: 'root',
@@ -113,7 +117,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				}],
 			}),
 		};
-		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
 		const service = createLanguageService(
 			() => script,
 			[{

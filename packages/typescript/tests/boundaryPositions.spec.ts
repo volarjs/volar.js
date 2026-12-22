@@ -31,7 +31,7 @@ for (const chunk of ['foo +', 'foo', ';\n(', 'foo', ');']) {
 	generatedOffset += chunk.length;
 }
 
-const languagePlugin: LanguagePlugin<string> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { foo: ['.foo'] },
 	createVirtualCode: (_id, languageId) =>
 		languageId === 'foo'
@@ -57,7 +57,7 @@ function createService() {
 	const snapshot = ts.ScriptSnapshot.fromString(sourceText);
 	const { getServiceScript } = createServiceScripts(
 		[languagePlugin],
-		id => id === fileName ? { id, snapshot } : undefined,
+		name => name === fileName ? snapshot : undefined,
 		true,
 	);
 	const files = new Map([[fileName, serviceText], [helpersFileName, helpersText]]);

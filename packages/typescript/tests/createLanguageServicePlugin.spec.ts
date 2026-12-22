@@ -22,7 +22,7 @@ interface VfileOptions {
 let generations = 0;
 
 // The language plugin of each create of a releasing plugin, which its scripts refer to, in their order.
-let releasingPlugins: WeakRef<LanguagePlugin<string>>[] = [];
+let releasingPlugins: WeakRef<LanguagePlugin>[] = [];
 
 // For each of `releasingPlugins`, whether something still uses it, and with it the code it generated.
 async function getUsedLanguages() {
@@ -59,8 +59,8 @@ function createVfileCode(ts: typeof import('typescript'), exportName: string, sn
 
 function createVfileLanguagePlugin(
 	ts: typeof import('typescript'),
-	plugin: Pick<LanguagePlugin<string>, 'createVirtualCode'>,
-): LanguagePlugin<string> {
+	plugin: Pick<LanguagePlugin, 'createVirtualCode'>,
+): LanguagePlugin {
 	return {
 		languages: { vfile: ['.vfile'] },
 		...plugin,
@@ -221,7 +221,7 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 						languageId: 'typescript',
 						snapshot: ts.ScriptSnapshot.fromString(text + templateText),
 						mappings: createMappings(0, text.length),
-						associatedScriptMappings: new Map([[template.id, createMappings(text.length, templateText.length)]]),
+						associatedScriptMappings: new Map([[template.fileName, createMappings(text.length, templateText.length)]]),
 					};
 				}
 			},

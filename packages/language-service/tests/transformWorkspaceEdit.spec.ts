@@ -41,11 +41,11 @@ function createVirtualCode(text: string): VirtualCode {
 }
 
 const uri = URI.parse('file:///a.test');
-const languagePlugin: LanguagePlugin<URI> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { test: ['.test'] },
 	createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
 };
-const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf('source') });
+const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf('source') });
 const { context } = createLanguageService(() => script, [], { workspaceFolders: [] }, {});
 const embeddedUri = context.encodeEmbeddedDocumentUri(uri, 'inner').toString();
 

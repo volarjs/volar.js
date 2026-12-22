@@ -44,7 +44,7 @@ function makeHost() {
 	return host;
 }
 
-function makePlugin(opts: { resolveHiddenExtensions: boolean }): LanguagePlugin<string> {
+function makePlugin(opts: { resolveHiddenExtensions: boolean }): LanguagePlugin {
 	return {
 		languages: { vfile: ['.vfile'] },
 		typescript: {

@@ -9,7 +9,7 @@ const sourceText = 'const a = 1;';
 // The service script appends a line that has no source mapping.
 const serviceText = sourceText + '\nconst b = 2;';
 
-const languagePlugin: LanguagePlugin<string> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { foo: ['.foo'] },
 	createVirtualCode: (_id, languageId) =>
 		languageId === 'foo'
@@ -43,7 +43,7 @@ function createService(textChanges: ts.TextChange[]) {
 	const snapshot = ts.ScriptSnapshot.fromString(sourceText);
 	const { getServiceScript } = createServiceScripts(
 		[languagePlugin],
-		id => id === fileName ? { id, snapshot } : undefined,
+		name => name === fileName ? snapshot : undefined,
 		true,
 	);
 	const changes = (): ts.FileTextChanges[] => [{ fileName, textChanges: textChanges.map(c => ({ ...c })) }];

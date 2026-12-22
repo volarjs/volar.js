@@ -59,21 +59,21 @@ export function createProjectHost(
 		/**
 		 * Makes the project serve these scripts from now on.
 		 */
-		setScripts(languagePlugins: LanguagePlugin<string>[], serviceScripts: ServiceScripts) {
+		setScripts(languagePlugins: LanguagePlugin[], serviceScripts: ServiceScripts) {
 			this.decorate().setScripts(languagePlugins, serviceScripts.getTargetScript);
 			releaseClosedFiles = serviceScripts.releaseClosedFiles;
 		},
-		createScripts(languagePlugins: LanguagePlugin<string>[]) {
+		createScripts(languagePlugins: LanguagePlugin[]) {
 			return createServiceScripts(
 				languagePlugins,
-				id => {
-					let snapshot = getScriptInfo(id)?.getSnapshot();
+				fileName => {
+					let snapshot = getScriptInfo(fileName)?.getSnapshot();
 					if (!snapshot) {
 						// trigger projectService.getOrCreateScriptInfoNotOpenedByClient
-						getScriptVersion(id);
-						snapshot = getScriptInfo(id)?.getSnapshot();
+						getScriptVersion(fileName);
+						snapshot = getScriptInfo(fileName)?.getSnapshot();
 					}
-					return snapshot && { id, snapshot };
+					return snapshot;
 				},
 				ts.sys.useCaseSensitiveFileNames,
 				fileName => !!getScriptInfo(fileName)?.isScriptOpen(),
@@ -158,7 +158,7 @@ export const makeGetExternalFiles =
 	};
 
 export type createPluginCallbackReturnValue = {
-	languagePlugins: LanguagePlugin<string>[];
+	languagePlugins: LanguagePlugin[];
 	setup?: (context: SetupContext) => void;
 };
 

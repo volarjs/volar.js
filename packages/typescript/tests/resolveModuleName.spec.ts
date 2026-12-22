@@ -6,7 +6,7 @@ import * as ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createResolveModuleName } from '../lib/resolveModuleName';
 
-const languagePlugin: LanguagePlugin<string> = {
+const languagePlugin: LanguagePlugin = {
 	languages: { vue: ['.vue'] },
 	typescript: {
 		extraFileExtensions: ['.vue'],

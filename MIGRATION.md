@@ -18,6 +18,9 @@ keeps. A script, and the code generated from it, never changes.
 | `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
 | `getLanguageId(id)` returns `'foo'` for `*.foo` | `languages: { foo: ['.foo'] }` |
 | `extensions` | the lists in `languages` |
+| `LanguagePlugin<URI>`, `LanguagePlugin<string>`, `LanguagePlugin<URI, MyCode>` | `LanguagePlugin`, `LanguagePlugin<MyCode>` |
+| the first parameter, a URI or a file name as the host has it | `fileName: string`, from every host |
+| `ctx.getAssociatedScript(id)`, `associatedScriptMappings` by `script.id` | by file name: `ctx.getAssociatedScript(fileName)`, `script.fileName` |
 | `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
 | `typescript.resolveLanguageServiceHost(host)` | removed: the `setup({ project })` of the language server or checker can change the methods of `project.typescript.languageServiceHost` |
 
@@ -47,6 +50,29 @@ const plugin = {
 };
 ```
 
+A plugin for a language server and one for TypeScript are the same now:
+
+```ts
+// 2.4
+const createPlugin = <T extends URI | string>(): LanguagePlugin<T> => ({
+	createVirtualCode(id, languageId, snapshot) {
+		const fileName = typeof id === 'string' ? id : id.fsPath.replace(/\\/g, '/');
+		// …
+	},
+});
+
+// 2.5
+const plugin: LanguagePlugin = {
+	createVirtualCode(fileName, languageId, snapshot) {
+		// …
+	},
+};
+```
+
+- `fileName` has slashes, also on Windows. It is the name that TypeScript has for the file in that host.
+- A document that is not a file has a name too, in which nothing is found on disk. In a TypeScript plugin that is
+  `^/untitled/ts-nul-authority/Untitled-1`: not absolute, so do not resolve it, or a path relative to it, against the current directory.
+  What you asked `uri.scheme === 'file'` for is `path.isAbsolute(fileName)`, and whether what you look for exists.
 - A plugin that takes `.ts` files, or what they are generated from, lists them too: `{ typescript: ['.ts', '.mts', '.cts'] }`.
 - An ID that only editors give, as for an untitled document, has no extension: `{ foo: [] }`.
 - The ID that an editor gives a document decides. If no plugin lists it, or for a file that is not open, the longest extension that is listed decides.
@@ -93,16 +119,16 @@ projects with the same options one plugin object instead of keeping codes in the
 
 | 2.4 | 2.5 |
 | --- | --- |
-| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, scripts)`, or `createSourceScript(plugins, input)` for a single version |
+| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`, or `createSourceScript(plugins, input)` for a single version |
 | `createLanguageService(language, …)` | `createLanguageService(getScript, …)` |
 | `context.language.scripts.get(uri)`, `language.scripts.get(id)` | `context.getScript(uri)`, `getScript(id)` |
-| `language.scripts.set(id, snapshot, languageId)` | `read` returns the new `{ id, snapshot, languageId }` |
+| `language.scripts.set(id, snapshot, languageId)` | `read` returns the new `{ id, fileName, snapshot, languageId }` |
 | `language.scripts.delete(id)` | `read` returns `undefined` |
 | `language.scripts.fromVirtualCode(code)` | the script the code was read from |
 | `language.maps.get(code, sourceScript)` | `getMapper(sourceScript, code)` |
-| `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the ID of each source instead of the script |
+| `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the file name of each source instead of the script |
 | `language.linkedCodeMaps.get(code)` | `getLinkedCodeMap(code)` |
-| `sourceScript.associatedIds` | `sourceScript.associatedScripts` |
+| `sourceScript.associatedIds` | `sourceScript.associatedScripts`, a `Map` by the file name that the plugin asked for |
 | no script for a file whose language ID nobody knows | a script with the ID `plaintext` |
 | a plugin with only `getLanguageId`, for the documents of the editor or for TypeScript's own files | removed: `read` returns the `languageId` of a document, and nothing for any other file |
 | a plugin with only `getLanguageId`, for other files, as `.css` in Monaco | `{ languages: { css: ['.css'] } }` |
@@ -126,18 +152,28 @@ const language = createLanguage(plugins, createUriMap(), uri => {
 const languageService = createLanguageService(language, servicePlugins, env, project);
 
 // 2.5
+const { asFileName, asUri } = createUriConverter(workspaceFolders); // of `@volar/language-server`
 const scripts = createUriMap();
 const getScript = createScriptReader(
 	plugins,
 	uri => {
 		const document = documents.get(uri);
-		return document && { id: uri, snapshot: document.getSnapshot(), languageId: document.languageId };
+		return document && {
+			id: uri,
+			fileName: asFileName(uri),
+			snapshot: document.getSnapshot(),
+			languageId: document.languageId,
+		};
 	},
+	asUri,
 	scripts,
 );
 documents.onDidClose(({ document }) => scripts.delete(URI.parse(document.uri)));
 const languageService = createLanguageService(getScript, servicePlugins, env, project);
 ```
+
+A URI is what your host and the language service know a document by. The language plugins get its `fileName`, and ask for other
+files by theirs, for which `asUri` gives your URI.
 
 The map is the host's. It keeps the last version of each file, with all of its generated code, until you delete it.
 

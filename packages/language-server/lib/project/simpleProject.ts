@@ -9,8 +9,9 @@ import {
 } from '@volar/language-service';
 import { URI } from 'vscode-uri';
 import type { LanguageServer, LanguageServerProject } from '../types';
+import { createUriConverter } from '../utils/uriConverter';
 
-export function createSimpleProject(languagePlugins: LanguagePlugin<URI>[]): LanguageServerProject {
+export function createSimpleProject(languagePlugins: LanguagePlugin[]): LanguageServerProject {
 	const scripts = createUriMap<SourceScript<URI>>(false);
 	let server: LanguageServer;
 	let languageService: LanguageService;
@@ -35,13 +36,21 @@ export function createSimpleProject(languagePlugins: LanguagePlugin<URI>[]): Lan
 	};
 
 	function create() {
+		const { asFileName, asUri } = createUriConverter(server.workspaceFolders.all);
+
 		return createLanguageService(
 			createScriptReader(
 				languagePlugins,
 				uri => {
 					const document = server.documents.get(uri);
-					return document && { id: uri, snapshot: document.getSnapshot(), languageId: document.languageId };
+					return document && {
+						id: uri,
+						fileName: asFileName(uri),
+						snapshot: document.getSnapshot(),
+						languageId: document.languageId,
+					};
 				},
+				asUri,
 				scripts,
 			),
 			server.languageServicePlugins,

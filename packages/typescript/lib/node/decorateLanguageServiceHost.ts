@@ -10,7 +10,7 @@ import { fixupImpliedNodeFormatForFile } from './utils';
  */
 export function decorateLanguageServiceHost(
 	ts: typeof import('typescript'),
-	languagePlugins: LanguagePlugin<string>[],
+	languagePlugins: LanguagePlugin[],
 	getTargetScript: (fileName: string) => TargetScript | undefined,
 	languageServiceHost: ts.LanguageServiceHost,
 ) {
@@ -169,7 +169,7 @@ export function createDecoratedHost(
 		// A project of tsserver takes a file as one of its own here, and is built again only for a change of those: so also a
 		// file with generated code, and what that is generated from too.
 		const snapshot = getScriptSnapshot(fileName);
-		virtualScript?.associatedScripts.forEach(({ id }) => getScriptSnapshot(id));
+		virtualScript?.associatedScripts.forEach(({ fileName }) => getScriptSnapshot(fileName));
 		return virtualScript?.snapshot ?? snapshot;
 	};
 
@@ -196,7 +196,7 @@ export function createDecoratedHost(
 
 	return {
 		setScripts(
-			languagePlugins: LanguagePlugin<string>[],
+			languagePlugins: LanguagePlugin[],
 			getTargetScript: (fileName: string) => TargetScript | undefined,
 		) {
 			current = createState(languagePlugins, getTargetScript);
@@ -204,7 +204,7 @@ export function createDecoratedHost(
 	};
 
 	function createState(
-		languagePlugins: LanguagePlugin<string>[],
+		languagePlugins: LanguagePlugin[],
 		getTargetScript: (fileName: string) => TargetScript | undefined,
 	) {
 		const pluginExtensions = languagePlugins
@@ -250,7 +250,7 @@ export function createDecoratedHost(
 		const cached = virtualScripts.get(fileName);
 		// The version says whether the file itself changed. What its code is generated from too may have, which only
 		// `getTargetScript` finds; it is not asked for the other files, since TypeScript gets all versions after each edit.
-		if (cached?.version === version && !cached.script?.associatedScripts.length) {
+		if (cached?.version === version && !cached.script?.associatedScripts.size) {
 			return cached.virtualScript;
 		}
 		const script = getTargetScript(fileName);

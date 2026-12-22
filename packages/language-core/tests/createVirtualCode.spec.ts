@@ -22,13 +22,13 @@ function createSnapshot(text: string): IScriptSnapshot {
 const getText = ({ snapshot }: VirtualCode) => snapshot.getText(0, snapshot.getLength());
 
 // A host that keeps the files itself, and gets the version of a script that it has.
-function createHost(plugin: LanguagePlugin<string>) {
+function createHost(plugin: LanguagePlugin) {
 	const files = new Map<string, ScriptInput<string>>();
-	const get = createScriptReader([plugin], id => files.get(id), new Map());
+	const get = createScriptReader([plugin], id => files.get(id), fileName => fileName, new Map());
 	return {
 		get,
 		set(id: string, snapshot: IScriptSnapshot, languageId?: string) {
-			files.set(id, { id, snapshot, languageId });
+			files.set(id, { id, fileName: id, snapshot, languageId });
 			return get(id);
 		},
 		delete(id: string) {
@@ -41,7 +41,7 @@ function createHost(plugin: LanguagePlugin<string>) {
 // Records what each call of `createVirtualCode` is given, and what it returns.
 function setup(getAssociatedIds: (id: string) => string[] = () => []) {
 	const calls: { text: string; old: VirtualCode | undefined; root: VirtualCode }[] = [];
-	const plugin: LanguagePlugin<string> = {
+	const plugin: LanguagePlugin = {
 		languages: { a: [''], b: [] },
 		createVirtualCode(id, languageId, snapshot, ctx, old) {
 			getAssociatedIds(id).forEach(ctx.getAssociatedScript);
@@ -127,9 +127,15 @@ describe('createScriptReader', () => {
 
 		expect(new Set([script, script2, script3]).size).toBe(3);
 		expect(script.generated).toBe(generated);
-		expect(script.associatedScripts.map(({ id, snapshot }) => [id, snapshot])).toEqual([['b', scriptB.snapshot]]);
+		expect([...script.associatedScripts.values()].map(({ id, snapshot }) => [id, snapshot])).toEqual([[
+			'b',
+			scriptB.snapshot,
+		]]);
 		for (const { associatedScripts } of [script2, script3]) {
-			expect(associatedScripts.map(({ id, snapshot }) => [id, snapshot])).toEqual([['b', host.get('b')!.snapshot]]);
+			expect([...associatedScripts.values()].map(({ id, snapshot }) => [id, snapshot])).toEqual([[
+				'b',
+				host.get('b')!.snapshot,
+			]]);
 		}
 	});
 
@@ -185,7 +191,7 @@ describe('getMapper', () => {
 	});
 
 	it('uses the mapper of the plugin that generated the code', () => {
-		const createPlugin = (offset: number): LanguagePlugin<string> => ({
+		const createPlugin = (offset: number): LanguagePlugin => ({
 			languages: { a: [''], b: [] },
 			createVirtualCode: () => createCode(0),
 			createMapper: mappings => ({

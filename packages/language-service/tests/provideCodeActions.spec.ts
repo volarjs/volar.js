@@ -21,7 +21,7 @@ function snapshotOf(text: string): ts.IScriptSnapshot {
 	};
 }
 
-function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin<URI> {
+function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin {
 	return {
 		languages: { test: ['.test'] },
 		createVirtualCode: (_id, _languageId, snapshot): VirtualCode => {
@@ -85,7 +85,7 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
 		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {
@@ -139,7 +139,7 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const script = createSourceScript([languagePlugin], { id: uri, snapshot: snapshotOf(text) });
+		const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
 		const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
 
 		const actions = await service.getCodeActions(uri, {

@@ -5,7 +5,7 @@ export function createResolveModuleName(
 	ts: typeof import('typescript'),
 	getFileSize: ((fileName: string) => number) | undefined,
 	host: ts.ModuleResolutionHost,
-	languagePlugins: LanguagePlugin<any>[],
+	languagePlugins: LanguagePlugin[],
 	/** The extension of the code generated from a file, if TypeScript has any. */
 	getServiceExtension: (fileName: string) => string | undefined,
 ) {
@@ -147,7 +147,7 @@ export function createResolveModuleName(
  */
 function addPluginFilesToFailedLookupLocations(
 	result: ts.ResolvedModuleWithFailedLookupLocations,
-	languagePlugins: LanguagePlugin<any>[],
+	languagePlugins: LanguagePlugin[],
 ) {
 	const failedLookupLocations: unknown = (result as any).failedLookupLocations;
 	if (failedLookupLocations === undefined) {

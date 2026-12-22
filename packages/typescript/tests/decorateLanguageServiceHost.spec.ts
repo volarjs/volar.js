@@ -12,7 +12,7 @@ const compilerOptions: ts.CompilerOptions = {
 	moduleResolution: ts.ModuleResolutionKind.Bundler,
 };
 
-function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin<string> {
+function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin {
 	return {
 		languages: { vfile: ['.vfile'] },
 		createVirtualCode: (_fileName, languageId, snapshot) =>
@@ -64,7 +64,7 @@ describe('decorateLanguageServiceHost', () => {
 			languagePlugins,
 			fileName =>
 				fs.existsSync(fileName)
-					? { id: fileName, snapshot: ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8')) }
+					? ts.ScriptSnapshot.fromString(fs.readFileSync(fileName, 'utf8'))
 					: undefined,
 			true,
 		);

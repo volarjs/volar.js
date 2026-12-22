@@ -19,9 +19,9 @@ import { createTextSnapshot } from './utils';
 export interface TargetScript extends ScriptVersion<string> {
 	readonly associatedOnly: boolean;
 	/** The scripts that the code was generated from too, in the version that was used. */
-	readonly associatedScripts: readonly ScriptVersion<string>[];
+	readonly associatedScripts: ReadonlyMap<string, ScriptVersion<string>>;
 	readonly generated?: {
-		readonly languagePlugin: LanguagePlugin<string>;
+		readonly languagePlugin: LanguagePlugin;
 		readonly serviceScript: TypeScriptServiceScript | undefined;
 	};
 }
@@ -69,12 +69,12 @@ interface StoredScript {
 
 // The scripts that the projects with the same plugins share, by the snapshot of the file: found by one plugin after the other.
 interface SharedScripts {
-	next: WeakMap<LanguagePlugin<string>, SharedScripts>;
+	next: WeakMap<LanguagePlugin, SharedScripts>;
 	scripts: WeakMap<ScriptInput['snapshot'], StoredScript>;
 }
 const sharedScripts: SharedScripts = { next: new WeakMap(), scripts: new WeakMap() };
 
-function getSharedScripts(languagePlugins: LanguagePlugin<string>[]) {
+function getSharedScripts(languagePlugins: LanguagePlugin[]) {
 	return languagePlugins.reduce((node, plugin) => {
 		let next = node.next.get(plugin);
 		if (!next) {
@@ -87,15 +87,15 @@ function getSharedScripts(languagePlugins: LanguagePlugin<string>[]) {
 /**
  * The scripts of a TypeScript program or language service, each kept in its last version.
  *
- * `read` gives the current text of a file, from what TypeScript itself reads. All that a plugin generated is kept only for
+ * `readSnapshot` gives the current text of a file, from what TypeScript itself reads. All that a plugin generated is kept only for
  * the files that are open, where the next version is generated from it: it is several times the size of the service script,
  * which is what TypeScript reads of all others.
  *
  * Projects with the same plugins share the scripts of the same snapshot.
  */
 export function createServiceScripts(
-	languagePlugins: LanguagePlugin<string>[],
-	read: (fileName: string) => ScriptInput<string> | undefined,
+	languagePlugins: LanguagePlugin[],
+	readSnapshot: (fileName: string) => ScriptInput['snapshot'] | undefined,
 	useCaseSensitiveFileNames: boolean,
 	isOpen: (fileName: string) => boolean = () => false,
 ): ServiceScripts {
@@ -111,6 +111,11 @@ export function createServiceScripts(
 		getServiceScript,
 		releaseClosedFiles,
 	};
+
+	function read(fileName: string): ScriptInput<string> | undefined {
+		const snapshot = readSnapshot(fileName);
+		return snapshot && { id: fileName, fileName, snapshot };
+	}
 
 	function readScript(fileName: string) {
 		const old = scripts.get(fileName);
@@ -161,23 +166,22 @@ export function createServiceScripts(
 	}
 
 	function createScript(input: ScriptInput<string>, old: StoredScript | undefined) {
-		const associated = new Map<string, ScriptInput<string> | undefined>();
+		let hasAsked = false;
 		const script = createSourceScript(
 			languagePlugins,
 			input,
-			id => {
-				const associatedInput = read(id);
-				associated.set(id, associatedInput);
-				return associatedInput;
+			fileName => {
+				hasAsked = true;
+				return read(fileName);
 			},
 			old?.root ? old.script : undefined,
 		);
-		const stored = storeScript(languagePlugins, script, associated);
+		const stored = storeScript(languagePlugins, script);
 		if (isOpen(input.id)) {
 			stored.root = script.generated?.root;
 		}
 		// Another project may have other associated scripts, or none.
-		if (!associated.size) {
+		if (!hasAsked) {
 			shared.set(input.snapshot, stored);
 		}
 		return stored;
@@ -219,21 +223,21 @@ export function createServiceScripts(
  */
 function getMappedScripts(target: TargetScript | undefined) {
 	const mappings = target?.generated?.serviceScript?.code.associatedScriptMappings;
-	return mappings ? target!.associatedScripts.filter(({ id }) => mappings.has(id)) : [];
+	return mappings ? [...target.associatedScripts.values()].filter(({ fileName }) => mappings.has(fileName)) : [];
 }
 
 /**
  * What is kept of a script. No function made here refers to `script`, or the code the plugin returned would stay with it.
  */
 function storeScript(
-	languagePlugins: LanguagePlugin<string>[],
-	{ id, languageId, snapshot, associatedOnly, associatedScripts, generated }: SourceScript<string>,
-	associated: Map<string, ScriptInput<string> | undefined>,
+	languagePlugins: LanguagePlugin[],
+	{ id, fileName, languageId, snapshot, associatedOnly, associatedScripts, generated }: SourceScript<string>,
 ) {
 	return createStoredScript(
 		languagePlugins,
 		{
 			id,
+			fileName,
 			languageId,
 			snapshot,
 			associatedOnly,
@@ -243,21 +247,20 @@ function storeScript(
 				serviceScript: copyServiceScript(generated.languagePlugin.typescript?.getServiceScript(generated.root)),
 			},
 		},
-		associated,
 	);
 }
 
 function createStoredScript(
-	languagePlugins: LanguagePlugin<string>[],
+	languagePlugins: LanguagePlugin[],
 	target: TargetScript,
-	associated: Map<string, ScriptInput<string> | undefined>,
 ): StoredScript {
 	let lastRoot: WeakRef<VirtualCode> | undefined;
-	const { id, languageId, snapshot, associatedOnly, associatedScripts } = target;
+	const { id, fileName, languageId, snapshot, associatedOnly, associatedScripts } = target;
 	const stored: StoredScript = {
 		target,
 		script: {
 			id,
+			fileName,
 			languageId,
 			snapshot,
 			associatedOnly,
@@ -267,11 +270,14 @@ function createStoredScript(
 				get root() {
 					let root = stored.root ?? lastRoot?.deref();
 					if (!root) {
-						root = createSourceScript(languagePlugins, { id, languageId, snapshot }, id => associated.get(id))
-							.generated?.root;
+						root = createSourceScript(
+							languagePlugins,
+							{ id, fileName, languageId, snapshot },
+							fileName => associatedScripts.get(fileName),
+						).generated?.root;
 						if (!root) {
 							throw new Error(
-								`The language plugin generated code from ${id} once, and then none from the same version.`,
+								`The language plugin generated code from ${fileName} once, and then none from the same version.`,
 							);
 						}
 						// Keeps it until the job is over, in which tsserver answers a request.

@@ -31,7 +31,7 @@ class Root implements VirtualCode {
 // The code of `x.ts` is generated from the files that its text names too, as `// b c`.
 function createPlugin() {
 	const calls: { text: string; old: string | undefined }[] = [];
-	const plugin: LanguagePlugin<string> = {
+	const plugin: LanguagePlugin = {
 		languages: { typescript: ['.ts'], template: [''] },
 		isAssociatedFileOnly: (_id, languageId) => languageId === 'template',
 		createVirtualCode(_id, _languageId, snapshot, { getAssociatedScript }, old) {
@@ -41,7 +41,7 @@ function createPlugin() {
 				const associated = getAssociatedScript(name);
 				text += `;${associated && getText(associated)}`;
 				if (associated) {
-					associatedIds.push(associated.id);
+					associatedIds.push(associated.fileName);
 				}
 			}
 			calls.push({ text, old: (old as Root | undefined)?.text });
@@ -60,7 +60,7 @@ function createPlugin() {
 }
 
 function setup({ calls, plugin } = createPlugin()) {
-	const files = new Map<string, ScriptInput<string>>();
+	const files = new Map<string, ScriptInput['snapshot']>();
 	const open = new Set<string>();
 	const scripts = createServiceScripts([plugin], id => files.get(id), false, id => open.has(id));
 	return {
@@ -69,7 +69,7 @@ function setup({ calls, plugin } = createPlugin()) {
 		files,
 		open,
 		write(id: string, text: string) {
-			files.set(id, { id, snapshot: ts.ScriptSnapshot.fromString(text) });
+			files.set(id, ts.ScriptSnapshot.fromString(text));
 		},
 	};
 }
@@ -101,7 +101,7 @@ describe('createServiceScripts', () => {
 		expect(getIds('c')).toEqual([false, 'a.ts', 'c']);
 
 		write('c', 'changed');
-		expect(getServiceScript('c')[2]!.snapshot).toBe(files.get('c')!.snapshot);
+		expect(getServiceScript('c')[2]!.snapshot).toBe(files.get('c'));
 
 		files.delete('a.ts');
 		expect(getIds('c')).toEqual([undefined, 'c', 'c']);
@@ -213,8 +213,8 @@ describe('createServiceScripts', () => {
 		projects.forEach((project, i) => {
 			project.write('b', String(i));
 			const id = i === 3 ? 'other.ts' : 'a.ts';
-			project.files.set(id, { id, snapshot });
-			project.files.set('plain.ts', { id: 'plain.ts', snapshot: ts.ScriptSnapshot.fromString('') });
+			project.files.set(id, snapshot);
+			project.files.set('plain.ts', ts.ScriptSnapshot.fromString(''));
 		});
 		expect(projects.map(({ getServiceScript }, i) => getText(getServiceScript(i === 3 ? 'other.ts' : 'a.ts')[0]!.code)))
 			.toEqual(['// b;0', '// b;1', '// b;2', '// b;3']);
@@ -222,7 +222,7 @@ describe('createServiceScripts', () => {
 		const plain = ts.ScriptSnapshot.fromString('');
 		const targets = projects.map(({ files, getTargetScript }, i) => {
 			const id = i === 3 ? 'other.ts' : 'a.ts';
-			files.set(id, { id, snapshot: plain });
+			files.set(id, plain);
 			return getTargetScript(id);
 		});
 		expect(targets[1]).toBe(targets[0]);
