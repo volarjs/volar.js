@@ -20,11 +20,11 @@ const languagePlugin: LanguagePlugin = {
 	}),
 };
 
-async function getDiagnostics(project: ProjectContext) {
+async function getDiagnostics(project: ProjectContext, plugin = languagePlugin) {
 	const uri = URI.parse('file:///a.marks');
 	let snapshot = createSnapshot('a\n !');
 	const languageService = createLanguageService(
-		createScriptReader([languagePlugin], () => ({ id: uri, fileName: uri.path, snapshot }), URI.file, createUriMap()),
+		createScriptReader([plugin], () => ({ id: uri, fileName: uri.path, snapshot }), URI.file, createUriMap()),
 		[],
 		{ workspaceFolders: [] },
 		project,
@@ -53,6 +53,12 @@ it('reports the errors that the language plugin found in a script of a TypeScrip
 		}],
 		after: [],
 	});
+});
+
+it('names the source that the language plugin has for its errors', async () => {
+	const project = { typescript: {} } as ProjectContext;
+	const { before } = await getDiagnostics(project, { ...languagePlugin, diagnosticSource: 'marks-parser' });
+	expect(before.map(({ source }) => source)).toEqual(['marks-parser']);
 });
 
 it('leaves them to the TypeScript plugin in a project without TypeScript', async () => {

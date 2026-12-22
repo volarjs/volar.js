@@ -10,6 +10,7 @@ import { startSession } from './startSession';
 // Each `!` in a file is an error of the plugin. The rest is checked by TypeScript.
 const languagePlugin: LanguagePlugin = {
 	languages: { vfile: ['.vfile'] },
+	diagnosticSource: 'vfile-parser',
 	createVirtualCode(_fileName, languageId, snapshot) {
 		const text = snapshot.getText(0, snapshot.getLength());
 		return {
@@ -56,11 +57,17 @@ it('reports the errors of a plugin as syntax errors in tsserver', () => {
 	const file = `${root}/a.vfile`;
 	const getSyntaxErrors = () => {
 		const errors = request<ts.server.protocol.Diagnostic[]>('syntacticDiagnosticsSync', { file });
-		return errors.map(({ text, code, start, end }) => ({ text, code, start, end }));
+		return errors.map(({ text, code, source, start, end }) => ({ text, code, source, start, end }));
 	};
 	request('open', { file });
 	expect(getSyntaxErrors()).toEqual([
-		{ text: 'Unexpected !', code: 123, start: { line: 2, offset: 3 }, end: { line: 2, offset: 4 } },
+		{
+			text: 'Unexpected !',
+			code: 123,
+			source: 'vfile-parser',
+			start: { line: 2, offset: 3 },
+			end: { line: 2, offset: 4 },
+		},
 	]);
 	expect(getErrors(file)).toEqual([`Type 'number' is not assignable to type 'string'.`]);
 

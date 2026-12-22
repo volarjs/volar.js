@@ -1,4 +1,4 @@
-import { isDiagnosticsEnabled, shouldReportDiagnostics } from '@volar/language-core';
+import { getDiagnosticSource, isDiagnosticsEnabled, shouldReportDiagnostics } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -142,13 +142,17 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		function getPluginDiagnostics(): vscode.Diagnostic[] {
 			// declared by `@volar/typescript`
 			const { typescript } = context.project as { typescript?: object };
-			const diagnostics = typescript && !embedded && context.getScript(uri)?.generated?.root.diagnostics;
-			return (diagnostics || []).map(({ messageText, start, length, code }) => ({
+			const generated = typescript && !embedded && context.getScript(uri)?.generated;
+			if (!generated) {
+				return [];
+			}
+			const source = getDiagnosticSource(generated.languagePlugin, document.languageId);
+			return (generated.root.diagnostics ?? []).map(({ messageText, start, length, code }) => ({
 				range: { start: document.positionAt(start), end: document.positionAt(start + length) },
 				severity: 1 satisfies typeof vscode.DiagnosticSeverity.Error,
 				message: messageText,
 				code,
-				source: document.languageId,
+				source,
 			}));
 		}
 

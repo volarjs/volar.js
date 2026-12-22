@@ -1,3 +1,4 @@
+import { getDiagnosticSource } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type { TargetScript } from './serviceScripts';
 
@@ -15,7 +16,8 @@ export function getPluginDiagnostics(
 	}
 	let diagnostics = pluginDiagnostics.get(script);
 	if (!diagnostics) {
-		const { fileName, languageId, snapshot } = script;
+		const { fileName, languageId, snapshot, generated } = script;
+		const source = getDiagnosticSource(generated.languagePlugin, languageId);
 		// The source file of the program has the generated code, not always after a text with the same lines.
 		const file = ts.createSourceFile(
 			fileName,
@@ -24,10 +26,10 @@ export function getPluginDiagnostics(
 			false,
 			6 satisfies ts.ScriptKind.JSON,
 		);
-		diagnostics = script.generated.diagnostics.map(diagnostic => ({
+		diagnostics = generated.diagnostics.map(diagnostic => ({
 			...diagnostic,
 			category: 1 satisfies ts.DiagnosticCategory.Error,
-			source: languageId,
+			source,
 			file,
 		}));
 		pluginDiagnostics.set(script, diagnostics);

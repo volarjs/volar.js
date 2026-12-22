@@ -197,6 +197,12 @@ export interface LanguagePlugin<K extends RootVirtualCode = RootVirtualCode> {
 	 */
 	createMapper?(mappings: CodeMapping[]): Mapper;
 	/**
+	 * What an editor names as the source of the `diagnostics` that this plugin returns. Without it, that is the language ID.
+	 *
+	 * It is the `diagnosticSource` of a content mapper of TypeScript 7.1. `tsc` prints `TS` and the code, as for its own errors.
+	 */
+	diagnosticSource?: string;
+	/**
 	 * Some file types should not be parsed or processed as TypeScript files,
 	 * as they are used only as sources for generated files.
 	 *

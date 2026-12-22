@@ -1,3 +1,5 @@
+import type { LanguagePlugin } from './types';
+
 export class FileMap<T> extends Map<string, T> {
 	private originalFileNames = new Map<string, string>();
 
@@ -35,6 +37,11 @@ export class FileMap<T> extends Map<string, T> {
 	normalizeId(id: string) {
 		return this.caseSensitive ? id : id.toLowerCase();
 	}
+}
+
+/** What an editor names as the source of the errors that a language plugin found in a script. */
+export function getDiagnosticSource(languagePlugin: LanguagePlugin, languageId: string): string {
+	return languagePlugin.diagnosticSource ?? languageId;
 }
 
 /** The language of a file that TypeScript reads itself. */
