@@ -188,6 +188,7 @@ projects with the same options one plugin object instead of keeping codes in the
 | `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`, or `createSourceScript(plugins, input)` for a single version |
 | `createLanguageService(language, …)` | `createLanguageService(getScript, …)` |
 | `context.language.scripts.get(uri)`, `language.scripts.get(id)` | `context.getScript(uri)`, `getScript(id)` |
+| `context.decodeEmbeddedDocumentUri(URI.parse(document.uri))`, and the lookups after it | `context.getEmbeddedDocument(document)`, see [The code behind a document](#the-code-behind-a-document) |
 | `language.scripts.set(id, snapshot, languageId)` | `read` returns the new `{ id, fileName, snapshot, languageId }` |
 | `language.scripts.delete(id)` | `read` returns `undefined` |
 | `language.scripts.fromVirtualCode(code)` | the script the code was read from |
@@ -249,6 +250,33 @@ The map is the host's. It keeps the last version of each file, with all of its g
 once and pass it on, instead of its ID. A request of `@volar/language-service` does so: the `context` that its features are
 given is made for the request, and plugins still get the one of the language service, which reads the latest version.
 
+### The code behind a document
+
+A service plugin that needs the code of its document, or the file that this was generated from, had to look it up by the URI:
+
+```ts
+// 2.4
+const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri));
+const sourceScript = decoded && context.language.scripts.get(decoded[0]);
+const code = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+const root = sourceScript?.generated?.root;
+
+// 2.5
+const embedded = context.getEmbeddedDocument(document);
+const code = embedded?.code;
+const root = embedded?.script.generated?.root;
+```
+
+It also has `source`, the document of the file, and `map`, between `source` and `document`. All of them are of the version that
+`document` shows. The lookup by the URI reads the file as it is now, which is another version if the user typed while the
+request waited.
+
+It takes a URI too, for the version of now: `context.getEmbeddedDocument(URI.parse(item.data.uri))`, as in the `resolve`
+functions. For a file without generated code it returns nothing.
+
+It knows the documents that Volar gave to your plugin, not one that was made with the same URI. When it formats, the HTML
+service calls its `format` with a document of its own: there, give the URI, `context.getEmbeddedDocument(URI.parse(document.uri))`.
+
 ### Commands of the editor
 
 After "Extract to function", `volar-service-typescript` asks the editor to rename the new function, with a command that VS Code
@@ -309,9 +337,9 @@ What we found in their published code. Those with `languages` in their row repla
 
 | | To change |
 | --- | --- |
-| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`; the errors of `compilerDiagnostics` can be `diagnostics`, for `tsc` and editors to report them without the service plugin. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
-| MDX | nothing |
-| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, the errors of the transform → `diagnostics`, instead of the patch of `decorateProgram` that reports them; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
+| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`; the errors of `compilerDiagnostics` can be `diagnostics`, for `tsc` and editors to report them without the service plugin. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
+| MDX | its TypeScript plugin, up to 0.1.4: `languages: { mdx: ['.mdx'] }`; `resolveLanguageServiceHost` can go. Its language server has not used Volar since 0.7.0 |
+| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; in `ember-tsc`, the errors of the transform → `diagnostics`, instead of the patch of `decorateProgram` that reports them; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
 | CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors → `diagnostics`; `mapperFactory` → `createMapper` |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
 | ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go |
@@ -320,7 +348,7 @@ What we found in their published code. Those with `languages` in their row repla
 | Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go; `errors` of the template can be `diagnostics`, if `tsc` should report what the build does |
 | unplugin-dts, vue-sfc-transformer | `scripts.delete` can go |
 | TSRX | `getLanguageId` → `languages`; `updateVirtualCode` → return a new code; `setup` of `createLanguageServicePlugin` instead of the copy of it, whose internal functions changed; the compile errors → `diagnostics`, instead of the patches of `decorateProgram` and `process.exit`. Its warnings stay in the service plugin |
-| Vue Vine | `languages: { typescript: ['.vine.ts'] }`; `createLanguage` of the server; `context.language.scripts.get` → `context.getScript`, and `language.maps.get` → `getMapper`; `vineCompileErrs` → `diagnostics`. Its warnings stay in the service plugin |
+| Vue Vine | `languages: { typescript: ['.vine.ts'] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`, whose `map` replaces `language.maps.get`; `vineCompileErrs` → `diagnostics`. Its warnings stay in the service plugin |
 | golar | `getLanguageId` → `languages`; `createSourceScript` instead of calling the plugins; `getVirtualCodeErrors` → `diagnostics` |
 | TSSLint | `createLanguage` → `createServiceScripts`, and its `getServiceScript` instead of `language` for `initialize` and the functions of `lib/node/transform`; `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)`; the plugin with `resolveFileLanguageId` can go |
 | storybook-solidjs-vite | `createLanguage` → `createScriptReader` without plugins; `createLanguageServiceHost(ts, sys, [], getScript, projectHost)` |

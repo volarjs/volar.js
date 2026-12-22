@@ -2,6 +2,7 @@ import {
 	type CodegenContext,
 	findOverlapCodeRange,
 	forEachEmbeddedCode,
+	getEmbeddedCodes,
 	getMapper,
 	isFormattingEnabled,
 	type SourceScript,
@@ -13,6 +14,7 @@ import { URI } from 'vscode-uri';
 import type { EmbeddedCodeFormattingOptions, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { stringToSnapshot } from '../utils/common';
+import { toEmbeddedDocument } from '../utils/embeddedDocument';
 import {
 	type DocumentsAndMap,
 	getGeneratedPositions,
@@ -82,8 +84,7 @@ export function register(context: LanguageServiceContext) {
 		};
 		const originalDocument = document;
 
-		let tempSourceSnapshot = sourceScript.snapshot;
-		let tempVirtualFile = sourceScript.generated.root;
+		let tempScript = sourceScript;
 		// Not the document's own code, which is the old one of the document's next version.
 		let previousVirtualFile: VirtualCode | undefined;
 
@@ -91,7 +92,7 @@ export function register(context: LanguageServiceContext) {
 
 		for (
 			let depth = 0;
-			(currentCodes = getNestedEmbeddedFiles(context, sourceScript.id, tempVirtualFile, depth)).length > 0;
+			(currentCodes = getNestedEmbeddedFiles(context, tempScript, depth)).length > 0;
 			depth++
 		) {
 			let edits: vscode.TextEdit[] = [];
@@ -117,15 +118,8 @@ export function register(context: LanguageServiceContext) {
 					continue;
 				}
 
-				const docs: DocumentsAndMap = [
-					context.documents.get(uri, sourceScript.languageId, tempSourceSnapshot),
-					context.documents.get(
-						context.encodeEmbeddedDocumentUri(uri, code.id),
-						code.languageId,
-						code.snapshot,
-					),
-					getMapper(sourceScript, code),
-				];
+				const embedded = toEmbeddedDocument(context, tempScript, code);
+				const docs: DocumentsAndMap = [embedded.source, embedded.document, embedded.map];
 
 				let embeddedResult: Awaited<ReturnType<typeof tryFormat>> | undefined;
 
@@ -134,7 +128,7 @@ export function register(context: LanguageServiceContext) {
 						embeddedResult = await tryFormat(
 							docs[0],
 							docs[1],
-							sourceScript,
+							tempScript,
 							code,
 							depth,
 							embeddedPosition,
@@ -147,7 +141,7 @@ export function register(context: LanguageServiceContext) {
 					embeddedResult = await tryFormat(
 						docs[0],
 						docs[1],
-						sourceScript,
+						tempScript,
 						code,
 						depth,
 						{
@@ -181,18 +175,26 @@ export function register(context: LanguageServiceContext) {
 			if (edits.length > 0) {
 				const newText = TextDocument.applyEdits(document, edits);
 				document = TextDocument.create(document.uri, document.languageId, document.version + 1, newText);
-				tempSourceSnapshot = stringToSnapshot(newText);
+				const snapshot = stringToSnapshot(newText);
 				previousVirtualFile = languagePlugin.createVirtualCode?.(
 					sourceScript.fileName,
 					sourceScript.languageId,
-					tempSourceSnapshot,
+					snapshot,
 					codegenCtx,
 					previousVirtualFile,
 				);
 				if (!previousVirtualFile) {
 					break;
 				}
-				tempVirtualFile = previousVirtualFile;
+				tempScript = {
+					...sourceScript,
+					snapshot,
+					generated: {
+						languagePlugin,
+						root: previousVirtualFile,
+						embeddedCodes: getEmbeddedCodes(previousVirtualFile),
+					},
+				};
 			}
 		}
 
@@ -311,7 +313,12 @@ function withoutWhiteSpace(text: string) {
 	return text.replace(/\s+/g, '');
 }
 
-function getNestedEmbeddedFiles(context: LanguageServiceContext, uri: URI, rootCode: VirtualCode, depth: number) {
+function getNestedEmbeddedFiles(
+	context: LanguageServiceContext,
+	{ id, generated }: SourceScript<URI>,
+	depth: number,
+) {
+	const rootCode = generated!.root;
 	const nestedCodesByLevel: VirtualCode[][] = [[rootCode]];
 	while (true) {
 		if (nestedCodesByLevel.length > depth) {
@@ -321,7 +328,7 @@ function getNestedEmbeddedFiles(context: LanguageServiceContext, uri: URI, rootC
 		for (const code of nestedCodesByLevel[nestedCodesByLevel.length - 1]) {
 			if (code.embeddedCodes) {
 				for (const embedded of code.embeddedCodes) {
-					if (hasEmbeddedDocument(context, uri, rootCode, embedded)) {
+					if (hasEmbeddedDocument(context, id, rootCode, embedded)) {
 						nestedCodes.push(embedded);
 					}
 				}

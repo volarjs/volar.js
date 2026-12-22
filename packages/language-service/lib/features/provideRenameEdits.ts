@@ -73,19 +73,11 @@ export function register(context: LanguageServiceContext) {
 									range: { start: textEdit.range.start, end: textEdit.range.start },
 								});
 
-								const decoded = context.decodeEmbeddedDocumentUri(URI.parse(editUri));
-								const sourceScript = decoded && context.getScript(decoded[0]);
-								const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
-								const linkedCodeMap = virtualCode && sourceScript
-									? getLinkedCodeMap(virtualCode)
-									: undefined;
+								const embedded = context.getEmbeddedDocument(URI.parse(editUri));
+								const linkedCodeMap = embedded && getLinkedCodeMap(embedded.code);
 
-								if (sourceScript && virtualCode && linkedCodeMap) {
-									const embeddedDocument = context.documents.get(
-										context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-										virtualCode.languageId,
-										virtualCode.snapshot,
-									);
+								if (embedded && linkedCodeMap) {
+									const embeddedDocument = embedded.document;
 									for (
 										const linkedPos of getLinkedCodePositions(embeddedDocument, linkedCodeMap, textEdit.range.start)
 									) {

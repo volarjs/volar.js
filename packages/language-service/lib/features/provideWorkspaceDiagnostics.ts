@@ -1,4 +1,3 @@
-import { getMapper } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
@@ -26,28 +25,17 @@ export function register(context: LanguageServiceContext) {
 			}
 			const items = report
 				.map<vscode.WorkspaceDocumentDiagnosticReport>(item => {
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(item.uri));
-					const sourceScript = decoded && context.getScript(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(URI.parse(item.uri));
 
-					if (virtualCode && sourceScript) {
+					if (embedded) {
 						if (item.kind === 'unchanged') {
 							return {
 								...item,
-								uri: sourceScript.id.toString(),
+								uri: embedded.source.uri,
 							};
 						}
 						else {
-							const map = getMapper(sourceScript, virtualCode);
-							const docs: DocumentsAndMap = [
-								context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-								context.documents.get(
-									context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-									virtualCode.languageId,
-									virtualCode.snapshot,
-								),
-								map,
-							];
+							const docs: DocumentsAndMap = [embedded.source, embedded.document, embedded.map];
 							return {
 								...item,
 								items: item.items

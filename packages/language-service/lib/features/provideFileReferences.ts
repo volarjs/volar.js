@@ -4,12 +4,7 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext, NullableProviderResult } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import {
-	documentFeatureWorker,
-	type DocumentsAndMap,
-	forEachMappedScript,
-	getSourceRange,
-} from '../utils/featureWorkers';
+import { documentFeatureWorker, forEachMappedScript, getSourceRange } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, token = NoneCancellationToken): NullableProviderResult<vscode.Location[]> => {
@@ -26,26 +21,14 @@ export function register(context: LanguageServiceContext) {
 			data =>
 				data
 					.map(reference => {
-						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(reference.uri));
-						const sourceScript = decoded && context.getScript(decoded[0]);
-						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+						const embedded = context.getEmbeddedDocument(URI.parse(reference.uri));
 
-						if (!sourceScript || !virtualCode) {
+						if (!embedded) {
 							return reference;
 						}
 
-						const embeddedDocument = context.documents.get(
-							context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-							virtualCode.languageId,
-							virtualCode.snapshot,
-						);
-						for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
-							const sourceDocument = context.documents.get(
-								mappedScript.id,
-								mappedScript.languageId,
-								mappedScript.snapshot,
-							);
-							const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+						for (const docs of forEachMappedScript(context, embedded)) {
+							const [sourceDocument] = docs;
 							const range = getSourceRange(docs, reference.range, isReferencesEnabled);
 							if (range) {
 								reference.uri = sourceDocument.uri;

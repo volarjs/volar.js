@@ -1,16 +1,15 @@
-import type {
-	CodeInformation,
-	LinkedCodeMap,
-	Mapper,
-	ScriptVersion,
-	SourceScript,
-	VirtualCode,
-} from '@volar/language-core';
-import { getEmbeddedCodes, getMapper, getMappers } from '@volar/language-core';
+import type { CodeInformation, LinkedCodeMap, Mapper, SourceScript, VirtualCode } from '@volar/language-core';
+import { getEmbeddedCodes, getMappers } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type { LanguageServiceContext, LanguageServicePlugin, LanguageServicePluginInstance } from '../types';
+import type {
+	EmbeddedDocument,
+	LanguageServiceContext,
+	LanguageServicePlugin,
+	LanguageServicePluginInstance,
+} from '../types';
+import { toEmbeddedDocument } from './embeddedDocument';
 
 export type DocumentsAndMap = [
 	sourceDocument: TextDocument,
@@ -58,30 +57,16 @@ export async function languageFeatureWorker<T, K>(
 	transformResult: (result: T, map?: DocumentsAndMap) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
-	let sourceScript: SourceScript<URI> | undefined;
-	const decoded = context.decodeEmbeddedDocumentUri(uri);
-	if (decoded) {
-		sourceScript = context.getScript(decoded[0]);
-	}
-	else {
-		sourceScript = context.getScript(uri);
-	}
+	const embedded = context.getEmbeddedDocument(uri);
+	const sourceScript = embedded?.script ?? context.getScript(uri);
 	if (!sourceScript) {
 		return;
 	}
 
 	let results: T[] = [];
 
-	if (decoded) {
-		const virtualCode = sourceScript.generated?.embeddedCodes.get(decoded[1]);
-		if (virtualCode) {
-			const docs: DocumentsAndMap = [
-				context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-				context.documents.get(uri, virtualCode.languageId, virtualCode.snapshot),
-				getMapper(sourceScript, virtualCode),
-			];
-			await docsWorker(docs, false);
-		}
+	if (embedded) {
+		await docsWorker([embedded.source, embedded.document, embedded.map], false);
 	}
 	else if (sourceScript.generated) {
 		for (const docs of forEachEmbeddedDocument(context, sourceScript, sourceScript.generated.root)) {
@@ -189,15 +174,8 @@ export function* forEachEmbeddedDocument(
 		}
 	}
 	if (hasEmbeddedDocument(context, sourceScript.id, sourceScript.generated!.root, current)) {
-		yield [
-			context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot),
-			context.documents.get(
-				context.encodeEmbeddedDocumentUri(sourceScript.id, current.id),
-				current.languageId,
-				current.snapshot,
-			),
-			getMapper(sourceScript, current),
-		];
+		const { source, document, map } = toEmbeddedDocument(context, sourceScript, current);
+		yield [source, document, map];
 	}
 }
 
@@ -223,15 +201,19 @@ export function hasEmbeddedDocument(context: LanguageServiceContext, uri: URI, r
  * The scripts that `code` has mappings for, in the versions that it was generated from.
  */
 export function* forEachMappedScript(
-	script: SourceScript<URI>,
-	code: VirtualCode,
-): Generator<[ScriptVersion<URI>, Mapper]> {
+	context: LanguageServiceContext,
+	{ script, code, document }: EmbeddedDocument,
+): Generator<DocumentsAndMap> {
 	for (const [fileName, map] of getMappers(script, code)) {
 		const mappedScript = fileName === script.fileName
 			? script
 			: [...script.associatedScripts.values()].find(associated => associated?.fileName === fileName);
 		if (mappedScript) {
-			yield [mappedScript, map];
+			yield [
+				context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot),
+				document,
+				map,
+			];
 		}
 	}
 }

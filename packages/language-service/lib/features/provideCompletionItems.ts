@@ -1,4 +1,4 @@
-import { type CodeInformation, isCompletionEnabled, type SourceScript, type VirtualCode } from '@volar/language-core';
+import { type CodeInformation, isCompletionEnabled } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -55,17 +55,9 @@ export function register(context: LanguageServiceContext, state = createState())
 			order: ++state.started,
 			results: [],
 		};
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-		let sourceScript: SourceScript<URI> | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.getScript(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			sourceScript = context.getScript(uri);
-			langaugeIdAndSnapshot = sourceScript;
-		}
+		const embedded = context.getEmbeddedDocument(uri);
+		const sourceScript = embedded ? undefined : context.getScript(uri);
+		const langaugeIdAndSnapshot = embedded?.code ?? sourceScript;
 		if (!langaugeIdAndSnapshot) {
 			return {
 				isIncomplete: false,
@@ -89,26 +81,14 @@ export function register(context: LanguageServiceContext, state = createState())
 				const pluginIndex = context.plugins.findIndex(plugin => plugin[1] === cacheData.plugin);
 
 				if (cacheData.embeddedDocumentUri) {
-					const decoded = context.decodeEmbeddedDocumentUri(cacheData.embeddedDocumentUri);
-					const sourceScript = decoded && context.getScript(decoded[0]);
-					const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(cacheData.embeddedDocumentUri);
 
-					if (!sourceScript || !virtualCode) {
+					if (!embedded) {
 						continue;
 					}
 
-					const embeddedDocument = context.documents.get(
-						context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-						virtualCode.languageId,
-						virtualCode.snapshot,
-					);
-					for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
-						const sourceDocument = context.documents.get(
-							mappedScript.id,
-							mappedScript.languageId,
-							mappedScript.snapshot,
-						);
-						const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+					for (const docs of forEachMappedScript(context, embedded)) {
+						const [, embeddedDocument] = docs;
 
 						for (const mapped of getGeneratedPositions(docs, position, data => isCompletionEnabled(data))) {
 							if (!cacheData.plugin.provideCompletionItems) {

@@ -1,4 +1,4 @@
-import type { SourceScript, VirtualCode } from '@volar/language-core';
+import type { Mapper, SourceScript, VirtualCode } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -49,9 +49,29 @@ export interface LanguageServiceCommand<T extends any[]> {
 
 export interface ProjectContext {}
 
+/** The document of a code that a language plugin generated from a script, in one version of the script. */
+export interface EmbeddedDocument {
+	readonly script: SourceScript<URI>;
+	readonly code: VirtualCode;
+	/** The document of `script`. */
+	readonly source: TextDocument;
+	readonly document: TextDocument;
+	/** Maps between `source` and `document`. */
+	readonly map: Mapper;
+}
+
 export interface LanguageServiceContext {
 	/** The current version of a script. A request gets the same version of a script each time, also after an edit. */
 	getScript(uri: URI): SourceScript<URI> | undefined;
+	/**
+	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
+	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
+	 *
+	 * Two versions of a script share the document of a code whose snapshot did not change: it leads to the one that was asked
+	 * about last. Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI
+	 * of one that it was given.
+	 */
+	getEmbeddedDocument(document: Pick<TextDocument, 'uri' | 'getText'> | URI): EmbeddedDocument | undefined;
 	project: ProjectContext;
 	getLanguageService(): LanguageService;
 	env: LanguageServiceEnvironment;

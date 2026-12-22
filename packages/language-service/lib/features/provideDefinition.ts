@@ -65,19 +65,11 @@ export function register(
 							range: { start: definition.targetRange.start, end: definition.targetRange.start },
 						});
 
-						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(definition.targetUri));
-						const sourceScript = decoded && context.getScript(decoded[0]);
-						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
-						const linkedCodeMap = virtualCode && sourceScript
-							? getLinkedCodeMap(virtualCode)
-							: undefined;
+						const embedded = context.getEmbeddedDocument(URI.parse(definition.targetUri));
+						const linkedCodeMap = embedded && getLinkedCodeMap(embedded.code);
 
-						if (sourceScript && virtualCode && linkedCodeMap) {
-							const embeddedDocument = context.documents.get(
-								context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-								virtualCode.languageId,
-								virtualCode.snapshot,
-							);
+						if (embedded && linkedCodeMap) {
+							const embeddedDocument = embedded.document;
 							for (
 								const linkedPos of getLinkedCodePositions(
 									embeddedDocument,
@@ -127,25 +119,11 @@ export function register(
 
 					let foundTargetSelectionRange = false;
 
-					const decoded = context.decodeEmbeddedDocumentUri(URI.parse(link.targetUri));
-					const sourceScript = decoded && context.getScript(decoded[0]);
-					const targetVirtualFile = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+					const embedded = context.getEmbeddedDocument(URI.parse(link.targetUri));
 
-					if (sourceScript && targetVirtualFile) {
-						const embeddedDocument = context.documents.get(
-							context.encodeEmbeddedDocumentUri(sourceScript.id, targetVirtualFile.id),
-							targetVirtualFile.languageId,
-							targetVirtualFile.snapshot,
-						);
-						for (
-							const [targetScript, targetSourceMap] of forEachMappedScript(sourceScript, targetVirtualFile)
-						) {
-							const sourceDocument = context.documents.get(
-								targetScript.id,
-								targetScript.languageId,
-								targetScript.snapshot,
-							);
-							const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, targetSourceMap];
+					if (embedded) {
+						for (const docs of forEachMappedScript(context, embedded)) {
+							const [sourceDocument] = docs;
 
 							const targetSelectionRange = getSourceRange(docs, link.targetSelectionRange);
 							if (!targetSelectionRange) {
@@ -163,11 +141,11 @@ export function register(
 						}
 
 						if (apiName === 'provideDefinition' && !foundTargetSelectionRange) {
-							for (const [targetScript] of forEachMappedScript(sourceScript, targetVirtualFile)) {
-								if (targetScript.id.toString() !== uri.toString()) {
+							for (const [sourceDocument] of forEachMappedScript(context, embedded)) {
+								if (sourceDocument.uri !== uri.toString()) {
 									return {
 										...link,
-										targetUri: targetScript.id.toString(),
+										targetUri: sourceDocument.uri,
 										targetRange: {
 											start: { line: 0, character: 0 },
 											end: { line: 0, character: 0 },

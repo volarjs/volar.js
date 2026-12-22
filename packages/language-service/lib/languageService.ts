@@ -51,6 +51,7 @@ import type {
 	ProjectContext,
 } from './types';
 import { NoneCancellationToken } from './utils/cancellation';
+import { getEmbeddedDocumentOf, toEmbeddedDocument } from './utils/embeddedDocument';
 import { createUriMap, type UriMap } from './utils/uriMap';
 
 export type LanguageService = ReturnType<typeof createLanguageServiceBase>;
@@ -67,6 +68,7 @@ export function createLanguageService(
 	const snapshot2Doc = new WeakMap<ts.IScriptSnapshot, UriMap<TextDocument>>();
 	const context: LanguageServiceContext = {
 		getScript,
+		getEmbeddedDocument: document => findEmbeddedDocument(context, document),
 		project,
 		getLanguageService: () => langaugeService,
 		documents: {
@@ -135,6 +137,19 @@ export function createLanguageService(
 	function hasEditorCommand(command: string): boolean {
 		return env.clientCapabilities?.experimental?.commands?.commands?.includes(command) ?? false;
 	}
+}
+
+function findEmbeddedDocument(
+	context: LanguageServiceContext,
+	document: Parameters<LanguageServiceContext['getEmbeddedDocument']>[0],
+) {
+	if (!URI.isUri(document)) {
+		return getEmbeddedDocumentOf(document);
+	}
+	const decoded = decodeEmbeddedDocumentUri(document);
+	const script = decoded && context.getScript(decoded[0]);
+	const code = decoded && script?.generated?.embeddedCodes.get(decoded[1]);
+	return script && code && toEmbeddedDocument(context, script, code);
 }
 
 export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
@@ -271,7 +286,12 @@ function createLanguageServiceBase(
 				}
 				return script;
 			};
-			return register({ ...context, getScript })(...args);
+			const requestContext: LanguageServiceContext = {
+				...context,
+				getScript,
+				getEmbeddedDocument: document => findEmbeddedDocument(requestContext, document),
+			};
+			return register(requestContext)(...args);
 		};
 	}
 }

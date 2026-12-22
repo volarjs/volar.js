@@ -1,9 +1,4 @@
-import {
-	isDiagnosticsEnabled,
-	shouldReportDiagnostics,
-	type SourceScript,
-	type VirtualCode,
-} from '@volar/language-core';
+import { isDiagnosticsEnabled, shouldReportDiagnostics } from '@volar/language-core';
 import type * as ts from 'typescript';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -79,15 +74,8 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		response?: (result: vscode.Diagnostic[]) => void,
 		token = NoneCancellationToken,
 	) => {
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.getScript(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			langaugeIdAndSnapshot = context.getScript(uri);
-		}
+		const embedded = context.getEmbeddedDocument(uri);
+		const langaugeIdAndSnapshot = embedded?.code ?? context.getScript(uri);
 		if (!langaugeIdAndSnapshot) {
 			return [];
 		}
@@ -154,7 +142,7 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		function getPluginDiagnostics(): vscode.Diagnostic[] {
 			// declared by `@volar/typescript`
 			const { typescript } = context.project as { typescript?: object };
-			const diagnostics = typescript && !decoded && context.getScript(uri)?.generated?.root.diagnostics;
+			const diagnostics = typescript && !embedded && context.getScript(uri)?.generated?.root.diagnostics;
 			return (diagnostics || []).map(({ messageText, start, length, code }) => ({
 				range: { start: document.positionAt(start), end: document.positionAt(start + length) },
 				severity: 1 satisfies typeof vscode.DiagnosticSeverity.Error,
@@ -256,19 +244,11 @@ export function transformDiagnostic(
 		const relatedInfos: vscode.DiagnosticRelatedInformation[] = [];
 
 		for (const info of _error.relatedInformation) {
-			const decoded = context.decodeEmbeddedDocumentUri(URI.parse(info.location.uri));
-			const sourceScript = decoded && context.getScript(decoded[0]);
-			const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+			const embedded = context.getEmbeddedDocument(URI.parse(info.location.uri));
 
-			if (sourceScript && virtualCode) {
-				const embeddedDocument = context.documents.get(
-					context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-					virtualCode.languageId,
-					virtualCode.snapshot,
-				);
-				for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
-					const sourceDocument = context.documents.get(mappedScript.id, mappedScript.languageId, mappedScript.snapshot);
-					const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+			if (embedded) {
+				for (const docs of forEachMappedScript(context, embedded)) {
+					const [sourceDocument] = docs;
 					const range = getSourceRange(
 						docs,
 						info.location.range,

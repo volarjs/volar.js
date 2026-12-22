@@ -2,7 +2,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { type DocumentsAndMap, forEachMappedScript, getSourceRange } from '../utils/featureWorkers';
+import { forEachMappedScript, getSourceRange } from '../utils/featureWorkers';
 import { transformWorkspaceSymbol } from '../utils/transform';
 
 export interface WorkspaceSymbolData {
@@ -31,23 +31,11 @@ export function register(context: LanguageServiceContext) {
 			const symbols = embeddedSymbols
 				.map(symbol =>
 					transformWorkspaceSymbol(symbol, loc => {
-						const decoded = context.decodeEmbeddedDocumentUri(URI.parse(loc.uri));
-						const sourceScript = decoded && context.getScript(decoded[0]);
-						const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+						const embedded = context.getEmbeddedDocument(URI.parse(loc.uri));
 
-						if (sourceScript && virtualCode) {
-							const embeddedDocument = context.documents.get(
-								context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-								virtualCode.languageId,
-								virtualCode.snapshot,
-							);
-							for (const [mappedScript, map] of forEachMappedScript(sourceScript, virtualCode)) {
-								const sourceDocument = context.documents.get(
-									mappedScript.id,
-									mappedScript.languageId,
-									mappedScript.snapshot,
-								);
-								const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
+						if (embedded) {
+							for (const docs of forEachMappedScript(context, embedded)) {
+								const [sourceDocument] = docs;
 								const range = getSourceRange(docs, loc.range);
 								if (range) {
 									return { uri: sourceDocument.uri, range };

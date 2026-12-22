@@ -68,15 +68,15 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const sourceScript = languageService.context.getScript(URI.parse(params.fileUri));
-			const virtualCode = sourceScript?.generated?.embeddedCodes.get(params.virtualCodeId);
-			if (sourceScript && virtualCode) {
+			const { context } = languageService;
+			const embedded = context.getEmbeddedDocument(context.encodeEmbeddedDocumentUri(uri, params.virtualCodeId));
+			if (embedded) {
 				const mappings: Record<string, CodeMapping[]> = {};
-				for (const [{ id }, map] of forEachMappedScript(sourceScript, virtualCode)) {
-					mappings[id.toString()] = map.mappings;
+				for (const [sourceDocument, , map] of forEachMappedScript(context, embedded)) {
+					mappings[sourceDocument.uri] = map.mappings;
 				}
 				return {
-					content: virtualCode.snapshot.getText(0, virtualCode.snapshot.getLength()),
+					content: embedded.document.getText(),
 					mappings,
 				};
 			}
