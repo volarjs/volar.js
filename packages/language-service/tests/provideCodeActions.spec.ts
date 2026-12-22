@@ -144,4 +144,28 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		});
 	});
+
+	it(`keeps the order in which the plugins gave the actions`, async () => {
+		const uri = URI.parse('file:///a.test');
+		const createServicePlugin = (titles: string[]): LanguageServicePlugin => ({
+			capabilities: { codeActionProvider: {} },
+			create: () => ({
+				provideCodeActions: document =>
+					titles.map(title => ({ title, edit: { changes: { [document.uri]: [] } }, kind: 'quickfix' })),
+			}),
+		});
+		const host = createHost();
+		const service = createLanguageService(
+			host,
+			[createServicePlugin(['1', '2']), createServicePlugin(['2', '3'])],
+			{ workspaceFolders: [] },
+		);
+		host.set(uri, ' ');
+		const actions = await service.getCodeActions(
+			uri,
+			{ start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+			{ diagnostics: [] },
+		);
+		expect(actions?.map(({ title }) => title)).toEqual(['1', '2', '3']);
+	});
 });
