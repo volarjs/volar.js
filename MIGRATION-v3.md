@@ -328,7 +328,8 @@ const plugin: LanguagePlugin<MyCode> = {
   | `script.generated.embeddedCodes` | `script.generated.embeddedDocuments` |
 
   Give `getEmbeddedDocument` the document that your plugin was asked about, not its URI: then the result belongs to the text of
-  that document also if the user typed since. With a URI you get the version of now.
+  that document also if the user typed since. With a URI you get the version of now. For a `TextDocument` that you make yourself,
+  as `volar-service-html` does to indent what it formats, there is no result: pass its URI.
 
   A script and its code are never changed, so what you keep for one, for example in a `WeakMap`, stays true.
 - The URI of a generated document is `volar-embedded-content:/<id>/<document URI>`, each part encoded; it was
