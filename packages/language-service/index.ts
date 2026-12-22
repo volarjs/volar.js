@@ -2,12 +2,13 @@ export * from '@volar/language-core';
 export { mergeWorkspaceEdits } from './lib/features/provideRenameEdits';
 export * from './lib/languageService';
 export * from './lib/types';
-export { stringToSnapshot } from './lib/utils/common';
+export * from './lib/utils/embeddedDocumentUri';
 export {
 	getGeneratedPositions,
 	getGeneratedRanges,
 	getSourcePosition,
 	getSourceRange,
 } from './lib/utils/featureWorkers';
+export { getFileName } from './lib/utils/fileName';
 export * from './lib/utils/transform';
 export * from './lib/utils/uriMap';

@@ -1,10 +1,9 @@
-import type { IScriptSnapshot } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { sleep } from '../utils/common';
+import { getTextChange, sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
 import { documentFeatureWorker, getSourceRange } from '../utils/featureWorkers';
 import { createUriMap } from '../utils/uriMap';
@@ -19,7 +18,6 @@ export interface ServiceDiagnosticData {
 }
 
 interface Cache {
-	snapshot?: IScriptSnapshot;
 	document?: TextDocument;
 	errors: vscode.Diagnostic[];
 }
@@ -40,7 +38,8 @@ export const errorMarkups = createUriMap<{
 	markup: vscode.MarkupContent;
 }[]>();
 
-export function register(context: LanguageServiceContext) {
+/** What the diagnostics requests of a language service keep for the ones after them. */
+export function createState(context: LanguageServiceContext) {
 	const lastResponses = createUriMap<
 		{
 			semantic: Cache;
@@ -58,17 +57,23 @@ export function register(context: LanguageServiceContext) {
 		cacheMaps.syntactic.clear();
 	});
 
+	return { lastResponses, cacheMaps };
+}
+
+export function register(
+	context: LanguageServiceContext,
+	{ lastResponses, cacheMaps }: ReturnType<typeof createState>,
+) {
 	return async (
 		uri: URI,
 		response?: (result: vscode.Diagnostic[]) => void,
 		token = NoneCancellationToken,
 	) => {
-		const { languageId, snapshot } = context.getEmbeddedDocument(uri)?.code ?? context.language.scripts.get(uri) ?? {};
-		if (languageId === undefined || !snapshot) {
+		const document = (context.getEmbeddedDocument(uri) ?? context.getScript(uri))?.document;
+		if (!document) {
 			return [];
 		}
 
-		const document = context.documents.get(uri, languageId, snapshot);
 		const lastResponse = lastResponses.get(uri) ?? lastResponses.set(uri, {
 			semantic: { errors: [] },
 			syntactic: { errors: [] },
@@ -79,20 +84,18 @@ export function register(context: LanguageServiceContext) {
 		let lastCheckCancelAt = 0;
 
 		for (const cache of Object.values(lastResponse)) {
-			const oldSnapshot = cache.snapshot;
 			const oldDocument = cache.document;
-			const change = oldSnapshot ? snapshot.getChangeRange(oldSnapshot) : undefined;
 
-			cache.snapshot = snapshot;
 			cache.document = document;
 
-			if (!updateCacheRangeFailed && oldDocument && change) {
+			if (!updateCacheRangeFailed && oldDocument && oldDocument !== document) {
+				const change = getTextChange(oldDocument.getText(), document.getText());
 				const changeRange = {
 					range: {
-						start: oldDocument.positionAt(change.span.start),
-						end: oldDocument.positionAt(change.span.start + change.span.length),
+						start: oldDocument.positionAt(change.start),
+						end: oldDocument.positionAt(change.oldEnd),
 					},
-					newEnd: document.positionAt(change.span.start + change.newLength),
+					newEnd: document.positionAt(change.newEnd),
 				};
 				for (const error of cache.errors) {
 					if (!updateRange(error.range, changeRange)) {
@@ -184,7 +187,7 @@ export function register(context: LanguageServiceContext) {
 			);
 			if (result) {
 				cache.errors = result;
-				cache.snapshot = snapshot;
+				cache.document = document;
 			}
 		}
 	};

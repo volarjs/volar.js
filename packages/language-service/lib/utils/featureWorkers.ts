@@ -1,20 +1,13 @@
-import {
-	type MappedPosition,
-	type Mapper,
-	type SourceScript,
-	SpanMapFeature,
-	SpanMapFidelity,
-	type VirtualCode,
-} from '@volar/language-core';
+import { type MappedPosition, type Mapper, type SpanMapFeature, SpanMapFidelity } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
 import type {
-	EmbeddedDocument,
 	LanguageServiceContext,
 	LanguageServicePlugin,
 	LanguageServicePluginInstance,
 	MappedDocument,
+	SourceScript,
 } from '../types';
 
 export function documentFeatureWorker<T>(
@@ -58,7 +51,7 @@ export async function languageFeatureWorker<T, K>(
 	combineResult?: (results: T[]) => T,
 ) {
 	const embedded = context.getEmbeddedDocument(uri);
-	const sourceScript = embedded?.script ?? context.language.scripts.get(uri);
+	const sourceScript = embedded?.script ?? context.getScript(uri);
 	if (!sourceScript) {
 		return;
 	}
@@ -69,7 +62,7 @@ export async function languageFeatureWorker<T, K>(
 		await docsWorker(embedded, false);
 	}
 	else if (sourceScript.generated) {
-		for (const docs of getEmbeddedDocuments(context, sourceScript, sourceScript.generated.root)) {
+		for (const docs of getEmbeddedDocuments(context, sourceScript)) {
 			if (results.length && !combineResult) {
 				continue;
 			}
@@ -77,7 +70,7 @@ export async function languageFeatureWorker<T, K>(
 		}
 	}
 	else {
-		const document = context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot);
+		const { document } = sourceScript;
 		const params = getRealDocParams();
 
 		for (const [pluginIndex, plugin] of Object.entries(context.plugins)) {
@@ -163,21 +156,10 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 	}
 }
 
-/**
- * The generated documents of a script, each behind those embedded in it. They are all taken at once, as an edit of the
- * source while a plugin is waited for changes the script: the map of a code generated before the edit does not fit it.
- */
-export function getEmbeddedDocuments(
-	context: LanguageServiceContext,
-	sourceScript: SourceScript<URI>,
-	current: VirtualCode,
-): EmbeddedDocument[] {
-	const documents = (current.embeddedCodes ?? []).flatMap(code => getEmbeddedDocuments(context, sourceScript, code));
-	const embeddedDocumentUri = context.encodeEmbeddedDocumentUri(sourceScript.id, current.id);
-	if (!context.disabledEmbeddedDocumentUris.get(embeddedDocumentUri)) {
-		documents.push(context.getEmbeddedDocument(embeddedDocumentUri)!);
-	}
-	return documents;
+/** The generated documents of a script that the service plugins are asked about, each behind those embedded in it. */
+export function getEmbeddedDocuments(context: LanguageServiceContext, { generated }: SourceScript) {
+	return [...generated?.embeddedDocuments.values() ?? []]
+		.filter(({ document }) => !context.disabledEmbeddedDocumentUris.has(document.uri));
 }
 
 /**

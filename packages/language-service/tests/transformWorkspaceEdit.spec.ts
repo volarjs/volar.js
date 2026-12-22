@@ -1,25 +1,12 @@
-import {
-	type IScriptSnapshot,
-	type LanguagePlugin,
-	SpanMapKind,
-	type SpanMapSegment,
-	type VirtualCode,
-} from '@volar/language-core';
+import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap } from '../index';
+import { createLanguageService } from '../index';
 import { transformWorkspaceEdit } from '../lib/utils/transform';
+import { createHost } from './host';
 
 const features = (1 << 20) - 1;
-
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
 
 // The embedded code appends a line that has no source mapping.
 function createVirtualCode(text: string): VirtualCode {
@@ -36,25 +23,24 @@ function createVirtualCode(text: string): VirtualCode {
 	return {
 		id: 'root',
 		languageId: 'test',
-		snapshot: snapshotOf(text),
+		text: text,
 		mappings,
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
-			snapshot: snapshotOf(text + '\ngenerated'),
+			text: text + '\ngenerated',
 			mappings,
 		}],
 	};
 }
 
 const uri = URI.parse('file:///a.test');
-const languagePlugin: LanguagePlugin<URI> = {
-	getLanguageId: () => 'test',
-	createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
+const languagePlugin: LanguagePlugin = {
+	createVirtualCode: (_fileName, text) => createVirtualCode(text),
 };
-const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-language.scripts.set(uri, snapshotOf('source'), 'test');
-const { context } = createLanguageService(language, [], { workspaceFolders: [] });
+const host = createHost(languagePlugin);
+host.set(uri, 'source');
+const { context } = createLanguageService(host, [], { workspaceFolders: [] });
 const embeddedUri = context.encodeEmbeddedDocumentUri(uri, 'inner').toString();
 
 const mappedEdit: vscode.TextEdit = {

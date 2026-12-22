@@ -1,33 +1,15 @@
 import { expect, it } from 'vitest';
-import { createLanguage, type IScriptSnapshot, type LanguagePlugin, SpanMapKind, type SpanMapSegment } from '../index';
-
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
+import { createMapper, SpanMapKind, type SpanMapSegment } from '../index';
 
 function getMap(ranges: [virtualStart: number, originalStart: number][]) {
-	const plugin: LanguagePlugin<string> = {
-		getLanguageId: () => 'test',
-		createVirtualCode: () => ({
-			id: 'template',
-			languageId: 'html',
-			snapshot: snapshotOf('0123456789'),
-			mappings: ranges.map(([virtualStart, originalStart]): SpanMapSegment => ({
-				virtualStart,
-				virtualEnd: virtualStart + 4,
-				originalStart,
-				originalEnd: originalStart + 4,
-				kind: SpanMapKind.Atom,
-			})),
-		}),
-	};
-	const language = createLanguage([plugin], new Map(), () => {});
-	const script = language.scripts.set('/a.test', snapshotOf('01234567'), 'test')!;
-	return language.maps.get(script.generated!.root);
+	const mappings = ranges.map(([virtualStart, originalStart]): SpanMapSegment => ({
+		virtualStart,
+		virtualEnd: virtualStart + 4,
+		originalStart,
+		originalEnd: originalStart + 4,
+		kind: SpanMapKind.Atom,
+	}));
+	return createMapper({ id: 'template', languageId: 'html', text: '0123456789', mappings }, '01234567', '/a.test');
 }
 
 it('takes the mappings of a virtual code in any order', () => {

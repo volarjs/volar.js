@@ -1,5 +1,4 @@
-import type { IScriptSnapshot, VirtualCode } from '@volar/language-core';
-import { createUriMap } from '@volar/language-service';
+import type { SourceScript, VirtualCode } from '@volar/language-service';
 import { URI } from 'vscode-uri';
 import {
 	GetServicePluginsRequest,
@@ -14,8 +13,6 @@ import { getLanguageService } from '../utils/getLanguageService';
 export function register(server: LanguageServerState) {
 	server.onInitialize(() => {
 		const { project } = server;
-		const scriptVersions = createUriMap<number>();
-		const scriptVersionSnapshots = new WeakSet<IScriptSnapshot>();
 
 		server.connection.onRequest(GetVirtualFileRequest.type, async document => {
 			const uri = URI.parse(document.uri);
@@ -23,27 +20,20 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const documentUri = URI.parse(document.uri);
-			const sourceScript = languageService.context.language.scripts.get(documentUri);
-			if (sourceScript?.generated) {
-				return prune(sourceScript.generated.root);
+			const script = languageService.context.getScript(URI.parse(document.uri));
+			if (script?.generated) {
+				return prune(script, script.generated.root);
 			}
 
-			function prune(virtualCode: VirtualCode): GetVirtualFileRequest.VirtualCodeInfo {
-				const uri = languageService!.context.encodeEmbeddedDocumentUri(sourceScript!.id, virtualCode.id);
-				let version = scriptVersions.get(uri) ?? 0;
-				if (!scriptVersionSnapshots.has(virtualCode.snapshot)) {
-					version++;
-					scriptVersions.set(uri, version);
-					scriptVersionSnapshots.add(virtualCode.snapshot);
-				}
+			function prune(script: SourceScript, virtualCode: VirtualCode): GetVirtualFileRequest.VirtualCodeInfo {
+				const { document } = script.generated!.embeddedDocuments.get(virtualCode.id)!;
 				return {
-					fileUri: sourceScript!.id.toString(),
+					fileUri: script.document.uri,
 					virtualCodeId: virtualCode.id,
 					languageId: virtualCode.languageId,
-					embeddedCodes: virtualCode.embeddedCodes?.map(prune) || [],
-					version,
-					disabled: languageService!.context.disabledEmbeddedDocumentUris.has(uri),
+					embeddedCodes: virtualCode.embeddedCodes?.map(code => prune(script, code)) || [],
+					version: document.version,
+					disabled: languageService!.context.disabledEmbeddedDocumentUris.has(document.uri),
 				};
 			}
 		});
@@ -53,12 +43,11 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const sourceScript = languageService.context.language.scripts.get(URI.parse(params.fileUri));
-			const virtualCode = sourceScript?.generated?.embeddedCodes.get(params.virtualCodeId);
-			if (virtualCode) {
+			const embedded = languageService.context.getScript(uri)?.generated?.embeddedDocuments.get(params.virtualCodeId);
+			if (embedded) {
 				return {
-					content: virtualCode.snapshot.getText(0, virtualCode.snapshot.getLength()),
-					mappings: languageService.context.language.maps.get(virtualCode).segments,
+					content: embedded.code.text,
+					mappings: embedded.map.segments,
 				};
 			}
 		});
@@ -68,12 +57,9 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const virtualFileUri = languageService.context.encodeEmbeddedDocumentUri(
-				URI.parse(params.fileUri),
-				params.virtualCodeId,
-			);
+			const virtualFileUri = languageService.context.encodeEmbeddedDocumentUri(uri, params.virtualCodeId).toString();
 			if (params.disabled) {
-				languageService.context.disabledEmbeddedDocumentUris.set(virtualFileUri, true);
+				languageService.context.disabledEmbeddedDocumentUris.add(virtualFileUri);
 			}
 			else {
 				languageService.context.disabledEmbeddedDocumentUris.delete(virtualFileUri);

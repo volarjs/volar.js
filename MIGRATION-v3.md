@@ -4,8 +4,8 @@ Volar.js 3 has two goals, and every breaking change below follows from one of th
 
 - Volar.js no longer maintains a TypeScript integration of its own. TypeScript 7.1 reads other languages through
   content mappers (`contentMappers` in `tsconfig.json`); a language that needs type checking ships one.
-- A language plugin describes generated code in the model of those content mappers, so that one code generator can
-  serve both.
+- A language plugin generates code in the model of those content mappers, so that one code generator can serve both: from a
+  file name and a text, without a memory of its own.
 
 This page is for authors of language plugins, service plugins and language servers.
 
@@ -14,7 +14,7 @@ This page is for authors of language plugins, service plugins and language serve
 | Package | Instead |
 |---|---|
 | `@volar/typescript` | a TypeScript 7.1 content mapper |
-| `@volar/kit` | `createLanguage` and `createLanguageService` of `@volar/language-service` |
+| `@volar/kit` | `createLanguageService` of `@volar/language-service` |
 | `@volar/eslint` | none |
 
 ## Mappings
@@ -62,8 +62,8 @@ The callbacks of `CodeInformation` (`shouldReport`, `shouldHighlight`, `shouldRe
 ### Segments do not overlap
 
 As in a content mapper, the segments of one virtual code are disjoint in the generated text and lie inside both texts. Their
-order does not matter. `language.maps.get` throws for others, so every request for the file fails with an error like this,
-and the language server goes on with the other files:
+order does not matter. Reading the map of others throws, so every request for the file fails with an error like this, and the
+language server goes on with the other files:
 
 > Invalid mappings of the virtual code "template" of file:///a.vue: the segment { virtualStart: 3, virtualEnd: 7,
 > originalStart: 4, originalEnd: 8 } overlaps the segment { virtualStart: 0, virtualEnd: 4, … } in the generated text.
@@ -84,7 +84,7 @@ mappings: [verbatim(source.user, generated.user), verbatim(source.name, generate
 
 ### Verbatim segments hold the same text
 
-A `Verbatim` segment whose two texts differ is an error of `language.maps.get` too:
+A `Verbatim` segment whose two texts differ is such an error too:
 
 > Invalid mappings of the virtual code "template" of file:///a.pug: the segment { … } is verbatim, but the generated text has
 > "class" where the source has ".".
@@ -128,9 +128,9 @@ function verbatim(start: number, end: number): SpanMapSegment {
 
 ### Reading a map
 
-A map has the methods and the results of `SpanMap` of `typescript/ast`, so what you know of one is true of the other, and
-`language.mapperFactory = segments => new ts.SpanMap(segments)` works. Volar.js brings its own implementation and does not
-depend on `typescript`.
+A map has the methods and the results of `SpanMap` of `typescript/ast`, so what you know of one is true of the other. Volar.js
+brings its own implementation, `SpanMap` of `@volar/language-core`, and does not depend on `typescript`. `language.mapperFactory`
+is removed.
 
 | `SourceMap` | `SpanMap` |
 |---|---|
@@ -230,60 +230,107 @@ createVirtualCode(id, languageId, snapshot, ctx) {
 
 // after: template.html has a virtual code of its own, which starts with
 //   import type { Component } from './component';
-createVirtualCode(id, languageId, snapshot) {
-	return languageId === 'html' ? generateTemplate(snapshot) : generateComponent(snapshot);
+createVirtualCode(fileName, text) {
+	return fileName.endsWith('.html') ? generateTemplate(text) : generateComponent(text);
 }
 ```
 
-A virtual code is generated again when its own script changes, never because another file did: a generator that has to
+A virtual code is generated again when its own file changes, never because another file did: a generator that has to
 read the content of a second file is not supported.
 
 A service plugin that knows a place in another file returns the URI and the range of that file itself.
 
-`language.maps.forEach` is removed, and `language.maps.get` takes only the virtual code:
+## Language plugins
+
+A language plugin is one pure function, `createVirtualCode`. It gets the name and the text of a file and returns code that it
+never changes afterwards:
 
 ```ts
 // before
-for (const [sourceScript, map] of language.maps.forEach(virtualCode)) { /* ... */ }
-language.maps.get(virtualCode, sourceScript);
+const plugin: LanguagePlugin<URI, MyCode> = {
+	getLanguageId: uri => uri.path.endsWith('.my') ? 'my' : undefined,
+	createVirtualCode(uri, languageId, snapshot) {
+		if (languageId === 'my') {
+			return new MyCode(snapshot);
+		}
+	},
+	updateVirtualCode(uri, code, snapshot) {
+		code.update(snapshot);
+		return code;
+	},
+};
 
 // after
-const sourceScript = language.scripts.fromVirtualCode(virtualCode);
-const map = language.maps.get(virtualCode);
+const plugin: LanguagePlugin<MyCode> = {
+	createVirtualCode: (fileName, text, old) => new MyCode(fileName, text, old),
+};
 ```
 
-## Language plugins
-
-- `LanguagePlugin.typescript` is gone with `@volar/typescript`.
-- `LanguagePlugin.isAssociatedFileOnly` and `SourceScript.associatedOnly` are removed. They kept such a file out of
-  the TypeScript program of Volar's TypeScript plugin. Return `undefined` from `createVirtualCode` for a file that has
-  no generated code of its own.
-- `LanguagePlugin.extensions` is removed. The host says which plugins may map a file, with the fourth argument of
-  `language.scripts.set`. That argument now counts for `getLanguageId` too, and stays in force when the language ID of the
-  file changes; before, all plugins were asked in both cases.
-
-  ```ts
-  // before
-  const language = createLanguage([{ ...vue, extensions: ['.vue'] }, { ...vitePress, extensions: ['.vue.md'] }], scripts, sync);
-  language.scripts.set(uri, snapshot, languageId);
-
-  // after
-  const language = createLanguage([vue, vitePress], scripts, sync);
-  const plugins = uri.path.endsWith('.vue.md') ? [vitePress] : uri.path.endsWith('.vue') ? [vue] : [];
-  language.scripts.set(uri, snapshot, languageId, plugins);
-  ```
-
-  Where Volar.js calls `scripts.set` for you (`createSimpleProject`, `createSimpleWorkerLanguageService`), all plugins are
-  asked: return `undefined` from `createVirtualCode` for a file that is not for the plugin.
-- `language.scripts.set` returns `undefined` only if the file has no language ID. It also did so for changed content when the script
-  had no generated code, or when its plugin gave no virtual code for the new content. A changed script without generated code
-  is now handled as a new one: the plugins are asked again. If a plugin throws, nothing is stored, and the next call asks it again;
-  before, the script stayed without generated code, or with the one of the old content.
-- `createVirtualCode` and `updateVirtualCode` no longer receive a `CodegenContext`; see
-  [One source per virtual code](#one-source-per-virtual-code).
+- **A request works with one version of a file.** `updateVirtualCode` changed the code that a waiting request still read, so an
+  edit during the request gave it places of another text. There is no `updateVirtualCode` now, and `old` takes its place: a
+  result for an earlier text of the file, to take parts over from that did not change. It is an optimization only. Return what
+  you would return without it, leave `old` as it is, and do not refer to it from the result. A plugin that does not need it
+  leaves the parameter out.
+- **The first parameter is a file name**, a string with slashes, no longer the script ID. A document that is not a file has a name
+  that begins with `^/`, such as `^/untitled/ts-nul-authority/Untitled-1`. `getFileName(uri)` of `@volar/language-service` gives
+  the name of a URI.
+- **The host decides which files a plugin gets**, as `contentMappers` in `tsconfig.json` does for TypeScript. `getLanguageId` and
+  `extensions` are removed, the plugin is not told the language ID, and it always returns a code. A plugin for two languages
+  becomes two plugins. See [`createLanguageService`](#createlanguageservice).
+- **Texts are strings.** `VirtualCode.snapshot` is now `VirtualCode.text`, and `IScriptSnapshot` is removed. A plugin that read
+  `getChangeRange` compares `text` with the text of `old`.
+- `disposeVirtualCode` is removed: a plugin keeps nothing for a file.
+- `typescript`, `isAssociatedFileOnly` and the `CodegenContext` are removed, the first two with `@volar/typescript`. For the last,
+  see [One source per virtual code](#one-source-per-virtual-code).
 
 ## `createLanguageService`
 
+- `createLanguage` is removed, and so are `Language`, `sync`, `language.scripts` and `language.maps`. The first argument of
+  `createLanguageService` is now the host, which owns the documents and says which plugin each of them is for:
+
+  ```ts
+  // before
+  const language = createLanguage([vue, vitePress], createUriMap(), uri => {
+  	const document = documents.get(uri.toString());
+  	if (document) {
+  		language.scripts.set(uri, toSnapshot(document), document.languageId);
+  	}
+  	else {
+  		language.scripts.delete(uri);
+  	}
+  });
+  createLanguageService(language, servicePlugins, env);
+
+  // after
+  createLanguageService(
+  	{
+  		getDocument: uri => documents.get(uri.toString()),
+  		getLanguagePlugin: ({ uri, languageId }) =>
+  			languageId === 'vue' ? vue : languageId === 'markdown' && uri.endsWith('.vue.md') ? vitePress : undefined,
+  	},
+  	servicePlugins,
+  	env,
+  );
+  ```
+
+  A `TextDocument` is such a document. It may change in place, and there is nothing to report: a request reads it once. Return the
+  same object as long as the document is open. The last version is kept with it, and goes when the host drops it.
+- A service plugin reads files and generated documents with two functions of its context:
+
+  | Before | After |
+  |---|---|
+  | `context.language.scripts.get(uri)` | `context.getScript(uri)` |
+  | `script.id`, `script.languageId`, `script.snapshot` | `script.uri`, `script.document` |
+  | `context.documents.get(uri, languageId, snapshot)` | the `document` and `source` of the results |
+  | `context.decodeEmbeddedDocumentUri(URI.parse(document.uri))`, `script.generated.embeddedCodes.get(id)`, `context.language.maps.get(code)` | `context.getEmbeddedDocument(document)`, which has `script`, `code`, `source` and `map` |
+  | `script.generated.embeddedCodes` | `script.generated.embeddedDocuments` |
+
+  Give `getEmbeddedDocument` the document that your plugin was asked about, not its URI: then the result belongs to the text of
+  that document also if the user typed since. With a URI you get the version of now.
+
+  A script and its code are never changed, so what you keep for one, for example in a `WeakMap`, stays true.
+- `context.disabledEmbeddedDocumentUris` is a `Set` of the URIs as strings.
+- `FileMap` of `@volar/language-core` and `stringToSnapshot` are removed.
 - The fourth parameter `project`, `LanguageServiceContext.project` and the type `ProjectContext` are removed. Volar.js' own
   TypeScript project was their producer, and `volar-service-typescript` its reader: that package and
   `volar-service-typescript-twoslash-queries` stay on version 0.0.x, for Volar.js 2.4.
@@ -307,13 +354,14 @@ const map = language.maps.get(virtualCode);
   	capabilities: { hoverProvider: true },
   	create: () => ({ provideHover: document => myLang.hover(document) }),
   });
-  createLanguageService(language, [createPlugin(myLang)], env);
+  createLanguageService(host, [createPlugin(myLang)], env);
   ```
 
   Plugins that do not know each other share it as before with `provide` and `context.inject`: one plugin of the language service
   provides `myLang/project`, and the others inject it.
-- `getSourceRange`, `getSourcePosition`, `getGeneratedRanges`, `getGeneratedPositions`, `DocumentsAndMap` and `stringToSnapshot`
+- `getSourceRange`, `getSourcePosition`, `getGeneratedRanges`, `getGeneratedPositions` and `MappedDocument`
   are exports of `@volar/language-service`. Import them from there, not from `@volar/language-service/lib/utils/…`.
+  `MappedDocument` is an object `{ source, document, map }`; it was the tuple `DocumentsAndMap`.
 - A declaration, type definition or implementation in generated code that has no place in the source no longer gives a link
   into the generated document, which an editor cannot open. As for a definition, the link goes to the start of the file, or is
   left out if that is the file of the request.
@@ -323,16 +371,19 @@ const map = language.maps.get(virtualCode);
 - `getDefinition` and its siblings, and `getReferences`, return `undefined` if no service plugin has an answer, as the other
   requests do. They returned an empty array.
 
-## `createLanguage`
-
-- The `sync` callback receives only the script id, and `language.scripts.get` takes only the script id. The removed
-  parameters `includeFsFiles` and `shouldRegister` told Volar's TypeScript project whether to read the file system and
-  to add a root file. Whether an unopened file is read from disk is decided in your `sync`.
-- The fourth parameter `onAssociationDirty` is removed.
-
 ## `@volar/language-server`
 
-- `createTypeScriptProject`, `loadTsdkByPath` and `loadTsdkByUrl` are removed; `createSimpleProject` stays.
+- `createTypeScriptProject`, `loadTsdkByPath` and `loadTsdkByUrl` are removed.
+- `createSimpleProject` takes the function that chooses the plugin of a document, instead of a list of plugins that are all asked:
+
+  ```ts
+  // before
+  createSimpleProject([vue]);
+
+  // after
+  createSimpleProject(({ languageId }) => languageId === 'vue' ? vue : undefined);
+  ```
+- `server.documents` gives plain `TextDocument` objects, without `getSnapshot`.
 - `GetMatchTsConfigRequest` and `ReloadProjectNotification` are removed from the protocol.
 
 ## `@volar/vscode`
@@ -344,5 +395,20 @@ const map = language.maps.get(virtualCode);
 
 ## `@volar/monaco`
 
-- `createTypeScriptWorkerLanguageService` is removed; `createSimpleWorkerLanguageService` stays, without its option `setup`. What
-  `setup` received as `language` is `languageService.context.language` of the result.
+- `createTypeScriptWorkerLanguageService` is removed; `createSimpleWorkerLanguageService` stays, without its option `setup`.
+- `createSimpleWorkerLanguageService` takes `getLanguageId` and `getLanguagePlugin` instead of `languagePlugins`. Monaco does not tell a
+  worker the language of a model, so name it, also for the models without a plugin:
+
+  ```ts
+  // before
+  createSimpleWorkerLanguageService({ workerContext, env, languagePlugins: [vue], languageServicePlugins });
+
+  // after
+  createSimpleWorkerLanguageService({
+  	workerContext,
+  	env,
+  	getLanguageId: uri => uri.path.endsWith('.vue') ? 'vue' : 'plaintext',
+  	getLanguagePlugin: ({ languageId }) => languageId === 'vue' ? vue : undefined,
+  	languageServicePlugins,
+  });
+  ```

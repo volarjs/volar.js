@@ -3,8 +3,8 @@ import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
-import { stringToSnapshot } from '../lib/utils/common';
+import { createLanguageService, type LanguageServicePlugin } from '../index';
+import { createHost } from './host';
 
 const uri = URI.parse('file:///a.test');
 
@@ -18,12 +18,11 @@ async function select(
 	const source = marked.replaceAll('|', '');
 	const sourceDocument = TextDocument.create(uri.toString(), 'test', 0, source);
 	const cursors = marked.split('|').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('').length);
-	const languagePlugin: LanguagePlugin<URI> = {
-		getLanguageId: () => 'test',
+	const languagePlugin: LanguagePlugin = {
 		createVirtualCode: () => ({
 			id: 'root',
 			languageId: 'generated',
-			snapshot: stringToSnapshot(generated),
+			text: generated,
 			mappings: segments.map(([virtualStart, originalStart, length, originalLength]): SpanMapSegment => ({
 				virtualStart,
 				virtualEnd: virtualStart + length,
@@ -49,9 +48,9 @@ async function select(
 				),
 		}),
 	}));
-	const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-	language.scripts.set(uri, stringToSnapshot(source), 'test');
-	const service = createLanguageService(language, servicePlugins, { workspaceFolders: [] });
+	const host = createHost(languagePlugin);
+	host.set(uri, source);
+	const service = createLanguageService(host, servicePlugins, { workspaceFolders: [] });
 	const result = await service.getSelectionRanges(uri, cursors.map(cursor => sourceDocument.positionAt(cursor)));
 	return result?.map(first => {
 		const texts: string[] = [];

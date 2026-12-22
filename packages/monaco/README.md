@@ -35,9 +35,8 @@ self.onmessage = () => {
 		return createSimpleWorkerLanguageService({
 			workerContext: ctx,
 			env,
-			languagePlugins: [
-				// ...
-			],
+			getLanguageId: uri => uri.path.endsWith('.my') ? 'my' : 'plaintext',
+			getLanguagePlugin: ({ languageId }) => languageId === 'my' ? myLanguagePlugin : undefined,
 			languageServicePlugins: [
 				// ...
 			],

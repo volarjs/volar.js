@@ -1,6 +1,6 @@
-import { type IScriptSnapshot, type Language, SpanMapFeature } from '@volar/language-core';
+import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
-import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import * as autoInsert from './features/provideAutoInsertSnippet';
 import * as hierarchy from './features/provideCallHierarchyItems';
@@ -38,61 +38,48 @@ import * as completionResolve from './features/resolveCompletionItem';
 import * as documentLinkResolve from './features/resolveDocumentLink';
 import * as inlayHintResolve from './features/resolveInlayHint';
 import * as workspaceSymbolResolve from './features/resolveWorkspaceSymbol';
-import type { LanguageServiceContext, LanguageServiceEnvironment, LanguageServicePlugin } from './types';
+import { createSourceScript, getEmbeddedDocumentOf } from './sourceScript';
+import type {
+	EmbeddedDocument,
+	HostDocument,
+	LanguageServiceContext,
+	LanguageServiceEnvironment,
+	LanguageServiceHost,
+	LanguageServicePlugin,
+	SourceScript,
+} from './types';
 import { NoneCancellationToken } from './utils/cancellation';
-import { createUriMap, type UriMap } from './utils/uriMap';
+import { decodeEmbeddedDocumentUri, encodeEmbeddedDocumentUri } from './utils/embeddedDocumentUri';
+import { createUriMap } from './utils/uriMap';
 
 export type LanguageService = ReturnType<typeof createLanguageServiceBase>;
 
-export const embeddedContentScheme = 'volar-embedded-content';
-
 export function createLanguageService(
-	language: Language<URI>,
+	host: LanguageServiceHost,
 	plugins: LanguageServicePlugin[],
 	env: LanguageServiceEnvironment,
 ) {
-	const documentVersions = createUriMap<number>();
-	const snapshot2Doc = new WeakMap<IScriptSnapshot, UriMap<TextDocument>>();
+	const scripts = new WeakMap<HostDocument, SourceScript>();
 	const context: LanguageServiceContext = {
-		language,
-		getEmbeddedDocument(uri) {
-			const decoded = decodeEmbeddedDocumentUri(uri);
-			const script = decoded && language.scripts.get(decoded[0]);
-			const code = decoded && script?.generated?.embeddedCodes.get(decoded[1]);
-			if (!script || !code) {
+		getScript(uri) {
+			const document = host.getDocument(uri);
+			if (!document) {
 				return;
 			}
-			return {
-				script,
-				code,
-				source: context.documents.get(script.id, script.languageId, script.snapshot),
-				document: context.documents.get(uri, code.languageId, code.snapshot),
-				map: language.maps.get(code),
-			};
+			const script = createSourceScript(
+				uri,
+				document.languageId,
+				document.getText(),
+				host.getLanguagePlugin(document),
+				scripts.get(document),
+			);
+			scripts.set(document, script);
+			return script;
+		},
+		getEmbeddedDocument(document) {
+			return findEmbeddedDocument(context, document);
 		},
 		getLanguageService: () => langaugeService,
-		documents: {
-			get(uri, languageId, snapshot) {
-				if (!snapshot2Doc.has(snapshot)) {
-					snapshot2Doc.set(snapshot, createUriMap());
-				}
-				const map = snapshot2Doc.get(snapshot)!;
-				if (!map.has(uri)) {
-					const version = documentVersions.get(uri) ?? 0;
-					documentVersions.set(uri, version + 1);
-					map.set(
-						uri,
-						TextDocument.create(
-							uri.toString(),
-							languageId,
-							version,
-							snapshot.getText(0, snapshot.getLength()),
-						),
-					);
-				}
-				return map.get(uri)!;
-			},
-		},
 		env,
 		inject: (key, ...args) => {
 			for (const plugin of context.plugins) {
@@ -158,7 +145,7 @@ export function createLanguageService(
 				},
 			},
 		},
-		disabledEmbeddedDocumentUris: createUriMap(),
+		disabledEmbeddedDocumentUris: new Set(),
 		disabledServicePlugins: new WeakSet(),
 		decodeEmbeddedDocumentUri,
 		encodeEmbeddedDocumentUri,
@@ -170,31 +157,6 @@ export function createLanguageService(
 	return langaugeService;
 }
 
-export function decodeEmbeddedDocumentUri(maybeEmbeddedContentUri: URI): [
-	documentUri: URI,
-	embeddedCodeId: string,
-] | undefined {
-	if (maybeEmbeddedContentUri.scheme === embeddedContentScheme) {
-		const embeddedCodeId = decodeURIComponent(maybeEmbeddedContentUri.authority);
-		const documentUri = decodeURIComponent(maybeEmbeddedContentUri.path.substring(1));
-		return [
-			URI.parse(documentUri),
-			embeddedCodeId,
-		];
-	}
-}
-
-export function encodeEmbeddedDocumentUri(documentUri: URI, embeddedContentId: string): URI {
-	if (embeddedContentId !== embeddedContentId.toLowerCase()) {
-		console.error(`embeddedContentId must be lowercase: ${embeddedContentId}`);
-	}
-	return URI.from({
-		scheme: embeddedContentScheme,
-		authority: encodeURIComponent(embeddedContentId),
-		path: '/' + encodeURIComponent(documentUri.toString()),
-	});
-}
-
 function createLanguageServiceBase(
 	plugins: LanguageServicePlugin[],
 	context: LanguageServiceContext,
@@ -202,6 +164,8 @@ function createLanguageServiceBase(
 	const tokenModifiers = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenModifiers ?? [])
 		.flat();
 	const tokenTypes = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenTypes ?? []).flat();
+	const completionState = completions.createState();
+	const diagnosticsState = diagnostics.createState(context);
 	return {
 		semanticTokenLegend: {
 			tokenModifiers: [...new Set(tokenModifiers)],
@@ -231,49 +195,94 @@ function createLanguageServiceBase(
 			}
 		},
 
-		getDocumentFormattingEdits: format.register(context),
-		getFoldingRanges: foldingRanges.register(context),
-		getSelectionRanges: selectionRanges.register(context),
-		getLinkedEditingRanges: linkedEditing.register(context),
-		getDocumentSymbols: documentSymbols.register(context),
-		getDocumentColors: documentColors.register(context),
-		getColorPresentations: colorPresentations.register(context),
-		getDiagnostics: diagnostics.register(context),
-		getWorkspaceDiagnostics: workspaceDiagnostics.register(context),
-		getReferences: references.register(context),
-		getFileReferences: fileReferences.register(context),
-		getDeclaration: definition.register(context, 'provideDeclaration', SpanMapFeature.Definition),
-		getDefinition: definition.register(context, 'provideDefinition', SpanMapFeature.Definition),
-		getTypeDefinition: definition.register(context, 'provideTypeDefinition', SpanMapFeature.TypeDefinition),
-		getImplementations: definition.register(context, 'provideImplementation', SpanMapFeature.Implementation),
-		getRenameRange: renamePrepare.register(context),
-		getRenameEdits: rename.register(context),
-		getFileRenameEdits: fileRename.register(context),
-		getSemanticTokens: semanticTokens.register(context),
-		getHover: hover.register(context),
-		getCompletionItems: completions.register(context),
-		getCodeActions: codeActions.register(context),
-		getSignatureHelp: signatureHelp.register(context),
-		getCodeLenses: codeLens.register(context),
-		getDocumentHighlights: documentHighlight.register(context),
-		getDocumentLinks: documentLink.register(context),
-		getWorkspaceSymbols: workspaceSymbol.register(context),
-		getAutoInsertSnippet: autoInsert.register(context),
-		getDocumentDropEdits: documentDrop.register(context),
-		getInlayHints: inlayHints.register(context),
-		getMoniker: moniker.register(context),
-		getInlineValue: inlineValue.register(context),
+		getDocumentFormattingEdits: perRequest(format.register),
+		getFoldingRanges: perRequest(foldingRanges.register),
+		getSelectionRanges: perRequest(selectionRanges.register),
+		getLinkedEditingRanges: perRequest(linkedEditing.register),
+		getDocumentSymbols: perRequest(documentSymbols.register),
+		getDocumentColors: perRequest(documentColors.register),
+		getColorPresentations: perRequest(colorPresentations.register),
+		getDiagnostics: perRequest(context => diagnostics.register(context, diagnosticsState)),
+		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
+		getReferences: perRequest(references.register),
+		getFileReferences: perRequest(fileReferences.register),
+		getDeclaration: perRequest(context =>
+			definition.register(context, 'provideDeclaration', SpanMapFeature.Definition)
+		),
+		getDefinition: perRequest(context => definition.register(context, 'provideDefinition', SpanMapFeature.Definition)),
+		getTypeDefinition: perRequest(context =>
+			definition.register(context, 'provideTypeDefinition', SpanMapFeature.TypeDefinition)
+		),
+		getImplementations: perRequest(context =>
+			definition.register(context, 'provideImplementation', SpanMapFeature.Implementation)
+		),
+		getRenameRange: perRequest(renamePrepare.register),
+		getRenameEdits: perRequest(rename.register),
+		getFileRenameEdits: perRequest(fileRename.register),
+		getSemanticTokens: perRequest(semanticTokens.register),
+		getHover: perRequest(hover.register),
+		getCompletionItems: perRequest(context => completions.register(context, completionState)),
+		getCodeActions: perRequest(codeActions.register),
+		getSignatureHelp: perRequest(signatureHelp.register),
+		getCodeLenses: perRequest(codeLens.register),
+		getDocumentHighlights: perRequest(documentHighlight.register),
+		getDocumentLinks: perRequest(documentLink.register),
+		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
+		getAutoInsertSnippet: perRequest(autoInsert.register),
+		getDocumentDropEdits: perRequest(documentDrop.register),
+		getInlayHints: perRequest(inlayHints.register),
+		getMoniker: perRequest(moniker.register),
+		getInlineValue: perRequest(inlineValue.register),
 
-		resolveCodeAction: codeActionResolve.register(context),
-		resolveCompletionItem: completionResolve.register(context),
-		resolveCodeLens: codeLensResolve.register(context),
-		resolveDocumentLink: documentLinkResolve.register(context),
-		resolveInlayHint: inlayHintResolve.register(context),
-		resolveWorkspaceSymbol: workspaceSymbolResolve.register(context),
+		resolveCodeAction: perRequest(codeActionResolve.register),
+		resolveCompletionItem: perRequest(completionResolve.register),
+		resolveCodeLens: perRequest(codeLensResolve.register),
+		resolveDocumentLink: perRequest(documentLinkResolve.register),
+		resolveInlayHint: perRequest(inlayHintResolve.register),
+		resolveWorkspaceSymbol: perRequest(workspaceSymbolResolve.register),
 
-		...hierarchy.register(context),
+		getCallHierarchyItems: perRequest(context => hierarchy.register(context).getCallHierarchyItems),
+		getTypeHierarchyItems: perRequest(context => hierarchy.register(context).getTypeHierarchyItems),
+		getCallHierarchyIncomingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyIncomingCalls),
+		getCallHierarchyOutgoingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyOutgoingCalls),
+		getTypeHierarchySupertypes: perRequest(context => hierarchy.register(context).getTypeHierarchySupertypes),
+		getTypeHierarchySubtypes: perRequest(context => hierarchy.register(context).getTypeHierarchySubtypes),
 
 		dispose: () => context.plugins.forEach(plugin => plugin[1].dispose?.()),
 		context,
 	};
+
+	// A request reads a document once, however long it waits for the plugins: they answer for the version that they were given,
+	// which only the code of that version maps back.
+	function perRequest<Args extends unknown[], Result>(
+		register: (context: LanguageServiceContext) => (...args: Args) => Result,
+	) {
+		return (...args: Args) => {
+			const scripts = createUriMap<SourceScript | undefined>(true);
+			const requestContext: LanguageServiceContext = {
+				...context,
+				getScript(uri) {
+					if (!scripts.has(uri)) {
+						scripts.set(uri, context.getScript(uri));
+					}
+					return scripts.get(uri);
+				},
+				getEmbeddedDocument(document) {
+					return findEmbeddedDocument(requestContext, document);
+				},
+			};
+			return register(requestContext)(...args);
+		};
+	}
+}
+
+function findEmbeddedDocument(
+	{ getScript }: Pick<LanguageServiceContext, 'getScript'>,
+	document: TextDocument | URI,
+): EmbeddedDocument | undefined {
+	if (!URI.isUri(document)) {
+		return getEmbeddedDocumentOf(document);
+	}
+	const decoded = decodeEmbeddedDocumentUri(document);
+	return decoded && getScript(decoded[0])?.generated?.embeddedDocuments.get(decoded[1]);
 }

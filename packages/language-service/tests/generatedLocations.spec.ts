@@ -1,21 +1,10 @@
-import {
-	type IScriptSnapshot,
-	type LanguagePlugin,
-	SpanMapFeature,
-	SpanMapKind,
-	type SpanMapSegment,
-} from '@volar/language-core';
+import { type LanguagePlugin, SpanMapFeature, SpanMapKind, type SpanMapSegment } from '@volar/language-core';
 import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
-import {
-	createLanguage,
-	createLanguageService,
-	createUriMap,
-	encodeEmbeddedDocumentUri,
-	type LanguageServicePlugin,
-} from '../index';
+import { createLanguageService, encodeEmbeddedDocumentUri, type LanguageServicePlugin } from '../index';
 import { NoneCancellationToken } from '../lib/utils/cancellation';
+import { createHost } from './host';
 
 // Every result of the service plugin points at `count` in the generated code; the caller has to get it at `count`
 // in the source.
@@ -29,14 +18,6 @@ function rangeOf(text: string): vscode.Range {
 	return { start: { line: 0, character: start }, end: { line: 0, character: start + 'count'.length } };
 }
 
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
-
 const mapping: SpanMapSegment = {
 	originalStart: sourceRange.start.character,
 	originalEnd: sourceRange.end.character,
@@ -46,26 +27,25 @@ const mapping: SpanMapSegment = {
 	features: SpanMapFeature.All,
 };
 
-const languagePlugin: LanguagePlugin<URI> = {
-	getLanguageId: () => 'test',
+const languagePlugin: LanguagePlugin = {
 	createVirtualCode: () => ({
 		id: 'root',
 		languageId: 'generated',
-		snapshot: snapshotOf(virtual),
+		text: virtual,
 		mappings: [mapping],
 	}),
 };
 
 const uri = URI.parse('file:///a.test');
-const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-language.scripts.set(uri, snapshotOf(source), 'test');
+const host = createHost(languagePlugin);
+host.set(uri, source);
 
 function createService(
 	capabilities: LanguageServicePlugin['capabilities'],
 	instance: (generatedUri: string) => ReturnType<LanguageServicePlugin['create']>,
 ) {
 	return createLanguageService(
-		language,
+		host,
 		[{
 			capabilities,
 			create: context => instance(context.encodeEmbeddedDocumentUri(uri, 'root').toString()),
@@ -160,7 +140,7 @@ it.each(
 	] as const,
 )('%s has no link into generated code', async (request, capability, provide) => {
 	const other = URI.parse('file:///b.test');
-	language.scripts.set(other, snapshotOf(source), 'test');
+	host.set(other, source);
 	const unmapped = { start: { line: 0, character: 3 }, end: { line: 0, character: 12 } };
 	const getTargets = async (targetUri: URI) => {
 		const service = createService({ [capability]: true }, () => ({

@@ -1,26 +1,12 @@
-import {
-	type IScriptSnapshot,
-	type LanguagePlugin,
-	SpanMapKind,
-	type SpanMapSegment,
-	type VirtualCode,
-} from '@volar/language-core';
+import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, type LanguageServicePlugin } from '../index';
+import { createHost } from './host';
 
 const features = (1 << 20) - 1;
 
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
-
 function createVirtualCode(text: string): VirtualCode {
-	const snapshot = snapshotOf(text);
 	const mappings: SpanMapSegment[] = [
 		{
 			virtualStart: 0,
@@ -34,12 +20,12 @@ function createVirtualCode(text: string): VirtualCode {
 	return {
 		id: 'root',
 		languageId: 'test',
-		snapshot,
+		text,
 		mappings,
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
-			snapshot,
+			text,
 			mappings,
 		}],
 	};
@@ -49,9 +35,8 @@ describe(`Test resolveCodeAction()`, () => {
 	it(`does not report Volar's internal document counter as the edit's document version`, async () => {
 		const uri = URI.parse('file:///a.test');
 
-		const languagePlugin: LanguagePlugin<URI> = {
-			getLanguageId: () => 'test',
-			createVirtualCode: (_id, _languageId, snapshot) => createVirtualCode(snapshot.getText(0, snapshot.getLength())),
+		const languagePlugin: LanguagePlugin = {
+			createVirtualCode: (_fileName, text) => createVirtualCode(text),
 		};
 		const servicePlugin: LanguageServicePlugin = {
 			capabilities: { codeActionProvider: { resolveProvider: true } },
@@ -81,8 +66,8 @@ describe(`Test resolveCodeAction()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
+		const host = createHost(languagePlugin);
+		const service = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
 
 		// Every edit to the file makes Volar hand out a fresh internal document, whose
 		// version counts up from 0 and has nothing to do with the version the client
@@ -90,7 +75,7 @@ describe(`Test resolveCodeAction()`, () => {
 		let text = 'a';
 		for (let i = 0; i < 3; i++) {
 			text += 'a';
-			language.scripts.set(uri, snapshotOf(text), 'test');
+			host.set(uri, text);
 			await service.getCodeActions(uri, {
 				start: { line: 0, character: 0 },
 				end: { line: 0, character: 1 },

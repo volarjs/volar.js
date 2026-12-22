@@ -1,4 +1,3 @@
-import type { IScriptSnapshot } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 
 export function isInsideRange(parent: vscode.Range, child: vscode.Range) {
@@ -24,12 +23,20 @@ export function isEqualRange(a: vscode.Range, b: vscode.Range) {
 		&& a.end.character === b.end.character;
 }
 
-export function stringToSnapshot(str: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => str.substring(start, end),
-		getLength: () => str.length,
-		getChangeRange: () => undefined,
-	};
+/** What an edit from `oldText` to `newText` replaced: the text between their common start and their common end. */
+export function getTextChange(oldText: string, newText: string) {
+	const shorter = Math.min(oldText.length, newText.length);
+	let start = 0;
+	while (start < shorter && oldText.charCodeAt(start) === newText.charCodeAt(start)) {
+		start++;
+	}
+	let oldEnd = oldText.length;
+	let newEnd = newText.length;
+	while (oldEnd > start && newEnd > start && oldText.charCodeAt(oldEnd - 1) === newText.charCodeAt(newEnd - 1)) {
+		oldEnd--;
+		newEnd--;
+	}
+	return { start, oldEnd, newEnd };
 }
 
 export function sleep(ms: number) {

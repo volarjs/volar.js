@@ -1,15 +1,10 @@
-import {
-	type IScriptSnapshot,
-	type LanguagePlugin,
-	SpanMapFeature,
-	SpanMapKind,
-	type SpanMapSegment,
-} from '@volar/language-core';
+import { type LanguagePlugin, SpanMapFeature, SpanMapKind, type SpanMapSegment } from '@volar/language-core';
 import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, type LanguageServicePlugin } from '../index';
+import { createHost } from './host';
 
 // A name declared once in the source is two symbols in the generated code: the variable, and the property through
 // which the template reads it. The source declaration maps to the declarations of both.
@@ -34,24 +29,15 @@ function segment(originalStart: number, virtualStart: number): SpanMapSegment {
 	};
 }
 
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
-
 function rangeAt(start: number): vscode.Range {
 	return { start: { line: 0, character: start }, end: { line: 0, character: start + 'count'.length } };
 }
 
-const languagePlugin: LanguagePlugin<URI> = {
-	getLanguageId: () => 'test',
+const languagePlugin: LanguagePlugin = {
 	createVirtualCode: () => ({
 		id: 'root',
 		languageId: 'generated',
-		snapshot: snapshotOf(virtual),
+		text: virtual,
 		mappings: [
 			segment(sourceDeclaration, variable),
 			segment(sourceDeclaration, property),
@@ -94,9 +80,9 @@ const servicePlugin: LanguageServicePlugin = {
 };
 
 const uri = URI.parse('file:///a.test');
-const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-language.scripts.set(uri, snapshotOf(source), 'test');
-const languageService = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
+const host = createHost(languagePlugin);
+host.set(uri, source);
+const languageService = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
 
 function startsOf(ranges: vscode.Range[] | undefined) {
 	return ranges?.map(range => range.start.character).sort((a, b) => a - b);
