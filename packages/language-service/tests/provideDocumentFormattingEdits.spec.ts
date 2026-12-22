@@ -209,4 +209,222 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			},
 		);
 	});
+
+	describe('codes in codes, `<a>{ code }</a>`', () => {
+		type Edit = [start: number, end: number, newText: string];
+
+		// each `<a>` holds a code `a`, which is generated between braces; of a code `x`, only the first character is formatted
+		const createCodes = (text: string, start: number, end: number): VirtualCode[] =>
+			[...text.slice(start, end).matchAll(/<(\w)>(.*?)(?:<\/\1>|$)/gs)].map(({ index, 1: id, 2: content }) => {
+				const originalStart = start + index + `<${id}>`.length;
+				const createSegment = (start: number, end: number, features: SpanMapFeature): SpanMapSegment => ({
+					virtualStart: 1 + start,
+					virtualEnd: 1 + end,
+					originalStart: originalStart + start,
+					originalEnd: originalStart + end,
+					kind: SpanMapKind.Verbatim,
+					features,
+				});
+				return {
+					id,
+					languageId: id,
+					text: `{${content}}`,
+					mappings: id === 'x'
+						? [createSegment(0, 1, SpanMapFeature.All), createSegment(1, content.length, SpanMapFeature.Hover)]
+						: [createSegment(0, content.length, SpanMapFeature.All)],
+					embeddedCodes: createCodes(text, originalStart, originalStart + content.length),
+				};
+			});
+
+		// what each formatter is asked for, if some make edits: `[` and `]` are the ends of a range, `|` is a position
+		const getAsked = async (marked: string, edits: Record<string, Edit[]> = {}) => {
+			const uri = URI.parse('file:///a.vfile');
+			const text = marked.replace(/[[\]|]/g, '');
+			const asked: string[] = [];
+			const host = createHost({
+				createVirtualCode: (_fileName, text) => ({
+					id: 'root',
+					languageId: 'root',
+					text,
+					mappings: [{
+						virtualStart: 0,
+						virtualEnd: text.length,
+						originalStart: 0,
+						originalEnd: text.length,
+						kind: SpanMapKind.Verbatim,
+					}],
+					embeddedCodes: createCodes(text, 0, text.length),
+				}),
+			});
+			const getEdits = (document: TextDocument) =>
+				edits[document.languageId]?.map(([start, end, newText]) => ({
+					range: { start: document.positionAt(start), end: document.positionAt(end) },
+					newText,
+				}));
+			const service = createLanguageService(host, [{
+				capabilities: {
+					documentFormattingProvider: true,
+					documentOnTypeFormattingProvider: { triggerCharacters: [';', '>', '\n'] },
+				},
+				create: () => ({
+					provideDocumentFormattingEdits(document, { start, end }) {
+						const text = document.getText();
+						const range = document.getText({ start, end });
+						const offset = document.offsetAt(start);
+						asked.push(
+							`${document.languageId}: ${text.slice(0, offset)}[${range}]${text.slice(offset + range.length)}`,
+						);
+						return getEdits(document);
+					},
+					provideOnTypeFormattingEdits(document, position) {
+						const offset = document.offsetAt(position);
+						const text = document.getText();
+						asked.push(`${document.languageId}: ${text.slice(0, offset)}|${text.slice(offset)}`);
+						return getEdits(document);
+					},
+				}),
+			}], { workspaceFolders: [] });
+			host.set(uri, text);
+			const { document } = service.context.getScript(uri)!;
+			const cursor = marked.indexOf('|');
+			await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: true },
+				marked.includes('[')
+					? { start: document.positionAt(marked.indexOf('[')), end: document.positionAt(marked.indexOf(']') - 1) }
+					: undefined,
+				cursor >= 0 ? { ch: text[cursor - 1], position: document.positionAt(cursor) } : undefined,
+			);
+			return asked;
+		};
+
+		it.each<[title: string, text: string, edits: Record<string, Edit[]>, asked: string[]]>([
+			[
+				'the file, longer than it was',
+				'<a>b;c;</a>',
+				{ root: [[3, 3, '    ']] },
+				['root: [<a>b;c;</a>]', 'a: [{    b;c;}]'],
+			],
+			[
+				'the file, with text behind it',
+				'<a>b;c;',
+				{ root: [[7, 7, '\n']] },
+				['root: [<a>b;c;]', 'a: [{b;c;\n}]'],
+			],
+			[
+				'the file, over three levels',
+				'<a>b;<b>c;d;</b></a>',
+				{ root: [[3, 3, '  ']], a: [[8, 8, '    ']] },
+				['root: [<a>b;<b>c;d;</b></a>]', 'a: [{  b;<b>c;d;</b>}]', 'b: [{    c;d;}]'],
+			],
+			[
+				'a selection behind the edit',
+				'<a>b;[c;</a>]',
+				{ root: [[3, 3, '  ']] },
+				['root: <a>b;[c;</a>]', 'a: {  b;[c;}]'],
+			],
+			[
+				'a selection in front of the edit',
+				'[<a>b;]c;</a>',
+				{ root: [[7, 11, '</a>\n']] },
+				['root: [<a>b;]c;</a>', 'a: [{b;]c;}'],
+			],
+			[
+				'a selection around the edit',
+				'[<a>b;]c;</a>',
+				{ root: [[3, 3, '  ']] },
+				['root: [<a>b;]c;</a>', 'a: [{  b;]c;}'],
+			],
+			[
+				'a selection that gets shorter',
+				'[<a>    b;]c;</a>',
+				{ root: [[3, 7, '']] },
+				['root: [<a>    b;]c;</a>', 'a: [{b;]c;}'],
+			],
+			[
+				'text that is put at the start of a selection is not in it',
+				'<a>b;[c;</a>]',
+				{ root: [[5, 5, '\n']] },
+				['root: <a>b;[c;</a>]', 'a: {b;\n[c;}]'],
+			],
+			[
+				'text that is put at the end of a selection is not in it',
+				'[<a>b;]c;</a>',
+				{ root: [[5, 5, '\n']] },
+				['root: [<a>b;]c;</a>', 'a: [{b;]\nc;}'],
+			],
+			[
+				'text that is replaced up to the start of a selection is not in it',
+				'<a>b; [c;</a>]',
+				{ root: [[5, 6, '\n']] },
+				['root: <a>b; [c;</a>]', 'a: {b;\n[c;}]'],
+			],
+			[
+				'text that is replaced from the end of a selection is not in it',
+				'[<a>b;] c;</a>',
+				{ root: [[5, 6, '\n']] },
+				['root: [<a>b;] c;</a>', 'a: [{b;]\nc;}'],
+			],
+			[
+				'a selection in an edit of the whole code that changes white space',
+				'<a>b;[c;<b>d;]e;</b></a>',
+				{ a: [[1, 16, '\n b;\n c; <b>\n  d;\n  e;\n </b>\n']] },
+				['a: {b;[c;<b>d;]e;</b>}', 'b: [{\n  d;]\n  e;\n }'],
+			],
+			[
+				'a selection of lines that starts in an embedded code, in an edit of the whole code',
+				'<a><b>c;\n[d;\n</b>e;\n]f;</a>',
+				{ a: [[1, 19, '\n<b>\n  c;\n  d;\n</b>\ne;\nf;\n']] },
+				['a: {<b>c;\n[d;\n</b>e;\n]f;}', 'b: {\n  c;\n  [d;\n}]'],
+			],
+			[
+				'an edit across the start of a selection that changes more is in it as a whole',
+				'<a>b;[c;</a>]',
+				{ root: [[3, 7, 'b, c;']] },
+				['root: <a>b;[c;</a>]', 'a: [{b, c;}]'],
+			],
+			[
+				'an edit across the end of a selection that changes more is in it as a whole',
+				'[<a>b;]c;</a>',
+				{ root: [[3, 7, 'b, c;']] },
+				['root: [<a>b;]c;</a>', 'a: [{b, c;}]'],
+			],
+			[
+				'an empty code in the file',
+				'<a></a>',
+				{ root: [[0, 0, '\n']] },
+				['root: [<a></a>]', 'a: [{}]'],
+			],
+			[
+				'a cursor in a code',
+				'<a>b;[]c;</a>',
+				{},
+				['a: {b;[]c;}'],
+			],
+			[
+				'nothing of a code that a selection only touches',
+				'[<a>]b;</a>',
+				{},
+				['root: [<a>]b;</a>'],
+			],
+		])('is asked for in the text that the code around left: %s', async (_title, text, edits, asked) => {
+			expect(await getAsked(text, edits)).toEqual(asked);
+		});
+
+		it.each<[title: string, text: string, asked: string[]]>([
+			['in a code', '<a>b;|c;</a>', ['a: {b;|c;}']],
+			['at the end of a code', '<a>b;|</a>', ['a: {b;|}']],
+			['in front of a code', '<a>|b;</a>', ['root: <a>|b;</a>']],
+			['behind a line break in front of a code', '\n|<a>b;</a>', ['root: \n|<a>b;</a>']],
+			['behind a line break in a code', '<a>\n|b;</a>', ['a: {\n|b;}']],
+			['behind a code', '<a>b;</a>;|', ['root: <a>b;</a>;|']],
+			['in the innermost of three codes', '<a>b;<b>c;|d;</b></a>', ['b: {c;|d;}']],
+			['in the middle one of three codes', '<a>b;|<b>c;d;</b></a>', ['a: {b;|<b>c;d;</b>}']],
+			['in a part of a code that is not formatted', '<x>b;|c;</x>', ['root: <x>b;|c;</x>']],
+		])('asks for the code of the character that was typed: %s', async (_title, text, asked) => {
+			expect(await getAsked(text)).toEqual(asked);
+			// each code would move the position of the next one
+			expect(await getAsked(text, { root: [[0, 0, '    ']], a: [[1, 1, '    ']] })).toEqual(asked);
+		});
+	});
 });
