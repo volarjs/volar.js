@@ -4,6 +4,7 @@ import {
 	findOverlapCodeRange,
 	getLinkedCodeMap,
 	getMapper,
+	isAutoInsertEnabled,
 	isCallHierarchyEnabled,
 	isCodeActionsEnabled,
 	isCompletionEnabled,
@@ -82,6 +83,10 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 						return getFormattingEditsAfterKeystroke(getServiceScript, target[p]);
 					case 'getEditsForFileRename':
 						return getEditsForFileRename(getServiceScript, target[p]);
+					case 'getDocCommentTemplateAtPosition':
+						return getDocCommentTemplateAtPosition(getServiceScript, target[p]);
+					case 'getJsxClosingTagAtPosition':
+						return getJsxClosingTagAtPosition(getServiceScript, target[p]);
 					case 'getLinkedEditingRangeAtPosition':
 						return getLinkedEditingRangeAtPosition(getServiceScript, target[p]);
 					case 'prepareCallHierarchy':
@@ -306,6 +311,50 @@ function getEditsForFileRename(
 		const edits = getEditsForFileRename(oldFilePath, newFilePath, formatOptions, preferences);
 		return transformFileTextChanges(getServiceScript, edits, false, isRenameEnabled);
 	};
+}
+function getDocCommentTemplateAtPosition(
+	getServiceScript: ServiceScriptReader,
+	getDocCommentTemplateAtPosition: ts.LanguageService['getDocCommentTemplateAtPosition'],
+): ts.LanguageService['getDocCommentTemplateAtPosition'] {
+	return (filePath, position, ...rest) =>
+		insertionWorker(
+			getServiceScript,
+			filePath,
+			position,
+			(fileName, position) => getDocCommentTemplateAtPosition(fileName, position, ...rest),
+		);
+}
+function getJsxClosingTagAtPosition(
+	getServiceScript: ServiceScriptReader,
+	getJsxClosingTagAtPosition: ts.LanguageService['getJsxClosingTagAtPosition'],
+): ts.LanguageService['getJsxClosingTagAtPosition'] {
+	return (filePath, position) => insertionWorker(getServiceScript, filePath, position, getJsxClosingTagAtPosition);
+}
+/** For the text to insert at a position, which has no positions itself. */
+function insertionWorker<T>(
+	getServiceScript: ServiceScriptReader,
+	filePath: string,
+	position: number,
+	worker: (fileName: string, position: number) => T | undefined,
+): T | undefined {
+	const fileName = filePath.replace(windowsPathReg, '/');
+	const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
+	if (targetScript?.associatedOnly) {
+		return;
+	}
+	if (!serviceScript) {
+		return worker(fileName, position);
+	}
+	const generatedPosition = toGeneratedOffset(
+		serviceScript,
+		targetScript,
+		sourceScript,
+		position,
+		isAutoInsertEnabled,
+	);
+	if (generatedPosition !== undefined) {
+		return worker(targetScript.id, generatedPosition);
+	}
 }
 function getLinkedEditingRangeAtPosition(
 	getServiceScript: ServiceScriptReader,
