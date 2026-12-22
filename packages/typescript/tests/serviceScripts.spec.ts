@@ -254,4 +254,10 @@ describe('createServiceScripts', () => {
 		expect(change('aaaa', 'aa')).toEqual({ span: { start: 2, length: 2 }, newLength: 0 });
 		expect(change('same', 'same')).toEqual({ span: { start: 4, length: 0 }, newLength: 0 });
 	});
+
+	// TypeScript logs what a plugin throws while it is created, and goes on without the plugin.
+	it('fails at once for a plugin that is written for Volar 2.4', () => {
+		const oldPlugin = { getLanguageId: () => 'vfile', createVirtualCode: () => {} } as unknown as LanguagePlugin;
+		expect(() => createServiceScripts([oldPlugin], () => undefined, true)).toThrow('has no "languages"');
+	});
 });

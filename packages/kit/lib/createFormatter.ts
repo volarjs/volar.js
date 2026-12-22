@@ -1,4 +1,5 @@
 import {
+	assertLanguagePlugins,
 	createLanguageService,
 	createSourceScript,
 	type FormattingOptions,
@@ -18,6 +19,7 @@ export function createFormatter(
 ) {
 	let settings = {};
 
+	assertLanguagePlugins(languages);
 	const fakeUri = URI.parse('file:///dummy.txt');
 	const env = createServiceEnvironment(() => settings);
 	let script: SourceScript<URI> | undefined;

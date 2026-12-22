@@ -1,4 +1,5 @@
 import {
+	assertLanguagePlugins,
 	createSourceScript,
 	FileMap,
 	forEachEmbeddedCode,
@@ -36,6 +37,7 @@ export function createProcessor(
 	},
 	supportsAutofix = true,
 ): Linter.Processor {
+	assertLanguagePlugins(languagePlugins);
 	const documents = new FileMap<{
 		sourceScript: SourceScript<string>;
 		sourceDocument: TextDocument;

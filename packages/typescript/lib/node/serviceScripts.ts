@@ -1,4 +1,5 @@
 import {
+	assertLanguagePlugins,
 	createSourceScript,
 	FileMap,
 	forEachEmbeddedCode,
@@ -106,6 +107,7 @@ export function createServiceScripts(
 	useCaseSensitiveFileNames: boolean,
 	isOpen: (fileName: string) => boolean = () => false,
 ): ServiceScripts {
+	assertLanguagePlugins(languagePlugins);
 	const scripts = new FileMap<StoredScript>(useCaseSensitiveFileNames);
 	const openScripts = new Map<string, StoredScript>();
 	// The scripts whose service script has mappings for a script associated with them, by that script.

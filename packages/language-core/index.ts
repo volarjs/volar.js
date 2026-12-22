@@ -34,6 +34,7 @@ export function createScriptReader<T>(
 	asId: (fileName: string) => T,
 	scripts: Map<T, SourceScript<T>>,
 ): (id: T) => SourceScript<T> | undefined {
+	assertLanguagePlugins(plugins);
 	const readFile = (fileName: string) => read(asId(fileName));
 	return id => {
 		const input = read(id);
@@ -46,6 +47,21 @@ export function createScriptReader<T>(
 		}
 		return script;
 	};
+}
+
+/**
+ * For a host that is given language plugins: throws if one of them has no `languages`, as one that is written for an earlier
+ * version. It would never be asked for a file, and nobody would be told why.
+ */
+export function assertLanguagePlugins(plugins: LanguagePlugin[]) {
+	// The types say that it is there: the plugin may have been written against others.
+	const index = plugins.findIndex(({ languages }) => !(languages as LanguagePlugin['languages'] | undefined));
+	if (index >= 0) {
+		throw new Error(
+			`Language plugin ${index + 1} of ${plugins.length} has no "languages": it is written for Volar 2.4 and needs `
+				+ `an update, see https://github.com/volarjs/volar.js/blob/master/MIGRATION.md#language-plugins`,
+		);
+	}
 }
 
 /**

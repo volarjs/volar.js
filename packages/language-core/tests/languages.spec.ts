@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createSourceScript, type IScriptSnapshot, type LanguagePlugin, type ScriptInput } from '../index';
+import {
+	createScriptReader,
+	createSourceScript,
+	type IScriptSnapshot,
+	type LanguagePlugin,
+	type ScriptInput,
+} from '../index';
 
 function createSnapshot(text = ''): IScriptSnapshot {
 	return {
@@ -207,5 +213,12 @@ describe('LanguagePlugin.languages', () => {
 		files.set('/a.tpl', createSnapshot('2'));
 		const changed = createSourceScript([plugin], read('/a.ts')!, read, script);
 		expect(changed.generated?.root.snapshot).toBe(files.get('/a.tpl'));
+	});
+
+	it('tells a host that a plugin has none, as one that is written for Volar 2.4', () => {
+		const oldPlugin = { getLanguageId: () => 'vue', createVirtualCode: () => {} } as unknown as LanguagePlugin;
+		expect(() => createScriptReader([vue, oldPlugin], () => undefined, () => '', new Map())).toThrow(
+			/^Language plugin 2 of 2 has no "languages".*2\.4.*MIGRATION\.md/,
+		);
 	});
 });
