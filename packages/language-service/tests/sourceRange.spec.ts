@@ -1,7 +1,6 @@
 import {
-	defaultMapperFactory,
 	type LanguagePlugin,
-	type MapperFactory,
+	SpanMap,
 	SpanMapFeature,
 	SpanMapFidelity,
 	SpanMapKind,
@@ -11,21 +10,14 @@ import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import {
-	createLanguage,
-	createLanguageService,
-	createUriMap,
-	type LanguageServicePluginInstance,
-	type MappedDocument,
-} from '../index';
+import { createLanguageService, type LanguageServicePluginInstance, type MappedDocument } from '../index';
 import { NoneCancellationToken } from '../lib/utils/cancellation';
-import { stringToSnapshot } from '../lib/utils/common';
 import { getSourcePosition, getSourceRange } from '../lib/utils/featureWorkers';
+import { createHost } from './host';
 
 const { SpanMap: TypeScriptSpanMap } = require('typescript-7/ast') as typeof import('typescript-7/ast', {
 	with: { 'resolution-mode': 'import' },
 });
-const typescriptMapperFactory: MapperFactory = segments => new TypeScriptSpanMap(segments);
 
 const source = 'first; second';
 const generated = '(first) + (second) + renamed';
@@ -57,11 +49,11 @@ function rangeOf(marked: string): vscode.Range {
 	return { start: { line: 0, character: start }, end: { line: 0, character: end < 0 ? start : end } };
 }
 
-for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, typescriptMapperFactory })) {
+for (const [name, Map] of Object.entries({ SpanMap, TypeScriptSpanMap })) {
 	const docs: MappedDocument = {
 		source: TextDocument.create('file:///source', 'source', 0, source),
 		document: TextDocument.create('file:///generated', 'generated', 0, generated),
-		map: mapperFactory(segments),
+		map: new Map(segments),
 	};
 
 	describe(`getSourceRange with ${name}`, () => {
@@ -98,7 +90,7 @@ for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, types
 			const element: MappedDocument = {
 				source: TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
 				document: TextDocument.create('file:///generated', 'generated', 0, '<a>_</a>'),
-				map: mapperFactory([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
+				map: new Map([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
 					virtualStart,
 					virtualEnd,
 					originalStart,
@@ -115,7 +107,7 @@ for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, types
 			const element: MappedDocument = {
 				source: TextDocument.create('file:///source', 'source', 0, 'ul a'),
 				document: TextDocument.create('file:///generated', 'generated', 0, 'ul>a</ul>'),
-				map: mapperFactory([[0, 2, 0], [3, 4, 3], [9, 9, 4]].map(([virtualStart, virtualEnd, originalStart]) => ({
+				map: new Map([[0, 2, 0], [3, 4, 3], [9, 9, 4]].map(([virtualStart, virtualEnd, originalStart]) => ({
 					virtualStart,
 					virtualEnd,
 					originalStart,
@@ -132,24 +124,23 @@ for (const [name, mapperFactory] of Object.entries({ defaultMapperFactory, types
 
 describe('at the end of a file that ends with an atom', () => {
 	const uri = URI.parse('file:///a.test');
-	const languagePlugin: LanguagePlugin<URI> = {
-		getLanguageId: () => 'test',
+	const languagePlugin: LanguagePlugin = {
 		createVirtualCode: () => ({
 			id: 'root',
 			languageId: 'generated',
-			snapshot: stringToSnapshot(generated),
+			text: generated,
 			mappings: segments,
 		}),
 	};
-	const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-	language.scripts.set(uri, stringToSnapshot(source), 'test');
+	const host = createHost(languagePlugin);
+	host.set(uri, source);
 
 	const generatedEnd = rangeOf(generated + '|');
 	const sourceEnd = rangeOf(source + '|');
 
 	function createService(instance: LanguageServicePluginInstance) {
 		return createLanguageService(
-			language,
+			host,
 			[{ capabilities: { inlayHintProvider: {}, completionProvider: {} }, create: () => instance }],
 			{ workspaceFolders: [] },
 		);

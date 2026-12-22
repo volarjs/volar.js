@@ -14,12 +14,12 @@ export function register(context: LanguageServiceContext) {
 		_reportProgress?: (tokens: vscode.SemanticTokens) => void, // TODO
 		token = NoneCancellationToken,
 	): Promise<vscode.SemanticTokens | undefined> => {
-		const sourceScript = context.language.scripts.get(uri);
+		const sourceScript = context.getScript(uri);
 		if (!sourceScript) {
 			return;
 		}
 
-		const document = context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot);
+		const { document } = sourceScript;
 		if (!range) {
 			range = {
 				start: { line: 0, character: 0 },

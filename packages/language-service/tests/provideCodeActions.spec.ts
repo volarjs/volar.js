@@ -1,28 +1,18 @@
 import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
-import type * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
-import { createLanguage, createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, type LanguageServicePlugin } from '../index';
+import { createHost } from './host';
 
 const features = (1 << 20) - 1;
 
-function snapshotOf(text: string): ts.IScriptSnapshot {
+function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin {
 	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
-
-function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin<URI> {
-	return {
-		getLanguageId: () => 'test',
-		createVirtualCode: (_id, _languageId, snapshot): VirtualCode => {
-			const text = snapshot.getText(0, snapshot.getLength());
+		createVirtualCode: (_fileName, text): VirtualCode => {
 			return {
 				id: 'root',
 				languageId: 'test',
-				snapshot,
+				text,
 				mappings: [],
 				embeddedCodes: regions.map(([id, start, end]) => {
 					const mappings: SpanMapSegment[] = [{
@@ -33,7 +23,7 @@ function createLanguagePlugin(regions: [id: string, start: number, end: number][
 						kind: SpanMapKind.Verbatim,
 						features,
 					}];
-					return { id, languageId: 'inner', snapshot: snapshotOf(text.slice(start, end)), mappings };
+					return { id, languageId: 'inner', text: text.slice(start, end), mappings };
 				}),
 			};
 		},
@@ -80,9 +70,9 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const host = createHost(languagePlugin);
+		const service = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
+		host.set(uri, text);
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },
@@ -135,9 +125,9 @@ describe(`Test provideCodeActions()`, () => {
 			},
 		};
 
-		const language = createLanguage<URI>([languagePlugin], createUriMap(), () => {});
-		const service = createLanguageService(language, [servicePlugin], { workspaceFolders: [] });
-		language.scripts.set(uri, snapshotOf(text), 'test');
+		const host = createHost(languagePlugin);
+		const service = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
+		host.set(uri, text);
 
 		const actions = await service.getCodeActions(uri, {
 			start: { line: 0, character: 0 },

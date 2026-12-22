@@ -2,6 +2,18 @@
 const { SpanMapKind } = require('@volar/language-service');
 const { createConnection, createServer, createSimpleProject } = require('../../node');
 
+const languagePlugin = {
+	createVirtualCode(_fileName, text) {
+		const segment = { virtualStart: 0, virtualEnd: 2, originalStart: 0, originalEnd: 2, kind: SpanMapKind.Verbatim };
+		return {
+			id: 'root',
+			languageId: 'invalid',
+			text,
+			mappings: [segment, { ...segment, virtualStart: 1, virtualEnd: 3 }],
+		};
+	},
+};
+
 const connection = createConnection();
 const server = createServer(connection);
 
@@ -10,26 +22,7 @@ connection.listen();
 connection.onInitialize(params =>
 	server.initialize(
 		params,
-		createSimpleProject([{
-			getLanguageId() {},
-			createVirtualCode(_uri, languageId, snapshot) {
-				if (languageId === 'invalid') {
-					const segment = {
-						virtualStart: 0,
-						virtualEnd: 2,
-						originalStart: 0,
-						originalEnd: 2,
-						kind: SpanMapKind.Verbatim,
-					};
-					return {
-						id: 'root',
-						languageId,
-						snapshot,
-						mappings: [segment, { ...segment, virtualStart: 1, virtualEnd: 3 }],
-					};
-				}
-			},
-		}]),
+		createSimpleProject(({ languageId }) => languageId === 'invalid' ? languagePlugin : undefined),
 		[{
 			capabilities: {
 				hoverProvider: true,

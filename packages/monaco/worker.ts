@@ -1,12 +1,10 @@
 import {
 	type CancellationToken,
-	createLanguage,
 	createLanguageService,
-	createUriMap,
-	type IScriptSnapshot,
-	type LanguagePlugin,
+	type HostDocument,
 	type LanguageService,
 	type LanguageServiceEnvironment,
+	type LanguageServiceHost,
 	type LanguageServicePlugin,
 	type ProviderResult,
 } from '@volar/language-service';
@@ -18,47 +16,35 @@ export * from '@volar/language-service';
 export function createSimpleWorkerLanguageService({
 	env,
 	workerContext,
-	languagePlugins,
+	getLanguageId,
+	getLanguagePlugin = () => undefined,
 	languageServicePlugins,
 }: {
 	env: LanguageServiceEnvironment;
 	workerContext: monaco.worker.IWorkerContext<any>;
-	languagePlugins: LanguagePlugin<URI>[];
+	/** The language of a model, which Monaco does not tell a worker. */
+	getLanguageId: (uri: URI) => string;
+	getLanguagePlugin?: LanguageServiceHost['getLanguagePlugin'];
 	languageServicePlugins: LanguageServicePlugin[];
 }) {
-	const snapshots = new Map<monaco.worker.IMirrorModel, readonly [number, IScriptSnapshot]>();
-	const language = createLanguage<URI>(
-		languagePlugins,
-		createUriMap(false),
-		uri => {
-			const model = workerContext.getMirrorModels().find(model => model.uri.toString() === uri.toString());
-			if (model) {
-				const cache = snapshots.get(model);
-				if (cache && cache[0] === model.version) {
-					return;
-				}
-				const text = model.getValue();
-				const snapshot: IScriptSnapshot = {
-					getText: (start, end) => text.substring(start, end),
-					getLength: () => text.length,
-					getChangeRange: () => undefined,
-				};
-				snapshots.set(model, [model.version, snapshot]);
-				language.scripts.set(uri, snapshot);
-			}
-			else {
-				language.scripts.delete(uri);
-			}
-		},
-	);
+	const documents = new WeakMap<monaco.worker.IMirrorModel, HostDocument>();
 
 	return new WorkerLanguageService(
-		createLanguageService(
-			language,
-			languageServicePlugins,
-			env,
-		),
+		createLanguageService({ getDocument, getLanguagePlugin }, languageServicePlugins, env),
 	);
+
+	function getDocument(uri: URI) {
+		const model = workerContext.getMirrorModels().find(model => model.uri.toString() === uri.toString());
+		if (!model) {
+			return;
+		}
+		let document = documents.get(model);
+		if (!document) {
+			document = { uri: uri.toString(), languageId: getLanguageId(uri), getText: () => model.getValue() };
+			documents.set(model, document);
+		}
+		return document;
+	}
 }
 
 export interface UriComponents {

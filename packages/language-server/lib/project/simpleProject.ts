@@ -1,33 +1,24 @@
-import type { LanguagePlugin, LanguageServiceEnvironment } from '@volar/language-service';
-import { createLanguage, createLanguageService, createUriMap, type LanguageService } from '@volar/language-service';
+import {
+	createLanguageService,
+	type LanguageService,
+	type LanguageServiceEnvironment,
+	type LanguageServiceHost,
+} from '@volar/language-service';
 import type { URI } from 'vscode-uri';
 import type { LanguageServer, LanguageServerProject } from '../types';
 
-export function createSimpleProject(languagePlugins: LanguagePlugin<URI>[]): LanguageServerProject {
+/** A project whose documents are those that the client has open. */
+export function createSimpleProject(
+	getLanguagePlugin: LanguageServiceHost['getLanguagePlugin'] = () => undefined,
+): LanguageServerProject {
 	let server: LanguageServer;
 	let languageService: LanguageService;
 
 	return {
 		setup(_server) {
 			server = _server;
-			const language = createLanguage(
-				[
-					{ getLanguageId: uri => server.documents.get(uri)?.languageId },
-					...languagePlugins,
-				],
-				createUriMap(false),
-				uri => {
-					const document = server.documents.get(uri);
-					if (document) {
-						language.scripts.set(uri, document.getSnapshot(), document.languageId);
-					}
-					else {
-						language.scripts.delete(uri);
-					}
-				},
-			);
 			languageService = createLanguageService(
-				language,
+				{ getDocument: server.documents.get, getLanguagePlugin },
 				server.languageServicePlugins,
 				createLanguageServiceEnvironment(server, server.workspaceFolders.all),
 			);

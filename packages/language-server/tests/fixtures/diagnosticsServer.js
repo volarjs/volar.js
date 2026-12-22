@@ -9,7 +9,7 @@ connection.listen();
 connection.onInitialize(params =>
 	server.initialize(
 		params,
-		createSimpleProject([]),
+		createSimpleProject(),
 		[{
 			capabilities: {
 				diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false },

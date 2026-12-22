@@ -1,9 +1,8 @@
-import type { IScriptSnapshot, Language, Mapper, SourceScript, VirtualCode } from '@volar/language-core';
+import type { LanguagePlugin, Mapper, VirtualCode } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
 import type { LanguageService } from './languageService';
-import type { UriMap } from './utils/uriMap';
 
 export type * from 'vscode-languageserver-protocol';
 
@@ -43,23 +42,54 @@ export interface LanguageServiceCommand<T extends any[]> {
 	is(value: vscode.Command): boolean;
 }
 
-/** A document that is generated from another one, `source`, and the map between the two. */
-export interface MappedDocument {
-	source: TextDocument;
-	document: TextDocument;
-	map: Mapper;
+/** A document as a host has it: a `TextDocument` is one. It may change in place. */
+export type HostDocument = Pick<TextDocument, 'uri' | 'languageId' | 'getText'>;
+
+/** What a language service reads of its host, which owns the documents. */
+export interface LanguageServiceHost {
+	/**
+	 * The document that is open under `uri`, the same object as long as it is open: the language service keeps the last version of a
+	 * document with it, and drops that when the host drops the document.
+	 */
+	getDocument(uri: URI): HostDocument | undefined;
+	/** The plugin that generates code from `document`; none if the service plugins read the document itself. */
+	getLanguagePlugin(document: HostDocument): LanguagePlugin | undefined;
 }
 
-/** A document that a language plugin generated from a script. */
+/** One version of a document of the host, with what is generated from it. It never changes: another version is another object. */
+export interface SourceScript {
+	readonly uri: URI;
+	/** The document in this version. It is the same object in a later version that has the same text and language. */
+	readonly document: TextDocument;
+	readonly generated?: {
+		readonly languagePlugin: LanguagePlugin;
+		readonly root: VirtualCode;
+		/** The documents of `root` and all codes in it by the ID of the code, each behind those embedded in it. */
+		readonly embeddedDocuments: ReadonlyMap<string, EmbeddedDocument>;
+	};
+}
+
+/** A document that is generated from another one, `source`, and the map between the two. */
+export interface MappedDocument {
+	readonly source: TextDocument;
+	readonly document: TextDocument;
+	readonly map: Mapper;
+}
+
+/** The document of a code that a language plugin generated from a script. */
 export interface EmbeddedDocument extends MappedDocument {
-	script: SourceScript<URI>;
-	code: VirtualCode;
+	readonly script: SourceScript;
+	readonly code: VirtualCode;
 }
 
 export interface LanguageServiceContext {
-	language: Language<URI>;
-	/** The document that `uri` names, if it is that of a generated one. */
-	getEmbeddedDocument(uri: URI): EmbeddedDocument | undefined;
+	/** The version that the document `uri` of the host has now. A request reads it once, so an edit does not change it for that. */
+	getScript(uri: URI): SourceScript | undefined;
+	/**
+	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
+	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
+	 */
+	getEmbeddedDocument(document: TextDocument | URI): EmbeddedDocument | undefined;
 	getLanguageService(): LanguageService;
 	env: LanguageServiceEnvironment;
 	inject<Provide = any, K extends keyof Provide = keyof Provide>(
@@ -71,11 +101,9 @@ export interface LanguageServiceContext {
 		rename: LanguageServiceCommand<[uri: string, position: vscode.Position]>;
 		setSelection: LanguageServiceCommand<[position: vscode.Position]>;
 	};
-	documents: {
-		get(uri: URI, languageId: string, snapshot: IScriptSnapshot): TextDocument;
-	};
 	plugins: [LanguageServicePlugin, LanguageServicePluginInstance][];
-	disabledEmbeddedDocumentUris: UriMap<boolean>;
+	/** The URIs of the generated documents that no service plugin is asked about. */
+	disabledEmbeddedDocumentUris: Set<string>;
 	disabledServicePlugins: WeakSet<LanguageServicePluginInstance>;
 	decodeEmbeddedDocumentUri(maybeEmbeddedUri: URI): [
 		documentUri: URI,
@@ -387,7 +415,7 @@ export interface LanguageServicePluginInstance<P = any> {
 		token: vscode.CancellationToken,
 	): ProviderResult<vscode.WorkspaceSymbol>;
 	resolveEmbeddedCodeFormattingOptions?(
-		sourceScript: SourceScript<URI>,
+		sourceScript: SourceScript,
 		embeddedCode: VirtualCode,
 		options: EmbeddedCodeFormattingOptions,
 		token: vscode.CancellationToken,

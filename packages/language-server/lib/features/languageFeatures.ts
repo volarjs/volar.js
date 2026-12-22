@@ -15,7 +15,6 @@ import {
 } from '../../protocol';
 import type { LanguageServerProject, LanguageServerState } from '../types.js';
 import { getLanguageService } from '../utils/getLanguageService';
-import { type SnapshotDocument } from '../utils/snapshotDocument';
 
 const reportedCapabilities = new Set<string>();
 
@@ -839,7 +838,7 @@ export function register(
 	}
 
 	/** Cancels the batch before, and takes its remaining documents after `first`. */
-	async function updateDiagnosticsBatch(project: LanguageServerProject, first: SnapshotDocument[]) {
+	async function updateDiagnosticsBatch(project: LanguageServerProject, first: { uri: string }[]) {
 		const batch = pendingDiagnostics = new Set([...first.map(({ uri }) => uri), ...pendingDiagnostics]);
 		const req = ++updateDiagnosticsBatchReq;
 		const delay = 250;

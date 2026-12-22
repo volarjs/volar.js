@@ -1,26 +1,11 @@
 import * as vscode from 'vscode-languageserver';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { type LanguageServerState } from '../types';
-import { SnapshotDocument } from '../utils/snapshotDocument';
 
 export function register(server: LanguageServerState) {
 	const syncedDocumentParsedUriToUri = new Map<string, string>();
-	const documentsCache = new Map<string, WeakRef<SnapshotDocument>>();
-	const documents = new vscode.TextDocuments({
-		create(uri, languageId, version, text) {
-			const cache = documentsCache.get(uri)?.deref();
-			if (cache && cache.languageId === languageId && cache.version === version && cache.getText() === text) {
-				return cache;
-			}
-			const document = new SnapshotDocument(uri, languageId, version, text);
-			documentsCache.set(uri, new WeakRef(document));
-			return document;
-		},
-		update(snapshot, contentChanges, version) {
-			snapshot.update(contentChanges, version);
-			return snapshot;
-		},
-	});
+	const documents = new vscode.TextDocuments(TextDocument);
 
 	documents.listen(server.connection);
 	documents.onDidOpen(({ document }) => {

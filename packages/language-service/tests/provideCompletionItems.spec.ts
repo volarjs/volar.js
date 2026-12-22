@@ -1,40 +1,20 @@
-import type { IScriptSnapshot } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
-import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { register } from '../lib/features/provideCompletionItems';
-import type { LanguageServiceContext, LanguageServicePlugin, LanguageServicePluginInstance } from '../lib/types';
+import { createLanguageService, type LanguageServicePluginInstance } from '../index';
+import { createHost } from './host';
 
-function snapshotOf(text: string): IScriptSnapshot {
-	return {
-		getText: (start, end) => text.slice(start, end),
-		getLength: () => text.length,
-		getChangeRange: () => undefined,
-	};
-}
+const uri = URI.parse('file:///a.ts');
 
-// The smallest context the completion feature needs: one plain source
-// document with no embedded codes, and whatever plugins the test passes in.
-function createContext(plugins: LanguageServicePluginInstance[]): LanguageServiceContext {
-	const snapshot = snapshotOf('const a = 1;');
-	const plugin: LanguageServicePlugin = { capabilities: { completionProvider: {} }, create: () => ({}) };
-	return {
-		language: {
-			scripts: {
-				get: () => ({ id: URI.parse('file:///a.ts'), languageId: 'typescript', snapshot, generated: undefined }),
-			},
-		},
-		documents: {
-			get: (uri: URI, languageId: string, snap: IScriptSnapshot) =>
-				TextDocument.create(uri.toString(), languageId, 1, snap.getText(0, snap.getLength())),
-		},
-		plugins: plugins.map(instance => [plugin, instance] as [LanguageServicePlugin, LanguageServicePluginInstance]),
-		disabledServicePlugins: new WeakSet(),
-		getEmbeddedDocument: () => undefined,
-		decodeEmbeddedDocumentUri: () => undefined,
-		encodeEmbeddedDocumentUri: (uri: URI) => uri,
-	} as unknown as LanguageServiceContext;
+/** The completion requests of a service for one plain document. */
+function register(instances: LanguageServicePluginInstance[]) {
+	const host = createHost();
+	host.set(uri, 'const a = 1;');
+	return createLanguageService(
+		host,
+		instances.map(instance => ({ capabilities: { completionProvider: {} }, create: () => instance })),
+		{ workspaceFolders: [] },
+	).getCompletionItems;
 }
 
 function listOf(...labels: string[]): vscode.CompletionList {
@@ -42,7 +22,6 @@ function listOf(...labels: string[]): vscode.CompletionList {
 }
 
 describe(`provideCompletionItems`, () => {
-	const uri = URI.parse('file:///a.ts');
 	const position = { line: 0, character: 5 };
 
 	it(`keeps the results of overlapping requests apart`, async () => {
@@ -51,7 +30,7 @@ describe(`provideCompletionItems`, () => {
 		const firstDone = new Promise<void>(resolve => {
 			releaseFirst = resolve;
 		});
-		const getCompletionItems = register(createContext([{
+		const getCompletionItems = register([{
 			async provideCompletionItems() {
 				call++;
 				if (call === 1) {
@@ -62,7 +41,7 @@ describe(`provideCompletionItems`, () => {
 				}
 				return listOf('second');
 			},
-		}]));
+		}]);
 
 		const first = getCompletionItems(uri, position);
 		const second = await getCompletionItems(uri, position);
@@ -75,12 +54,12 @@ describe(`provideCompletionItems`, () => {
 
 	it(`still reuses the previous result for incomplete completions`, async () => {
 		const calls: number[] = [];
-		const getCompletionItems = register(createContext([{
+		const getCompletionItems = register([{
 			async provideCompletionItems(_document, _position, context) {
 				calls.push(context.triggerKind);
 				return { isIncomplete: true, items: [{ label: `kind-${context.triggerKind}` }] };
 			},
-		}]));
+		}]);
 
 		const invoked = await getCompletionItems(uri, position, { triggerKind: 1 });
 		const retriggered = await getCompletionItems(uri, position, { triggerKind: 3 });
@@ -111,7 +90,7 @@ describe(`provideCompletionItems`, () => {
 				return { isIncomplete: true, items: [{ label: `${name}:${which}` }] };
 			},
 		});
-		const getCompletionItems = register(createContext([plugin('main'), plugin('additional')]));
+		const getCompletionItems = register([plugin('main'), plugin('additional')]);
 		const refreshContext = () => {
 			const context = { triggerKind: 3 as const };
 			refreshOf.set(context, ++refresh);
@@ -141,7 +120,7 @@ describe(`provideCompletionItems`, () => {
 		const cancelledGate = new Promise<void>(resolve => {
 			releaseCancelled = resolve;
 		});
-		const getCompletionItems = register(createContext([
+		const getCompletionItems = register([
 			{
 				async provideCompletionItems(_document, _position, context) {
 					if (context.triggerKind === 1 && ++invoked === 2) {
@@ -157,7 +136,7 @@ describe(`provideCompletionItems`, () => {
 					return { isIncomplete: true, items: [{ label: `additional:kind-${context.triggerKind}` }] };
 				},
 			},
-		]));
+		]);
 		const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
 
 		await getCompletionItems(uri, position);
@@ -178,7 +157,7 @@ describe(`provideCompletionItems`, () => {
 		const olderGate = new Promise<void>(resolve => {
 			releaseOlder = resolve;
 		});
-		const getCompletionItems = register(createContext([{
+		const getCompletionItems = register([{
 			async provideCompletionItems(_document, _position, context) {
 				if (context.triggerKind === 3) {
 					return { isIncomplete: true, items: [{ label: 'refreshed' }] };
@@ -189,7 +168,7 @@ describe(`provideCompletionItems`, () => {
 				}
 				return listOf('newer');
 			},
-		}]));
+		}]);
 
 		const older = getCompletionItems(uri, position);
 		await getCompletionItems(uri, position);

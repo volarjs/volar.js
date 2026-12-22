@@ -1,4 +1,4 @@
-import { defaultMapperFactory, forEachEmbeddedCode, SpanMapKind } from '@volar/language-core';
+import { forEachEmbeddedCode, SpanMap, SpanMapKind } from '@volar/language-core';
 import * as _ from '@volar/language-server/node';
 import { ok as assert } from 'assert';
 import * as cp from 'child_process';
@@ -451,7 +451,7 @@ export function startLanguageServer(serverModule: string, cwd?: string | URL) {
 	}
 }
 
-export function* printSnapshots(sourceScript: _.SourceScript<URI>) {
+export function* printSnapshots(sourceScript: _.SourceScript) {
 	if (sourceScript.generated) {
 		let lastId = 0;
 		for (const file of forEachEmbeddedCode(sourceScript.generated.root)) {
@@ -465,15 +465,11 @@ export function* printSnapshots(sourceScript: _.SourceScript<URI>) {
 }
 
 export function* printSnapshot(
-	sourceScript: {
-		snapshot: _.SourceScript<URI>['snapshot'];
-	},
+	sourceScript: Pick<_.SourceScript, 'document'>,
 	file: _.VirtualCode,
 ) {
-	const sourceCode = sourceScript.snapshot.getText(0, sourceScript.snapshot.getLength());
-	const sourceFileDocument = TextDocument.create('', '', 0, sourceCode);
-	const virtualCode = file.snapshot.getText(0, file.snapshot.getLength());
-	const virtualCodeLines = virtualCode.split('\n');
+	const sourceFileDocument = sourceScript.document;
+	const virtualCodeLines = file.text.split('\n');
 
 	for (let i = 0; i < virtualCodeLines.length - 2; i++) {
 		virtualCodeLines[i] += '\n';
@@ -481,7 +477,7 @@ export function* printSnapshot(
 
 	let lineOffset = 0;
 
-	const { segments } = defaultMapperFactory(file.mappings);
+	const { segments } = new SpanMap(file.mappings);
 
 	for (let i = 0; i < virtualCodeLines.length; i++) {
 		const line = virtualCodeLines[i];
