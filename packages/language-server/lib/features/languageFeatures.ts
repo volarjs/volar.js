@@ -494,14 +494,6 @@ export function register(
 				return await worker(uri, token, async languageService => {
 					lastCodeActionLs = languageService;
 					let codeActions = await languageService.getCodeActions(uri, params.range, params.context, token) ?? [];
-					for (const codeAction of codeActions) {
-						if (codeAction.data && typeof codeAction.data === 'object') {
-							codeAction.data.uri = params.textDocument.uri;
-						}
-						else {
-							codeAction.data = { uri: params.textDocument.uri };
-						}
-					}
 					if (
 						!initializeParams.capabilities.textDocument?.codeAction?.disabledSupport
 						&& codeActions.some(codeAction => !codeAction.disabled)
