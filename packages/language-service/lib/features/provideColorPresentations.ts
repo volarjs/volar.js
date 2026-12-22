@@ -9,6 +9,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, color: vscode.Color, range: vscode.Range, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.colorProvider,
 			uri,
 			() => range,
 			function*(docs) {

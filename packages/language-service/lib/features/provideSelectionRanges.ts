@@ -12,6 +12,7 @@ export function register(context: LanguageServiceContext) {
 		// every list has one entry per position, undefined for a position without a place or a range
 		const result = await languageFeatureWorker<(vscode.SelectionRange | undefined)[], (vscode.Position | undefined)[]>(
 			context,
+			capabilities => capabilities.selectionRangeProvider,
 			uri,
 			() => positions,
 			function*(docs) {

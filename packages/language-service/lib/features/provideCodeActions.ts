@@ -31,6 +31,7 @@ export function register(context: LanguageServiceContext) {
 
 		return await languageFeatureWorker(
 			context,
+			capabilities => capabilities.codeActionProvider,
 			uri,
 			() => ({ range, codeActionContext }),
 			function*(docs) {
@@ -82,7 +83,7 @@ export function register(context: LanguageServiceContext) {
 				}, token);
 
 				codeActions?.forEach(codeAction => {
-					if (plugin[1].resolveCodeAction) {
+					if (plugin[0].capabilities.codeActionProvider?.resolveProvider) {
 						codeAction.data = {
 							uri: uri.toString(),
 							version: document.version,

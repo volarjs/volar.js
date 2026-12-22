@@ -22,6 +22,7 @@ export function register(context: LanguageServiceContext) {
 		) {
 			return languageFeatureWorker(
 				context,
+				capabilities => capabilities.callHierarchyProvider,
 				uri,
 				() => position,
 				docs => getGeneratedPositions(docs, position, SpanMapFeature.CallHierarchy),
@@ -61,6 +62,7 @@ export function register(context: LanguageServiceContext) {
 		) {
 			return languageFeatureWorker(
 				context,
+				capabilities => capabilities.typeHierarchyProvider,
 				uri,
 				() => position,
 				docs => getGeneratedPositions(docs, position, SpanMapFeature.CallHierarchy),

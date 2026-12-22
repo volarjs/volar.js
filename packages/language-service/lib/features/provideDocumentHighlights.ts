@@ -10,6 +10,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.documentHighlightProvider,
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.DocumentHighlights),

@@ -16,6 +16,7 @@ export function register(context: LanguageServiceContext) {
 	return async (uri: URI, token = NoneCancellationToken) => {
 		return await documentFeatureWorker(
 			context,
+			capabilities => capabilities.documentLinkProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isDocumentLinkEnabled(segment.features)),
 			async (plugin, document) => {
@@ -26,7 +27,7 @@ export function register(context: LanguageServiceContext) {
 				const links = await plugin[1].provideDocumentLinks?.(document, token);
 
 				for (const link of links ?? []) {
-					if (plugin[1].resolveDocumentLink) {
+					if (plugin[0].capabilities.documentLinkProvider?.resolveProvider) {
 						link.data = {
 							uri: uri.toString(),
 							original: {

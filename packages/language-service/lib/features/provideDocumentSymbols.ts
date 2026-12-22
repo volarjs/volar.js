@@ -11,6 +11,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, token = NoneCancellationToken): Promise<vscode.DocumentSymbol[] | undefined> => {
 		return documentFeatureWorker(
 			context,
+			capabilities => capabilities.documentSymbolProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isSymbolsEnabled(segment.features)),
 			(plugin, document) => {

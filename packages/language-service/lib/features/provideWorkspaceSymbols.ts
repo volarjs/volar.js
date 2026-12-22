@@ -2,7 +2,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getSourceRange } from '../utils/featureWorkers';
+import { getPlugins, getSourceRange } from '../utils/featureWorkers';
 import { transformWorkspaceSymbol } from '../utils/transform';
 
 export interface WorkspaceSymbolData {
@@ -14,10 +14,7 @@ export function register(context: LanguageServiceContext) {
 	return async (query: string, token = NoneCancellationToken) => {
 		const symbolsList: vscode.WorkspaceSymbol[][] = [];
 
-		for (const plugin of context.plugins) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
+		for (const plugin of getPlugins(context, capabilities => capabilities.workspaceSymbolProvider)) {
 			if (token.isCancellationRequested) {
 				break;
 			}
@@ -47,7 +44,7 @@ export function register(context: LanguageServiceContext) {
 				.filter(symbol => !!symbol);
 
 			symbols?.forEach(symbol => {
-				if (plugin[1].resolveWorkspaceSymbol) {
+				if (plugin[0].capabilities.workspaceSymbolProvider?.resolveProvider) {
 					symbol.data = {
 						original: {
 							data: symbol.data,

@@ -2,16 +2,14 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
+import { getPlugins } from '../utils/featureWorkers';
 import { transformDiagnostic } from './provideDiagnostics';
 
 export function register(context: LanguageServiceContext) {
 	return async (token = NoneCancellationToken) => {
 		const allItems: vscode.WorkspaceDocumentDiagnosticReport[] = [];
 
-		for (const plugin of context.plugins) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
+		for (const plugin of getPlugins(context, capabilities => capabilities.diagnosticProvider?.workspaceDiagnostics)) {
 			if (token.isCancellationRequested) {
 				break;
 			}

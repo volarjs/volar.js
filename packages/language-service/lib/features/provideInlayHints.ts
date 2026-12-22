@@ -21,6 +21,7 @@ export function register(context: LanguageServiceContext) {
 
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.inlayHintProvider,
 			uri,
 			() => range,
 			function*(docs) {
@@ -43,7 +44,7 @@ export function register(context: LanguageServiceContext) {
 				}
 				const hints = await plugin[1].provideInlayHints?.(document, arg, token);
 				hints?.forEach(link => {
-					if (plugin[1].resolveInlayHint) {
+					if (plugin[0].capabilities.inlayHintProvider?.resolveProvider) {
 						link.data = {
 							uri: uri.toString(),
 							original: {

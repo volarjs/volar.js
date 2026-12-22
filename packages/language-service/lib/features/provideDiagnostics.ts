@@ -128,16 +128,13 @@ export function register(
 			cacheMap: CacheMap,
 			cache: Cache,
 		) {
+			const interFileDependencies = kind === 'semantic';
 			const result = await documentFeatureWorker(
 				context,
+				capabilities => capabilities.diagnosticProvider?.interFileDependencies === interFileDependencies,
 				uri,
 				docs => docs.map.segments.length > 0,
 				async (plugin, document) => {
-					const interFileDependencies = plugin[0].capabilities.diagnosticProvider?.interFileDependencies;
-					if (kind === 'semantic' !== interFileDependencies) {
-						return;
-					}
-
 					if (Date.now() - lastCheckCancelAt >= 10) {
 						await sleep(10); // waiting LSP event polling
 						lastCheckCancelAt = Date.now();

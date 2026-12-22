@@ -120,6 +120,7 @@ export type SemanticToken = [
 
 export interface LanguageServicePlugin<P = any> {
 	name?: string;
+	/** The features that a server announces and asks this plugin for. A function for a feature that is not here is not called. */
 	capabilities: {
 		executeCommandProvider?: {
 			commands: string[];
@@ -410,6 +411,7 @@ export interface LanguageServicePluginInstance<P = any> {
 		symbol: vscode.WorkspaceSymbol,
 		token: vscode.CancellationToken,
 	): ProviderResult<vscode.WorkspaceSymbol>;
+	/** Called of a plugin with `documentFormattingProvider`, also for on-type formatting. */
 	resolveEmbeddedCodeFormattingOptions?(
 		sourceScript: SourceScript,
 		embeddedCode: VirtualCode,

@@ -8,12 +8,14 @@ import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '..
 
 export function register(
 	context: LanguageServiceContext,
+	capability: 'declarationProvider' | 'definitionProvider' | 'typeDefinitionProvider' | 'implementationProvider',
 	apiName: 'provideDeclaration' | 'provideDefinition' | 'provideTypeDefinition' | 'provideImplementation',
 	feature: SpanMapFeature,
 ) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities[capability],
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, feature),

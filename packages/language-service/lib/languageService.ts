@@ -49,6 +49,7 @@ import type {
 } from './types';
 import { NoneCancellationToken } from './utils/cancellation';
 import { decodeEmbeddedDocumentUri, encodeEmbeddedDocumentUri } from './utils/embeddedDocumentUri';
+import { getPlugins } from './utils/featureWorkers';
 
 export type LanguageService = ReturnType<typeof createLanguageServiceBase>;
 
@@ -130,14 +131,14 @@ function createLanguageServiceBase(
 		).flat(),
 
 		executeCommand(command: string, args: any[], token: vscode.CancellationToken = NoneCancellationToken) {
-			for (const plugin of context.plugins) {
-				if (context.disabledServicePlugins.has(plugin[1])) {
-					continue;
+			const plugins = getPlugins(
+				context,
+				capabilities => capabilities.executeCommandProvider?.commands.includes(command),
+			);
+			for (const plugin of plugins) {
+				if (plugin[1].executeCommand) {
+					return plugin[1].executeCommand(command, args, token);
 				}
-				if (!plugin[1].executeCommand || !plugin[0].capabilities.executeCommandProvider?.commands.includes(command)) {
-					continue;
-				}
-				return plugin[1].executeCommand(command, args, token);
 			}
 		},
 
@@ -153,14 +154,16 @@ function createLanguageServiceBase(
 		getReferences: perRequest(references.register),
 		getFileReferences: perRequest(fileReferences.register),
 		getDeclaration: perRequest(context =>
-			definition.register(context, 'provideDeclaration', SpanMapFeature.Definition)
+			definition.register(context, 'declarationProvider', 'provideDeclaration', SpanMapFeature.Definition)
 		),
-		getDefinition: perRequest(context => definition.register(context, 'provideDefinition', SpanMapFeature.Definition)),
+		getDefinition: perRequest(context =>
+			definition.register(context, 'definitionProvider', 'provideDefinition', SpanMapFeature.Definition)
+		),
 		getTypeDefinition: perRequest(context =>
-			definition.register(context, 'provideTypeDefinition', SpanMapFeature.TypeDefinition)
+			definition.register(context, 'typeDefinitionProvider', 'provideTypeDefinition', SpanMapFeature.TypeDefinition)
 		),
 		getImplementations: perRequest(context =>
-			definition.register(context, 'provideImplementation', SpanMapFeature.Implementation)
+			definition.register(context, 'implementationProvider', 'provideImplementation', SpanMapFeature.Implementation)
 		),
 		getRenameRange: perRequest(renamePrepare.register),
 		getRenameEdits: perRequest(rename.register),

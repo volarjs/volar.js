@@ -9,6 +9,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, range: vscode.Range, ivContext: vscode.InlineValueContext, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.inlineValueProvider,
 			uri,
 			() => range,
 			docs => getGeneratedRanges(docs, range, SpanMapFeature.Hover),

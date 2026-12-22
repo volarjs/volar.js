@@ -9,6 +9,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.linkedEditingRangeProvider,
 			uri,
 			() => position,
 			function*(docs) {

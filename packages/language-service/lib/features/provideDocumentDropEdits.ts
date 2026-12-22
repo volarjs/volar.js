@@ -15,6 +15,7 @@ export function register(context: LanguageServiceContext) {
 	) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.documentDropEditsProvider,
 			uri,
 			() => position,
 			function*(docs) {

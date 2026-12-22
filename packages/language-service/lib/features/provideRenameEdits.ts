@@ -11,6 +11,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, newName: string, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.renameProvider,
 			uri,
 			() => ({ position, newName }),
 			function*(docs) {
