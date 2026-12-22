@@ -3,10 +3,10 @@
 #
 # - master: `version` patch, minor, major or X.Y.Z, `dist-tag` latest.
 # - any branch, master included: `version` prerelease or X.Y.Z-alpha.N,
-#   `dist-tag` next.
+#   `dist-tag` next, or `dist-tag` alpha while next is another major.
 # - `version` from-package republishes the release at the branch HEAD, which
 #   must carry its `v<lerna.json version>` tag, without bumping anything;
-#   versions already on npm are skipped, and a prerelease only goes to next.
+#   versions already on npm are skipped, and a prerelease never goes to latest.
 #   Use it when a release was pushed but publishing failed part way.
 #
 # lerna-lite bumps every package, syncs pnpm-lock.yaml, then commits, tags
@@ -30,7 +30,7 @@ on:
       dist-tag:
         description: 'npm dist-tag (latest only from master)'
         type: choice
-        options: [latest, next]
+        options: [latest, next, alpha]
         default: latest
 
 permissions: {}
@@ -61,10 +61,10 @@ jobs:
               exit 1
             fi
             pattern='^(patch|minor|major|from-package|[0-9]+\.[0-9]+\.[0-9]+)$'
-          elif [[ "$DIST_TAG" == next ]]; then
+          elif [[ "$DIST_TAG" == next || "$DIST_TAG" == alpha ]]; then
             pattern='^(prerelease|from-package|[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+)$'
           else
-            echo "::error::dist-tag must be latest or next, not '$DIST_TAG'"
+            echo "::error::dist-tag must be latest, next or alpha, not '$DIST_TAG'"
             exit 1
           fi
           if [[ ! "$VERSION" =~ $pattern ]]; then
@@ -102,7 +102,7 @@ jobs:
               echo "::error::from-package needs HEAD to be tagged v$package_version"
               exit 1
             fi
-            if [[ "$DIST_TAG" == latest && "$package_version" == *-* ]] || [[ "$DIST_TAG" == next && "$package_version" != *-* ]]; then
+            if [[ "$DIST_TAG" == latest && "$package_version" == *-* ]] || [[ "$DIST_TAG" != latest && "$package_version" != *-* ]]; then
               echo "::error::version $package_version does not fit dist-tag $DIST_TAG"
               exit 1
             fi
