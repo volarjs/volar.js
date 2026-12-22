@@ -2,17 +2,14 @@ import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
+import { getPlugins } from '../utils/featureWorkers';
 import { transformWorkspaceEdit } from '../utils/transform';
 
 import type * as _ from 'vscode-languageserver-protocol';
 
 export function register(context: LanguageServiceContext) {
 	return async (oldUri: URI, newUri: URI, token = NoneCancellationToken) => {
-		for (const plugin of context.plugins) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
-
+		for (const plugin of getPlugins(context, capabilities => capabilities.fileRenameEditsProvider)) {
 			if (token.isCancellationRequested) {
 				break;
 			}

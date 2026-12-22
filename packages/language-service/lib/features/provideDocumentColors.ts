@@ -9,6 +9,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, token = NoneCancellationToken) => {
 		return documentFeatureWorker(
 			context,
+			capabilities => capabilities.colorProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isColorEnabled(segment.features)),
 			(plugin, document) => {

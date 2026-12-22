@@ -29,6 +29,7 @@ export function register(context: LanguageServiceContext) {
 
 		const tokens = await languageFeatureWorker(
 			context,
+			capabilities => capabilities.semanticTokensProvider,
 			uri,
 			() => range,
 			function*(docs) {

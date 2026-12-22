@@ -10,8 +10,22 @@ import type {
 	SourceScript,
 } from '../types';
 
+/**
+ * The plugins to ask for a feature: those whose capabilities declare it. A server announces its features by the same
+ * declarations, so a function for a feature that its plugin does not declare is not called.
+ */
+export function getPlugins(
+	context: LanguageServiceContext,
+	declares: (capabilities: LanguageServicePlugin['capabilities']) => unknown,
+) {
+	return context.plugins.filter(([{ capabilities }, instance]) =>
+		!context.disabledServicePlugins.has(instance) && declares(capabilities)
+	);
+}
+
 export function documentFeatureWorker<T>(
 	context: LanguageServiceContext,
+	declares: Parameters<typeof getPlugins>[1],
 	uri: URI,
 	valid: (info: MappedDocument) => boolean,
 	worker: (
@@ -23,6 +37,7 @@ export function documentFeatureWorker<T>(
 ) {
 	return languageFeatureWorker(
 		context,
+		declares,
 		uri,
 		() => void 0,
 		function*(map) {
@@ -38,6 +53,7 @@ export function documentFeatureWorker<T>(
 
 export async function languageFeatureWorker<T, K>(
 	context: LanguageServiceContext,
+	declares: Parameters<typeof getPlugins>[1],
 	uri: URI,
 	getRealDocParams: () => K,
 	eachVirtualDocParams: (map: MappedDocument) => Generator<K>,
@@ -56,6 +72,7 @@ export async function languageFeatureWorker<T, K>(
 		return;
 	}
 
+	const plugins = getPlugins(context, declares);
 	let results: T[] = [];
 
 	if (embedded) {
@@ -73,16 +90,12 @@ export async function languageFeatureWorker<T, K>(
 		const { document } = sourceScript;
 		const params = getRealDocParams();
 
-		for (const [pluginIndex, plugin] of Object.entries(context.plugins)) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
-
+		for (const plugin of plugins) {
 			const embeddedResult = await safeCall(
 				() => worker(plugin, document, params, undefined),
-				`Language service plugin "${
-					plugin[0].name
-				}" (${pluginIndex}) failed to provide document feature for ${document.uri}.`,
+				`Language service plugin "${plugin[0].name}" (${
+					context.plugins.indexOf(plugin)
+				}) failed to provide document feature for ${document.uri}.`,
 			);
 			if (!embeddedResult) {
 				continue;
@@ -115,20 +128,16 @@ export async function languageFeatureWorker<T, K>(
 				continue;
 			}
 
-			for (const [pluginIndex, plugin] of Object.entries(context.plugins)) {
-				if (context.disabledServicePlugins.has(plugin[1])) {
-					continue;
-				}
-
+			for (const plugin of plugins) {
 				if (results.length && !combineResult) {
 					continue;
 				}
 
 				const embeddedResult = await safeCall(
 					() => worker(plugin, docs.document, mappedArg, docs),
-					`Language service plugin "${
-						plugin[0].name
-					}" (${pluginIndex}) failed to provide document feature for ${docs.document.uri}.`,
+					`Language service plugin "${plugin[0].name}" (${
+						context.plugins.indexOf(plugin)
+					}) failed to provide document feature for ${docs.document.uri}.`,
 				);
 				if (!embeddedResult) {
 					continue;

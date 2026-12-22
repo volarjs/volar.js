@@ -11,6 +11,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, token = NoneCancellationToken) => {
 		return documentFeatureWorker(
 			context,
+			capabilities => capabilities.foldingRangeProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isFoldingRangesEnabled(segment.features)),
 			(plugin, document) => {

@@ -2,9 +2,14 @@ import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { LanguageServiceContext, LanguageServicePluginInstance, MappedDocument } from '../types';
+import type {
+	LanguageServiceContext,
+	LanguageServicePlugin,
+	LanguageServicePluginInstance,
+	MappedDocument,
+} from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getEmbeddedDocuments, getGeneratedPositions, getSourceRange } from '../utils/featureWorkers';
+import { getEmbeddedDocuments, getGeneratedPositions, getPlugins, getSourceRange } from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
@@ -23,7 +28,7 @@ interface State {
 		order: number;
 		results: {
 			embeddedDocumentUri: URI | undefined;
-			plugin: LanguageServicePluginInstance;
+			plugin: [LanguageServicePlugin, LanguageServicePluginInstance];
 			list: vscode.CompletionList | undefined | null;
 		}[];
 	};
@@ -72,8 +77,6 @@ export function register(context: LanguageServiceContext, state: State) {
 					continue;
 				}
 
-				const pluginIndex = context.plugins.findIndex(plugin => plugin[1] === cacheData.plugin);
-
 				if (cacheData.embeddedDocumentUri) {
 					const embedded = context.getEmbeddedDocument(cacheData.embeddedDocumentUri);
 
@@ -82,11 +85,11 @@ export function register(context: LanguageServiceContext, state: State) {
 					}
 
 					for (const mapped of getGeneratedPositions(embedded, position, SpanMapFeature.Completion)) {
-						if (!cacheData.plugin.provideCompletionItems) {
+						if (!cacheData.plugin[1].provideCompletionItems) {
 							continue;
 						}
 
-						cacheData.list = await cacheData.plugin.provideCompletionItems(
+						cacheData.list = await cacheData.plugin[1].provideCompletionItems(
 							embedded.document,
 							mapped,
 							completionContext,
@@ -97,23 +100,7 @@ export function register(context: LanguageServiceContext, state: State) {
 							continue;
 						}
 
-						for (const item of cacheData.list.items) {
-							if (cacheData.plugin.resolveCompletionItem) {
-								item.data = {
-									uri: uri.toString(),
-									original: {
-										additionalTextEdits: item.additionalTextEdits,
-										textEdit: item.textEdit,
-										data: item.data,
-									},
-									pluginIndex: pluginIndex,
-									embeddedDocumentUri: embedded.document.uri,
-								} satisfies ServiceCompletionData;
-							}
-							else {
-								delete item.data;
-							}
-						}
+						keepDataToResolve(cacheData.list.items, cacheData.plugin, embedded.document.uri);
 
 						cacheData.list = transformCompletionList(
 							cacheData.list,
@@ -124,33 +111,22 @@ export function register(context: LanguageServiceContext, state: State) {
 					}
 				}
 				else {
-					if (!cacheData.plugin.provideCompletionItems) {
+					if (!cacheData.plugin[1].provideCompletionItems) {
 						continue;
 					}
 
-					cacheData.list = await cacheData.plugin.provideCompletionItems(document, position, completionContext, token);
+					cacheData.list = await cacheData.plugin[1].provideCompletionItems(
+						document,
+						position,
+						completionContext,
+						token,
+					);
 
 					if (!cacheData.list) {
 						continue;
 					}
 
-					for (const item of cacheData.list.items) {
-						if (cacheData.plugin.resolveCompletionItem) {
-							item.data = {
-								uri: uri.toString(),
-								original: {
-									additionalTextEdits: item.additionalTextEdits,
-									textEdit: item.textEdit,
-									data: item.data,
-								},
-								pluginIndex: pluginIndex,
-								embeddedDocumentUri: undefined,
-							} satisfies ServiceCompletionData;
-						}
-						else {
-							delete item.data;
-						}
-					}
+					keepDataToResolve(cacheData.list.items, cacheData.plugin, undefined);
 				}
 			}
 		}
@@ -159,8 +135,10 @@ export function register(context: LanguageServiceContext, state: State) {
 			let isFirstMapping = true;
 			let mainCompletionUri: string | undefined;
 
-			const sortedPlugins = [...context.plugins]
-				.filter(plugin => !context.disabledServicePlugins.has(plugin[1]))
+			const sortedPlugins = getPlugins(context, ({ completionProvider }) =>
+				completionContext?.triggerCharacter
+					? completionProvider?.triggerCharacters?.includes(completionContext.triggerCharacter)
+					: completionProvider)
 				.sort((a, b) => sortServices(a[1], b[1]));
 
 			const worker = async (
@@ -181,15 +159,6 @@ export function register(context: LanguageServiceContext, state: State) {
 						continue;
 					}
 
-					if (
-						completionContext?.triggerCharacter
-						&& !plugin[0].capabilities.completionProvider?.triggerCharacters?.includes(
-							completionContext.triggerCharacter,
-						)
-					) {
-						continue;
-					}
-
 					const isAdditional = plugin[1].isAdditionalCompletion;
 
 					if (mainCompletionUri && (!isAdditional || mainCompletionUri !== document.uri)) {
@@ -197,7 +166,7 @@ export function register(context: LanguageServiceContext, state: State) {
 					}
 
 					// avoid duplicate items with .vue and .vue.html
-					if (plugin[1].isAdditionalCompletion && currentResult.results.some(data => data.plugin === plugin[1])) {
+					if (plugin[1].isAdditionalCompletion && currentResult.results.some(data => data.plugin === plugin)) {
 						continue;
 					}
 
@@ -211,25 +180,7 @@ export function register(context: LanguageServiceContext, state: State) {
 						mainCompletionUri = document.uri;
 					}
 
-					const pluginIndex = context.plugins.indexOf(plugin);
-
-					for (const item of completionList.items) {
-						if (plugin[1].resolveCompletionItem) {
-							item.data = {
-								uri: uri.toString(),
-								original: {
-									additionalTextEdits: item.additionalTextEdits,
-									textEdit: item.textEdit,
-									data: item.data,
-								},
-								pluginIndex,
-								embeddedDocumentUri: docs ? document.uri : undefined,
-							} satisfies ServiceCompletionData;
-						}
-						else {
-							delete item.data;
-						}
-					}
+					keepDataToResolve(completionList.items, plugin, docs ? document.uri : undefined);
 
 					if (docs) {
 						completionList = transformCompletionList(
@@ -242,7 +193,7 @@ export function register(context: LanguageServiceContext, state: State) {
 
 					currentResult.results.push({
 						embeddedDocumentUri: docs ? URI.parse(document.uri) : undefined,
-						plugin: plugin[1],
+						plugin,
 						list: completionList,
 					});
 				}
@@ -267,6 +218,30 @@ export function register(context: LanguageServiceContext, state: State) {
 		}
 
 		return combineCompletionList(currentResult.results.map(cacheData => cacheData.list));
+
+		function keepDataToResolve(
+			items: vscode.CompletionItem[],
+			plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
+			embeddedDocumentUri: string | undefined,
+		) {
+			for (const item of items) {
+				if (plugin[0].capabilities.completionProvider?.resolveProvider) {
+					item.data = {
+						uri: uri.toString(),
+						original: {
+							additionalTextEdits: item.additionalTextEdits,
+							textEdit: item.textEdit,
+							data: item.data,
+						},
+						pluginIndex: context.plugins.indexOf(plugin),
+						embeddedDocumentUri,
+					} satisfies ServiceCompletionData;
+				}
+				else {
+					delete item.data;
+				}
+			}
+		}
 
 		function sortServices(a: LanguageServicePluginInstance, b: LanguageServicePluginInstance) {
 			return (b.isAdditionalCompletion ? -1 : 1) - (a.isAdditionalCompletion ? -1 : 1);

@@ -14,6 +14,7 @@ export function register(context: LanguageServiceContext) {
 	) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.autoInsertionProvider,
 			uri,
 			() => ({ selection, change }),
 			function*(docs) {

@@ -9,6 +9,7 @@ export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
 		return languageFeatureWorker(
 			context,
+			capabilities => capabilities.renameProvider?.prepareProvider,
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.Rename),

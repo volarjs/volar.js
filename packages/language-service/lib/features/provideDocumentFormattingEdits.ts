@@ -11,7 +11,7 @@ import type { URI } from 'vscode-uri';
 import { withText } from '../sourceScript';
 import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext, SourceScript } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getSourceRange } from '../utils/featureWorkers';
+import { getPlugins, getSourceRange } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -163,20 +163,18 @@ export function register(context: LanguageServiceContext) {
 						options,
 					);
 				}
-				for (const plugin of context.plugins) {
-					if (context.disabledServicePlugins.has(plugin[1])) {
-						continue;
-					}
+				for (const plugin of getPlugins(context, capabilities => capabilities.documentFormattingProvider)) {
 					codeOptions = await plugin[1].resolveEmbeddedCodeFormattingOptions?.(script, code, codeOptions, token)
 						?? codeOptions;
 				}
 			}
 
-			for (const plugin of context.plugins) {
-				if (context.disabledServicePlugins.has(plugin[1])) {
-					continue;
-				}
+			const plugins = getPlugins(context, capabilities =>
+				onTypeParams
+					? capabilities.documentOnTypeFormattingProvider?.triggerCharacters?.includes(onTypeParams.ch)
+					: capabilities.documentFormattingProvider);
 
+			for (const plugin of plugins) {
 				if (token.isCancellationRequested) {
 					break;
 				}
@@ -185,17 +183,14 @@ export function register(context: LanguageServiceContext) {
 
 				try {
 					if (onTypeParams) {
-						const { ch } = onTypeParams;
-						if (plugin[0].capabilities.documentOnTypeFormattingProvider?.triggerCharacters?.includes(ch)) {
-							edits = await plugin[1].provideOnTypeFormattingEdits?.(
-								document,
-								range.end,
-								ch,
-								options,
-								codeOptions,
-								token,
-							);
-						}
+						edits = await plugin[1].provideOnTypeFormattingEdits?.(
+							document,
+							range.end,
+							onTypeParams.ch,
+							options,
+							codeOptions,
+							token,
+						);
 					}
 					else {
 						edits = await plugin[1].provideDocumentFormattingEdits?.(

@@ -17,22 +17,23 @@ export function register(context: LanguageServiceContext) {
 	) => {
 		return languageFeatureWorker(
 			context,
+			({ signatureHelpProvider }) => {
+				if (
+					signatureHelpContext?.triggerKind === 2 satisfies typeof vscode.SignatureHelpTriggerKind.TriggerCharacter
+					&& signatureHelpContext.triggerCharacter
+				) {
+					const triggerCharacters = signatureHelpContext.isRetrigger
+						? signatureHelpProvider?.retriggerCharacters
+						: signatureHelpProvider?.triggerCharacters;
+					return triggerCharacters?.includes(signatureHelpContext.triggerCharacter);
+				}
+				return signatureHelpProvider;
+			},
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.SignatureHelp),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
-					return;
-				}
-				if (
-					signatureHelpContext?.triggerKind === 2 satisfies typeof vscode.SignatureHelpTriggerKind.TriggerCharacter
-					&& signatureHelpContext.triggerCharacter
-					&& !(
-						signatureHelpContext.isRetrigger
-							? plugin[0].capabilities.signatureHelpProvider?.retriggerCharacters
-							: plugin[0].capabilities.signatureHelpProvider?.triggerCharacters
-					)?.includes(signatureHelpContext.triggerCharacter)
-				) {
 					return;
 				}
 				return plugin[1].provideSignatureHelp?.(document, position, signatureHelpContext, token);

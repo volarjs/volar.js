@@ -12,6 +12,7 @@ export function register(context: LanguageServiceContext) {
 	return async (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
 		let hover = await languageFeatureWorker(
 			context,
+			capabilities => capabilities.hoverProvider,
 			uri,
 			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.Hover),

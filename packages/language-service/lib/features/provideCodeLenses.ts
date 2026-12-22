@@ -24,6 +24,7 @@ export function register(context: LanguageServiceContext) {
 	return async (uri: URI, token = NoneCancellationToken) => {
 		return await documentFeatureWorker(
 			context,
+			capabilities => capabilities.codeLensProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isCodeLensEnabled(segment.features)),
 			async (plugin, document) => {
@@ -35,7 +36,7 @@ export function register(context: LanguageServiceContext) {
 				const pluginIndex = context.plugins.indexOf(plugin);
 
 				codeLens?.forEach(codeLens => {
-					if (plugin[1].resolveCodeLens) {
+					if (plugin[0].capabilities.codeLensProvider?.resolveProvider) {
 						codeLens.data = {
 							kind: 'normal',
 							uri: uri.toString(),

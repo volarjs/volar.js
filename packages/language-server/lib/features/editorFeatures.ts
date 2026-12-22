@@ -87,12 +87,12 @@ export function register(server: LanguageServerState) {
 			}
 			const result: GetServicePluginsRequest.ResponseType = [];
 			for (let pluginIndex = 0; pluginIndex < languageService.context.plugins.length; pluginIndex++) {
-				const plugin = languageService.context.plugins[pluginIndex];
+				const [{ name, capabilities }, instance] = languageService.context.plugins[pluginIndex];
 				result.push({
 					id: pluginIndex,
-					name: plugin[0].name,
-					disabled: languageService.context.disabledServicePlugins.has(plugin[1]),
-					features: Object.keys(plugin[1]),
+					name,
+					disabled: languageService.context.disabledServicePlugins.has(instance),
+					features: Object.entries(capabilities).filter(([, declared]) => declared).map(([capability]) => capability),
 				});
 			}
 			return result;

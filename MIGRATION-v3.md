@@ -285,6 +285,112 @@ const plugin: LanguagePlugin<MyCode> = {
 - `typescript`, `isAssociatedFileOnly` and the `CodegenContext` are removed, the first two with `@volar/typescript`. For the last,
   see [One source per virtual code](#one-source-per-virtual-code).
 
+## Service plugins
+
+### A plugin is asked for what it declares
+
+**A plugin that has a function without the capability for it is silent now, and there is no message about it.** A server announces its
+features by the `capabilities` of the plugins, but a request asked every plugin that had the function. So a function
+without a capability worked as long as another plugin declared the feature. Now the capability is needed for both:
+
+```ts
+// before: the hover worked if another plugin of the server declared `hoverProvider`
+const plugin: LanguageServicePlugin = {
+	capabilities: {},
+	create: () => ({ provideHover }),
+};
+
+// after
+const plugin: LanguageServicePlugin = {
+	capabilities: { hoverProvider: true },
+	create: () => ({ provideHover }),
+};
+```
+
+Most functions and capabilities have the same name. These differ:
+
+| Function | Capability |
+|---|---|
+| `resolveCompletionItem`, `resolveCodeAction`, `resolveCodeLens`, `resolveDocumentLink`, `resolveInlayHint`, `resolveWorkspaceSymbol` | `resolveProvider: true` in the capability of the feature, such as `completionProvider: { resolveProvider: true }` |
+| `provideRenameRange` | `renameProvider: { prepareProvider: true }` |
+| `provideWorkspaceDiagnostics` | `workspaceDiagnostics: true` in `diagnosticProvider` |
+| `provideReferencesCodeLensRanges` | `codeLensProvider` |
+| `provideColorPresentations` | `colorProvider` |
+| `resolveEmbeddedCodeFormattingOptions` | `documentFormattingProvider` |
+
+`provide` and `dispose` need none. The list of service plugins in Volar Labs shows what each plugin declares.
+
+To switch a feature of another plugin off, leave its capability out. That was not enough before: as long as another
+plugin declared the feature, the plugin was asked for it all the same.
+
+```ts
+const html = createHtmlService();
+
+// before
+const plugin: LanguageServicePlugin = {
+	...html,
+	capabilities: { ...html.capabilities, documentFormattingProvider: undefined },
+	create: context => ({ ...html.create(context), provideDocumentFormattingEdits: undefined }),
+};
+
+// after
+const plugin: LanguageServicePlugin = {
+	...html,
+	capabilities: { ...html.capabilities, documentFormattingProvider: undefined },
+};
+```
+
+To change what another plugin answers, wrap its function. A function that you add to it needs its capability too.
+
+```ts
+const plugin: LanguageServicePlugin = {
+	...html,
+	create(context) {
+		const instance = html.create(context);
+		return {
+			...instance,
+			async provideHover(document, position, token) {
+				const hover = await instance.provideHover?.(document, position, token);
+				return hover && withoutReferences(hover);
+			},
+		};
+	},
+};
+```
+
+### The root code is the file
+
+For a file with generated code, a service plugin is asked about the generated documents only. A plugin that works on the file
+itself, for example to format it or to list its symbols, needs a code that is the file: let the root code have the text
+and the language ID of the file, and put what you generate in its `embeddedCodes`.
+
+```ts
+// language plugin
+createVirtualCode: (fileName, text) => ({
+	id: 'root',
+	languageId: 'my',
+	text,
+	mappings: [{
+		virtualStart: 0,
+		virtualEnd: text.length,
+		originalStart: 0,
+		originalEnd: text.length,
+		kind: SpanMapKind.Verbatim,
+	}],
+	embeddedCodes: [generateTypeScript(text)],
+}),
+
+// service plugin
+provideDocumentFormattingEdits(document, range, options) {
+	if (document.languageId === 'my') {
+		return format(document, range, options);
+	}
+},
+```
+
+The plugin knows the file by `document.languageId`, without reading the URI or the ID of the code. With the generated
+TypeScript as the root there is no document of the file, and such a plugin has to answer the editor without Volar.js.
+
 ## `createLanguageService`
 
 - `createLanguage` is removed, and so are `Language`, `sync`, `language.scripts` and `language.maps`. The first argument of
