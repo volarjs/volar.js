@@ -1,0 +1,98 @@
+From 9492edeab8b978cf94416c6697d043fab3404dbb Mon Sep 17 00:00:00 2001
+From: trial <trial@example.com>
+Date: Tue, 22 Dec 2026 10:49:57 +0000
+Subject: [PATCH] Volar 2.5 with the published versions of Vue, through an
+ adapter
+
+---
+ packages/unplugin-dts/package.json            |  2 +-
+ .../unplugin-dts/src/core/processor/vue.ts    | 36 ++++++++++++-------
+ 2 files changed, 25 insertions(+), 13 deletions(-)
+
+diff --git a/packages/unplugin-dts/package.json b/packages/unplugin-dts/package.json
+index 875e91b..afe887f 100644
+--- a/packages/unplugin-dts/package.json
++++ b/packages/unplugin-dts/package.json
+@@ -120,7 +120,7 @@
+   },
+   "dependencies": {
+     "@rollup/pluginutils": "^5.1.4",
+-    "@volar/typescript": "^2.4.26",
++    "@volar/typescript": "2.5.0-alpha.0",
+     "compare-versions": "^6.1.1",
+     "debug": "^4.4.0",
+     "glob-to-regexp": "0.4.1",
+diff --git a/packages/unplugin-dts/src/core/processor/vue.ts b/packages/unplugin-dts/src/core/processor/vue.ts
+index c900aa4..10fcd97 100644
+--- a/packages/unplugin-dts/src/core/processor/vue.ts
++++ b/packages/unplugin-dts/src/core/processor/vue.ts
+@@ -7,16 +7,35 @@ import {
+ } from '@vue/language-core'
+ 
+ import { proxyCreateProgram } from '@volar/typescript'
++import type { LanguagePlugin } from '@volar/language-core'
+ import ts from '../ts-loader.cjs'
+ import { normalizePath, resolve, slash } from '../utils'
+ 
+ const internalSourceFiles = new WeakSet<ts.SourceFile>()
+ const programSourceFileReleasers = new WeakMap<ts.Program, (fileName: string) => void>()
+-interface VueLanguage {
+-  scripts: { delete(fileName: string): void },
++
++/** Gives the language plugin of a Vue version that was built for Volar 2.4 the shape of Volar 2.5. */
++function adaptVueLanguagePlugin(plugin: any, vueOptions: any): LanguagePlugin {
++  if (plugin.languages) return plugin
++  return {
++    languages: {
++      vue: vueOptions.extensions,
++      markdown: vueOptions.vitePressExtensions,
++      html: vueOptions.petiteVueExtensions,
++    },
++    createVirtualCode(fileName, languageId, snapshot, ctx) {
++      // Vue keeps the code of each file by its name and would change it in place.
++      plugin.disposeVirtualCode(fileName)
++      return plugin.createVirtualCode(fileName, languageId, snapshot, ctx)
++    },
++    typescript: {
++      ...plugin.typescript,
++      extraFileExtensions: plugin.typescript.extraFileExtensions.map(
++        ({ extension }: { extension: string }) => `.${extension}`,
++      ),
++    },
++  }
+ }
+-const programLanguages = new WeakMap<ts.Program, VueLanguage>()
+-let activeLanguage: VueLanguage | undefined
+ 
+ export const needsModuleResolutionFallback = true
+ 
+@@ -186,18 +205,12 @@ const createVueProgram = proxyCreateProgram(ts, ts.createProgram, (ts, options)
+     vueOptions,
+     id => id,
+   )
+-  return {
+-    languagePlugins: [vueLanguagePlugin],
+-    setup(instance) {
+-      activeLanguage = instance
+-    },
+-  }
++  return [adaptVueLanguagePlugin(vueLanguagePlugin, vueOptions)]
+ })
+ 
+ export const createProgram = ((options: ts.CreateProgramOptions) => {
+   const prepared = prepareVueProgramOptions(options)
+   const program = createVueProgram(prepared.options)
+-  if (activeLanguage) programLanguages.set(program, activeLanguage)
+   if (prepared.releaseSourceFile) {
+     programSourceFileReleasers.set(program, prepared.releaseSourceFile)
+   }
+@@ -209,6 +222,5 @@ export function isInternalSourceFile(sourceFile: ts.SourceFile) {
+ }
+ 
+ export function releaseSourceFile(program: ts.Program, fileName: string) {
+-  programLanguages.get(program)?.scripts.delete(fileName)
+   programSourceFileReleasers.get(program)?.(fileName)
+ }
+-- 
+2.56.1
+

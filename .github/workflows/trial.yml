@@ -1,37 +1,62 @@
-name: trial unplugin-dts
+name: trial
 on: push
 permissions:
   contents: read
 jobs:
+  pack-vue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { repository: vuejs/language-tools, ref: 20662c06ac7693a9fbf466d44f4cad2f29b94c85, persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm i -g pnpm@11.9.0
+      - run: sed -i -E 's#("@volar/[a-z-]+": )"[^"]+"#\1"2.5.0-alpha.0"#' packages/*/package.json extensions/*/package.json
+      - run: pnpm install --no-frozen-lockfile --ignore-scripts --filter @vue/language-core...
+      - run: npx tsc -b packages/language-core || pnpm exec tsc -b packages/language-core
+      - run: pnpm pack --pack-destination "$PWD"
+        working-directory: packages/language-core
+      - uses: actions/upload-artifact@v6
+        with: { name: vue-pack, path: packages/language-core/*.tgz }
   test:
+    needs: pack-vue
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline]
+        variant: [volar-first, vue-first, both-unported, ported, clean, adapter]
     steps:
       - uses: actions/checkout@v6
         with: { path: trial-repo, persist-credentials: false }
       - uses: actions/checkout@v6
         with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: project, persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { name: vue-pack, path: vue-pack }
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm i -g pnpm@10.11.0
       - run: bash ../trial-repo/trial/apply.sh ${{ matrix.variant }}
         working-directory: project
-      - run: pnpm install ${{ matrix.variant == 'baseline' && '--frozen-lockfile' || '--no-frozen-lockfile' }}
+      - run: pnpm install --no-frozen-lockfile
         working-directory: project
-      - run: ls -d node_modules/.pnpm/@volar* node_modules/.pnpm/@vue+language-core*
+      - run: ls -d node_modules/.pnpm/@volar* node_modules/.pnpm/@vue+language-core* | sed 's/.*pnpm.//'
         working-directory: project
-      - run: pnpm run build
+      - run: pnpm run build > /tmp/build.log 2>&1 || (tail -40 /tmp/build.log; exit 1)
         working-directory: project
-      - run: pnpm -C packages/unplugin-dts exec vitest run --reporter=default --reporter=json --outputFile=/tmp/r.json
+        continue-on-error: true
+      - run: npx tsc --noEmit -p packages/unplugin-dts | head -20
+        working-directory: project
+        continue-on-error: true
+      - run: pnpm -C packages/unplugin-dts exec vitest run --reporter=default --reporter=json --outputFile=/tmp/r.json > /tmp/t.log 2>&1
         working-directory: project
       - if: always()
         run: node trial-repo/trial/summary.mjs /tmp/r.json
       - if: always()
-        run: pnpm exec vitest run -c e2e/vitest.config.ts --reporter=default --reporter=json --outputFile=/tmp/e.json
+        run: pnpm exec vitest run -c e2e/vitest.config.ts --reporter=default --reporter=json --outputFile=/tmp/e.json > /tmp/e.log 2>&1
         working-directory: project
       - if: always()
         run: node trial-repo/trial/summary.mjs /tmp/e.json
+      - if: always()
+        run: cat /tmp/t.log /tmp/e.log | grep -iE "volar|languages|getLanguageId|TypeError|is not a function" | sort | uniq -c | sort -rn | head -20

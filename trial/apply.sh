@@ -1,11 +1,15 @@
+# baseline | volar-first | vue-first | both-unported | ported | clean | adapter
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 v=$1
-if [ "$v" = baseline ]; then exit 0; fi
-if [ "$v" = unported ]; then
-  sed -i -E 's#("@volar/[a-z-]+": )"[^"]+"#\1"2.5.0-alpha.0"#' packages/ts-plugin/package.json
-  printf '\nminimumReleaseAge: 0\n' >> pnpm-workspace.yaml
-else
-  for p in "$here/$v"/*.patch; do git apply -v "$p"; done
-fi
+case $v in baseline|volar-first|vue-first|both-unported) ;; *) for p in "$here/$v"/*.patch; do git apply -v "$p"; done ;; esac
+case $v in volar-first|both-unported) sed -i 's#"@volar/typescript": "[^"]*"#"@volar/typescript": "2.5.0-alpha.0"#' packages/unplugin-dts/package.json ;; esac
+case $v in vue-first|both-unported|ported|clean)
+  T=$(ls "$PWD"/../vue-pack/*.tgz) node -e '
+    const fs=require("fs"),p=JSON.parse(fs.readFileSync("package.json"));
+    p.devDependencies["@vue/language-core"]="file:"+process.env.T;
+    fs.writeFileSync("package.json",JSON.stringify(p,null,2));
+    const f="packages/unplugin-dts/package.json",q=JSON.parse(fs.readFileSync(f));
+    (q.devDependencies??={})["@vue/language-core"]="file:"+process.env.T;
+    fs.writeFileSync(f,JSON.stringify(q,null,2));' ;; esac
 git diff --stat

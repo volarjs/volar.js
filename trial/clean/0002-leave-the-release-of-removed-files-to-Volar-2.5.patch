@@ -1,0 +1,171 @@
+From fab835a99363a3f61e13e2d375405750cc223372 Mon Sep 17 00:00:00 2001
+From: trial <trial@example.com>
+Date: Tue, 22 Dec 2026 10:49:56 +0000
+Subject: [PATCH 2/2] leave the release of removed files to Volar 2.5
+
+---
+ .../unplugin-dts/src/core/processor/index.ts  |  3 +-
+ .../unplugin-dts/src/core/processor/vue.ts    | 37 +++----------------
+ packages/unplugin-dts/src/core/runtime.ts     | 20 +---------
+ 3 files changed, 9 insertions(+), 51 deletions(-)
+
+diff --git a/packages/unplugin-dts/src/core/processor/index.ts b/packages/unplugin-dts/src/core/processor/index.ts
+index 7ccdf7e..6b43763 100644
+--- a/packages/unplugin-dts/src/core/processor/index.ts
++++ b/packages/unplugin-dts/src/core/processor/index.ts
+@@ -22,7 +22,8 @@ export interface ProgramProcessor {
+   createCompilerHost?: (options: ts.CompilerOptions) => VersionedCompilerHost,
+   needsModuleResolutionFallback?: boolean,
+   isInternalSourceFile?: (sourceFile: ts.SourceFile) => boolean,
+-  releaseSourceFile?: (program: ts.Program, fileName: string) => void,
++  /** Whether a program can be created again with the same host after its files changed. */
++  reusesHost?: boolean,
+ }
+ 
+ export async function loadProgramProcessor(type: 'vue' | 'ts' = 'ts'): Promise<ProgramProcessor> {
+diff --git a/packages/unplugin-dts/src/core/processor/vue.ts b/packages/unplugin-dts/src/core/processor/vue.ts
+index c1ea44f..a7c5854 100644
+--- a/packages/unplugin-dts/src/core/processor/vue.ts
++++ b/packages/unplugin-dts/src/core/processor/vue.ts
+@@ -11,9 +11,9 @@ import ts from '../ts-loader.cjs'
+ import { normalizePath, resolve, slash } from '../utils'
+ 
+ const internalSourceFiles = new WeakSet<ts.SourceFile>()
+-const programSourceFileReleasers = new WeakMap<ts.Program, (fileName: string) => void>()
+ 
+ export const needsModuleResolutionFallback = true
++export const reusesHost = true
+ 
+ interface VueRootPathApi {
+   parse: typeof import('node:path').parse,
+@@ -74,9 +74,9 @@ export function createParsedCommandLine(
+   }
+ }
+ 
+-function prepareVueProgramOptions(options: ts.CreateProgramOptions) {
++function prepareVueProgramOptions(options: ts.CreateProgramOptions): ts.CreateProgramOptions {
+   const originalHost = options.host
+-  if (!originalHost) return { options }
++  if (!originalHost) return options
+ 
+   const vueRootNames = options.rootNames.filter(fileName => fileName.endsWith('.vue'))
+ 
+@@ -109,7 +109,6 @@ function prepareVueProgramOptions(options: ts.CreateProgramOptions) {
+   const getSourceFile = originalHost.getSourceFile.bind(originalHost)
+   const fileExists = originalHost.fileExists.bind(originalHost)
+   const readFile = originalHost.readFile.bind(originalHost)
+-  const releasedSourceFiles = new Set<string>()
+   const getCanonicalFileName = (fileName: string) =>
+     normalizePath(originalHost.getCanonicalFileName(fileName))
+   const getSyntheticRoot = (fileName: string) => syntheticRoots.get(getCanonicalFileName(fileName))
+@@ -122,8 +121,6 @@ function prepareVueProgramOptions(options: ts.CreateProgramOptions) {
+       return getSyntheticRoot(fileName)?.text ?? readFile(fileName)
+     },
+     getSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) {
+-      if (releasedSourceFiles.has(getCanonicalFileName(fileName))) return undefined
+-
+       const syntheticRoot = getSyntheticRoot(fileName)
+       if (!syntheticRoot) {
+         return getSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile)
+@@ -143,23 +140,11 @@ function prepareVueProgramOptions(options: ts.CreateProgramOptions) {
+     },
+   }
+ 
+-  const preparedOptions: ts.CreateProgramOptions = {
++  return {
+     ...options,
+     host,
+     rootNames: [...options.rootNames, ...[...syntheticRoots.values()].map(root => root.fileName)],
+   }
+-  return {
+-    options: preparedOptions,
+-    releaseSourceFile(fileName: string) {
+-      const canonicalFileName = getCanonicalFileName(fileName)
+-      releasedSourceFiles.add(canonicalFileName)
+-      try {
+-        preparedOptions.host?.getSourceFile(fileName, ts.ScriptTarget.Latest)
+-      } finally {
+-        releasedSourceFiles.delete(canonicalFileName)
+-      }
+-    },
+-  }
+ }
+ 
+ /**
+@@ -178,19 +163,9 @@ const createVueProgram = proxyCreateProgram(ts, ts.createProgram, (ts, options)
+   return [createVueLanguagePlugin(ts, options.options, vueOptions)]
+ })
+ 
+-export const createProgram = ((options: ts.CreateProgramOptions) => {
+-  const prepared = prepareVueProgramOptions(options)
+-  const program = createVueProgram(prepared.options)
+-  if (prepared.releaseSourceFile) {
+-    programSourceFileReleasers.set(program, prepared.releaseSourceFile)
+-  }
+-  return program
+-}) as typeof ts.createProgram
++export const createProgram = ((options: ts.CreateProgramOptions) =>
++  createVueProgram(prepareVueProgramOptions(options))) as typeof ts.createProgram
+ 
+ export function isInternalSourceFile(sourceFile: ts.SourceFile) {
+   return internalSourceFiles.has(sourceFile)
+ }
+-
+-export function releaseSourceFile(program: ts.Program, fileName: string) {
+-  programSourceFileReleasers.get(program)?.(fileName)
+-}
+diff --git a/packages/unplugin-dts/src/core/runtime.ts b/packages/unplugin-dts/src/core/runtime.ts
+index bd10a8d..dc9d7d7 100644
+--- a/packages/unplugin-dts/src/core/runtime.ts
++++ b/packages/unplugin-dts/src/core/runtime.ts
+@@ -582,7 +582,7 @@ export class Runtime {
+     const internals = getRuntimeInternals(this)
+     const previousHost = this.host
+     const previousLogger = this.logger
+-    const preserveVueHost = !!internals.programProcessor.releaseSourceFile && reason !== 'config'
++    const preserveVueHost = !!internals.programProcessor.reusesHost && reason !== 'config'
+     if (
+       reason === 'create' ||
+       reason === 'delete' ||
+@@ -628,7 +628,6 @@ export class Runtime {
+       this.packageJsonPaths = undefined
+       this.refreshDiagnostics()
+     }
+-    this.releaseRemovedProgramSourceFiles(previousProgram)
+     this.measureProgramReuse(previousProgram, 'fresh', reason, {
+       entries: 0,
+       hits: 0,
+@@ -637,22 +636,6 @@ export class Runtime {
+     })
+   }
+ 
+-  private releaseRemovedProgramSourceFiles(previousProgram: ts.Program) {
+-    const { releaseSourceFile } = getRuntimeInternals(this).programProcessor
+-    if (!releaseSourceFile) return
+-
+-    const currentSourceFiles = new Set(
+-      this.program
+-        .getSourceFiles()
+-        .map(sourceFile => this.getCanonicalFileName(sourceFile.fileName)),
+-    )
+-    for (const sourceFile of previousProgram.getSourceFiles()) {
+-      if (!currentSourceFiles.has(this.getCanonicalFileName(sourceFile.fileName))) {
+-        releaseSourceFile(previousProgram, sourceFile.fileName)
+-      }
+-    }
+-  }
+-
+   private rebuildProgramWithCurrentHost(previousProgram: ts.Program, reason: string) {
+     const internals = getRuntimeInternals(this)
+     this.program = internals.programProcessor.createProgram({
+@@ -666,7 +649,6 @@ export class Runtime {
+     this.watchTargets = undefined
+     this.packageJsonPaths = undefined
+     this.refreshDiagnostics()
+-    this.releaseRemovedProgramSourceFiles(previousProgram)
+     this.measureProgramReuse(previousProgram, 'fresh', reason, {
+       entries: 0,
+       hits: 0,
+-- 
+2.56.1
+
