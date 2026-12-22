@@ -5,7 +5,8 @@ import type { TextChange } from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
 import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 
-const transformedDiagnostics = new WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>();
+// By the function that gives the scripts: each plugin of a project maps the files of its own.
+const transformedDiagnostics = new WeakMap<ServiceScriptReader, WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>>();
 const transformedSourceFile = new WeakSet<ts.SourceFile>();
 
 /**
@@ -36,60 +37,62 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 	program: ts.Program | undefined,
 	isTsc: boolean,
 ): T | undefined {
-	if (!transformedDiagnostics.has(diagnostic)) {
-		transformedDiagnostics.set(diagnostic, undefined);
+	let transformed = transformedDiagnostics.get(getServiceScript);
+	if (!transformed) {
+		transformedDiagnostics.set(getServiceScript, transformed = new WeakMap());
+	}
+	if (!transformed.has(diagnostic)) {
+		// What refers to it from its own related information leaves it out.
+		transformed.set(diagnostic, undefined);
+		transformed.set(diagnostic, transform());
+	}
+	return transformed.get(diagnostic) as T | undefined;
 
-		const { relatedInformation } = diagnostic;
-		if (relatedInformation) {
-			diagnostic.relatedInformation = relatedInformation
-				.map(d => transformDiagnostic(getServiceScript, d, program, isTsc))
-				.filter(d => !!d);
-		}
-
+	function transform(): ts.Diagnostic | undefined {
+		const relatedInformation = diagnostic.relatedInformation
+			?.map(d => transformDiagnostic(getServiceScript, d, program, isTsc))
+			.filter(d => !!d);
+		// TypeScript keeps the diagnostic, and gives it again: it stays as it is.
+		const result = relatedInformation ? { ...diagnostic, relatedInformation } : diagnostic;
 		if (
-			diagnostic.file !== undefined
-			&& diagnostic.start !== undefined
-			&& diagnostic.length !== undefined
+			diagnostic.file === undefined
+			|| diagnostic.start === undefined
+			|| diagnostic.length === undefined
 		) {
-			const [serviceScript, targetScript] = getServiceScript(diagnostic.file.fileName);
-			if (serviceScript) {
-				const [sourceSpanFileName, sourceSpan] = transformTextSpan(
-					undefined,
-					serviceScript,
-					targetScript,
-					{
-						start: diagnostic.start,
-						length: diagnostic.length,
-					},
-					true,
-					data => shouldReportDiagnostics(data, String(diagnostic.source), String(diagnostic.code)),
-				) ?? [];
-				const actualDiagnosticFile = sourceSpanFileName
-					? diagnostic.file.fileName === sourceSpanFileName
-						? diagnostic.file
-						: program?.getSourceFile(sourceSpanFileName)
-					: undefined;
-				if (sourceSpan && actualDiagnosticFile) {
-					if (isTsc) {
-						fillSourceFileText(getServiceScript, diagnostic.file);
-					}
-					transformedDiagnostics.set(diagnostic, {
-						...diagnostic,
-						file: actualDiagnosticFile,
-						start: sourceSpan.start,
-						length: sourceSpan.length,
-					});
-				}
-			}
-			else {
-				transformedDiagnostics.set(diagnostic, diagnostic);
-			}
+			return result;
 		}
-		else {
-			transformedDiagnostics.set(diagnostic, diagnostic);
+		const [serviceScript, targetScript] = getServiceScript(diagnostic.file.fileName);
+		if (!serviceScript) {
+			return result;
+		}
+		const [sourceSpanFileName, sourceSpan] = transformTextSpan(
+			undefined,
+			serviceScript,
+			targetScript,
+			{
+				start: diagnostic.start,
+				length: diagnostic.length,
+			},
+			true,
+			data => shouldReportDiagnostics(data, String(diagnostic.source), String(diagnostic.code)),
+		) ?? [];
+		const actualDiagnosticFile = sourceSpanFileName
+			? diagnostic.file.fileName === sourceSpanFileName
+				? diagnostic.file
+				: program?.getSourceFile(sourceSpanFileName)
+			: undefined;
+		if (sourceSpan && actualDiagnosticFile) {
+			if (isTsc) {
+				fillSourceFileText(getServiceScript, diagnostic.file);
+			}
+			return {
+				...result,
+				file: actualDiagnosticFile,
+				start: sourceSpan.start,
+				length: sourceSpan.length,
+			};
 		}
 	}
-	return transformedDiagnostics.get(diagnostic) as T | undefined;
 }
 
 // fix https://github.com/vuejs/language-tools/issues/4099 without `incremental`

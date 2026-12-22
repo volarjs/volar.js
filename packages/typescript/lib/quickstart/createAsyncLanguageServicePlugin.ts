@@ -4,9 +4,7 @@ import { createProxyLanguageService } from '../node/proxyLanguageService';
 import {
 	createForwardingLanguageService,
 	createProjectHost,
-	isHasAlreadyDecoratedLanguageService,
 	logFailedCreate,
-	makeGetExternalFiles,
 	makeGetScriptInfoWithLargeFileFailsafe,
 } from './languageServicePluginCommon';
 import type { createPluginCallbackAsync } from './languageServicePluginCommon';
@@ -67,15 +65,12 @@ export function createAsyncLanguageServicePlugin(
 			create(info) {
 				let project = projects.get(info.project);
 				if (!project) {
-					if (isHasAlreadyDecoratedLanguageService(info)) {
-						return info.languageService;
-					}
 					const state = decorateWithAsyncInitializationHandling(ts, info, extensions, getScriptKindForExtraExtensions);
 					const { proxy, initialize } = createProxyLanguageService(info.languageService);
 					projects.set(
 						info.project,
 						project = {
-							host: createProjectHost(ts, info),
+							host: createProjectHost(ts, info, () => state.initializing),
 							state,
 							base: info.languageService,
 							proxy,
@@ -175,7 +170,6 @@ export function createAsyncLanguageServicePlugin(
 					() => handed.latest,
 				);
 			},
-			getExternalFiles: makeGetExternalFiles(ts),
 		};
 		return pluginModule;
 	};

@@ -4,7 +4,12 @@ import { createLanguageServicePlugin } from '../lib/quickstart/createLanguageSer
 import type { createPluginCallbackSync } from '../lib/quickstart/languageServicePluginCommon';
 
 // A server as an editor starts it: a client that sends requests to a session.
-export function startSession(root: string, include: string[], createPlugin: createPluginCallbackSync) {
+export function startSession(
+	root: string,
+	include: string[],
+	createPlugin: createPluginCallbackSync | ts.server.PluginModuleFactory[],
+) {
+	const plugins = Array.isArray(createPlugin) ? createPlugin : [createLanguageServicePlugin(createPlugin)];
 	fs.writeFileSync(
 		`${root}/tsconfig.json`,
 		JSON.stringify({ compilerOptions: { strict: true, noLib: true, types: [], module: 'esnext' }, include }),
@@ -23,10 +28,7 @@ export function startSession(root: string, include: string[], createPlugin: crea
 		clearTimeout: id => timers[id - 1] = () => {},
 		setImmediate: callback => timers.push(callback),
 		clearImmediate: id => timers[id - 1] = () => {},
-		require: () => ({
-			module: createLanguageServicePlugin(createPlugin),
-			error: undefined,
-		}),
+		require: (_path, name) => ({ module: plugins[Number(name)], error: undefined }),
 	};
 	const session = new ts.server.Session({
 		host,
@@ -49,7 +51,7 @@ export function startSession(root: string, include: string[], createPlugin: crea
 		},
 		canUseEvents: true,
 		eventHandler: ({ eventName }) => events.push(eventName),
-		globalPlugins: ['plugin'],
+		globalPlugins: plugins.map((_, i) => String(i)),
 	});
 	const request = <T = unknown>(command: string, args: object) =>
 		session.executeCommand({ seq: 0, type: 'request', command, arguments: args } as ts.server.protocol.Request)

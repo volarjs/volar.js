@@ -3,10 +3,14 @@ import type * as ts from 'typescript';
 import { createDecoratedHost, searchExternalFiles } from '../node/decorateLanguageServiceHost';
 import { createServiceScripts, type ServiceScripts, type SetupContext } from '../node/serviceScripts';
 
-export const externalFiles = new WeakMap<ts.server.Project, string[]>();
-export const projectExternalFileExtensions = new WeakMap<ts.server.Project, string[]>();
-export const decoratedLanguageServices = new WeakSet<ts.LanguageService>();
-export const decoratedLanguageServiceHosts = new WeakSet<ts.LanguageServiceHost>();
+interface ProjectPlugin {
+	isInitializing: () => boolean;
+	/** Those of its last create that succeeded. */
+	scripts?: ServiceScripts;
+}
+
+/** The plugins of a project that load this copy of the package, in the order in which TypeScript created them. */
+const projectPlugins = new WeakMap<ts.server.Project, ProjectPlugin[]>();
 
 /**
  * Wrap `getScriptInfo` to handle large files that may crash the language service.
@@ -28,18 +32,31 @@ export function makeGetScriptInfoWithLargeFileFailsafe(info: ts.server.PluginCre
 
 /**
  * The language service host of a project, for the creates of a plugin in it: TypeScript
- * creates a plugin again each time it reloads the project. The host is decorated once, and
- * serves the scripts given to `setScripts` last.
+ * creates a plugin again each time it reloads the project. The host is decorated once for each
+ * plugin, and serves the scripts given to `setScripts` last.
+ *
+ * Several plugins of a project decorate its host and wrap its language service one on top of the
+ * other. A file has the code of the first plugin that generates any, which maps the positions in
+ * it: for the others it is a file without generated code.
  */
 export function createProjectHost(
 	ts: typeof import('typescript'),
 	info: ts.server.PluginCreateInfo,
+	isInitializing = () => false,
 ) {
 	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
 	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
 	const getProjectVersion = info.languageServiceHost.getProjectVersion?.bind(info.languageServiceHost);
 	let decoratedHost: ReturnType<typeof createDecoratedHost> | undefined;
 	let releaseClosedFiles: (() => void) | undefined;
+
+	const plugin: ProjectPlugin = { isInitializing };
+	const earlierPlugins = projectPlugins.get(info.project) ?? [];
+	projectPlugins.set(info.project, [...earlierPlugins, plugin]);
+	const getOwner = (fileName: string) =>
+		earlierPlugins.find(({ scripts }) => scripts?.getServiceScript(fileName)[0])?.scripts;
+	// The plugins whose host this plugin decorated.
+	let decoratedPlugins: ProjectPlugin[] = [];
 
 	if (getProjectVersion) {
 		// The first thing that the language service does for each request.
@@ -54,17 +71,29 @@ export function createProjectHost(
 		 * Decorates the host if no create did yet. Until `setScripts`, it serves its own scripts.
 		 */
 		decorate() {
-			return decoratedHost ??= createDecoratedHost(ts, info.languageServiceHost);
+			if (!decoratedHost) {
+				decoratedPlugins = projectPlugins.get(info.project)!;
+				decoratedHost = createDecoratedHost(ts, info.languageServiceHost);
+			}
+			return decoratedHost;
 		},
 		/**
 		 * Makes the project serve these scripts from now on.
 		 */
 		setScripts(languagePlugins: LanguagePlugin[], serviceScripts: ServiceScripts) {
-			this.decorate().setScripts(languagePlugins, serviceScripts.getTargetScript);
+			this.decorate().setScripts(languagePlugins, fileName => {
+				// The host that is decorated has the open files empty and in another version as long as a plugin is
+				// initializing: TypeScript would keep what they import from its files as not found.
+				if (decoratedPlugins.some(plugin => plugin.isInitializing()) && getScriptInfo(fileName)?.isScriptOpen()) {
+					return;
+				}
+				return (getOwner(fileName) ?? serviceScripts).getTargetScript(fileName);
+			});
 			releaseClosedFiles = serviceScripts.releaseClosedFiles;
+			plugin.scripts = serviceScripts;
 		},
-		createScripts(languagePlugins: LanguagePlugin[]) {
-			return createServiceScripts(
+		createScripts(languagePlugins: LanguagePlugin[]): ServiceScripts {
+			const scripts = createServiceScripts(
 				languagePlugins,
 				fileName => {
 					let snapshot = getScriptInfo(fileName)?.getSnapshot();
@@ -78,6 +107,12 @@ export function createProjectHost(
 				ts.sys.useCaseSensitiveFileNames,
 				fileName => !!getScriptInfo(fileName)?.isScriptOpen(),
 			);
+			return {
+				...scripts,
+				getTargetScript: fileName => getOwner(fileName) ? undefined : scripts.getTargetScript(fileName),
+				getServiceScript: fileName =>
+					getOwner(fileName) ? [undefined, undefined, undefined] : scripts.getServiceScript(fileName),
+			};
 		},
 	};
 }
@@ -140,22 +175,31 @@ export function logFailedCreate(
 	);
 }
 
-export const makeGetExternalFiles =
-	(ts: typeof import('typescript')) => (project: ts.server.Project, updateLevel = 0) => {
-		if (
-			updateLevel >= (1 satisfies ts.ProgramUpdateLevel.RootNamesAndUpdate)
-			|| !externalFiles.has(project)
-		) {
-			const oldFiles = externalFiles.get(project);
-			const extensions = projectExternalFileExtensions.get(project);
-			const newFiles = extensions?.length ? searchExternalFiles(ts, project, extensions) : [];
-			externalFiles.set(project, newFiles);
-			if (oldFiles && !arrayItemsEqual(oldFiles, newFiles)) {
-				project.refreshDiagnostics();
+/** The files of a plugin that TypeScript takes into a project because its tsconfig includes them. */
+export function createExternalFiles() {
+	const extensions = new WeakMap<ts.server.Project, string[]>();
+	const files = new WeakMap<ts.server.Project, string[]>();
+	return {
+		setExtensions(project: ts.server.Project, newExtensions: string[]) {
+			extensions.set(project, newExtensions);
+		},
+		get(ts: typeof import('typescript'), project: ts.server.Project, updateLevel = 0) {
+			if (
+				updateLevel >= (1 satisfies ts.ProgramUpdateLevel.RootNamesAndUpdate)
+				|| !files.has(project)
+			) {
+				const oldFiles = files.get(project);
+				const projectExtensions = extensions.get(project);
+				const newFiles = projectExtensions?.length ? searchExternalFiles(ts, project, projectExtensions) : [];
+				files.set(project, newFiles);
+				if (oldFiles && !arrayItemsEqual(oldFiles, newFiles)) {
+					project.refreshDiagnostics();
+				}
 			}
-		}
-		return externalFiles.get(project)!;
+			return files.get(project)!;
+		},
 	};
+}
 
 export type createPluginCallbackReturnValue = {
 	languagePlugins: LanguagePlugin[];
@@ -182,18 +226,4 @@ function arrayItemsEqual(a: string[], b: string[]) {
 		}
 	}
 	return true;
-}
-
-export function isHasAlreadyDecoratedLanguageService(info: ts.server.PluginCreateInfo) {
-	if (
-		decoratedLanguageServices.has(info.languageService)
-		|| decoratedLanguageServiceHosts.has(info.languageServiceHost)
-	) {
-		return true;
-	}
-	else {
-		decoratedLanguageServices.add(info.languageService);
-		decoratedLanguageServiceHosts.add(info.languageServiceHost);
-		return false;
-	}
 }

@@ -2,12 +2,10 @@ import type * as ts from 'typescript';
 import { getPluginDiagnostics } from '../node/pluginDiagnostics';
 import { createProxyLanguageService } from '../node/proxyLanguageService';
 import {
+	createExternalFiles,
 	createForwardingLanguageService,
 	createProjectHost,
-	isHasAlreadyDecoratedLanguageService,
 	logFailedCreate,
-	makeGetExternalFiles,
-	projectExternalFileExtensions,
 } from './languageServicePluginCommon';
 import type { createPluginCallbackSync } from './languageServicePluginCommon';
 
@@ -34,6 +32,7 @@ export function createLanguageServicePlugin(
 			latest: ts.LanguageService;
 		};
 	}>();
+	const externalFiles = createExternalFiles();
 
 	return modules => {
 		const { typescript: ts } = modules;
@@ -42,9 +41,6 @@ export function createLanguageServicePlugin(
 			create(info) {
 				let project = projects.get(info.project);
 				if (!project) {
-					if (isHasAlreadyDecoratedLanguageService(info)) {
-						return info.languageService;
-					}
 					projects.set(info.project, project = { host: createProjectHost(ts, info) });
 				}
 				const { host, returned } = project;
@@ -64,9 +60,8 @@ export function createLanguageServicePlugin(
 
 				// All of the create is built: from now on, it serves the project.
 				host.setScripts(created.languagePlugins, created.serviceScripts);
-				// TODO: this logic does not seem to appear in the async variant
-				// (createAsyncLanguageServicePlugin)... bug?
-				projectExternalFileExtensions.set(info.project, created.extensions);
+				// TODO: the async variant (createAsyncLanguageServicePlugin) gives no external files... bug?
+				externalFiles.setExtensions(info.project, created.extensions);
 
 				if (returned) {
 					returned.latest = created.languageService;
@@ -99,7 +94,7 @@ export function createLanguageServicePlugin(
 					return { extensions, languagePlugins, serviceScripts, languageService: pluginInfo.languageService };
 				}
 			},
-			getExternalFiles: makeGetExternalFiles(ts),
+			getExternalFiles: (project, updateLevel) => externalFiles.get(ts, project, updateLevel),
 		};
 		return pluginModule;
 	};

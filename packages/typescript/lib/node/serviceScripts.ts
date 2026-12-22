@@ -38,6 +38,8 @@ export interface TargetScript extends ScriptVersion<string> {
  *   the code was generated from.
  *
  * A file that exists only for others to be generated from, and that none is, is its own target without a service script.
+ *
+ * In a TypeScript plugin, a file that an earlier plugin of the project generates code for has none of this one.
  */
 export type ServiceScriptReader = (fileName: string) =>
 	| [serviceScript: TypeScriptServiceScript, targetScript: TargetScript, sourceScript: ScriptVersion<string>]
