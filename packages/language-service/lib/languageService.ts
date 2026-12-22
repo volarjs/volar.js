@@ -92,58 +92,6 @@ export function createLanguageService(
 			}
 		},
 		plugins: [],
-		commands: {
-			rename: {
-				create(uri, position) {
-					return {
-						title: '',
-						command: 'editor.action.rename',
-						arguments: [
-							uri,
-							position,
-						],
-					};
-				},
-				is(command) {
-					return command.command === 'editor.action.rename';
-				},
-			},
-			showReferences: {
-				create(uri, position, locations) {
-					return {
-						title: locations.length === 1 ? '1 reference' : `${locations.length} references`,
-						command: 'editor.action.showReferences',
-						arguments: [
-							uri,
-							position,
-							locations,
-						],
-					};
-				},
-				is(command) {
-					return command.command === 'editor.action.showReferences';
-				},
-			},
-			setSelection: {
-				create(position: vscode.Position) {
-					return {
-						title: '',
-						command: 'setSelection',
-						arguments: [{
-							selection: {
-								selectionStartLineNumber: position.line + 1,
-								positionLineNumber: position.line + 1,
-								selectionStartColumn: position.character + 1,
-								positionColumn: position.character + 1,
-							},
-						}],
-					};
-				},
-				is(command) {
-					return command.command === 'setSelection';
-				},
-			},
-		},
 		disabledEmbeddedDocumentUris: new Set(),
 		disabledServicePlugins: new WeakSet(),
 		decodeEmbeddedDocumentUri,
@@ -182,7 +130,7 @@ function createLanguageServiceBase(
 			plugin.capabilities.signatureHelpProvider?.retriggerCharacters ?? []
 		).flat(),
 
-		executeCommand(command: string, args: any[], token = NoneCancellationToken) {
+		executeCommand(command: string, args: any[], token: vscode.CancellationToken = NoneCancellationToken) {
 			for (const plugin of context.plugins) {
 				if (context.disabledServicePlugins.has(plugin[1])) {
 					continue;

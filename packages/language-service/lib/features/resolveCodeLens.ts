@@ -27,7 +27,16 @@ export function register(context: LanguageServiceContext) {
 				await findReferences(URI.parse(data.sourceFileUri), item.range.start, { includeDeclaration: false }, token)
 					?? [];
 
-			item.command = context.commands.showReferences.create(data.sourceFileUri, item.range.start, references);
+			const title = references.length === 1 ? '1 reference' : `${references.length} references`;
+			const editorCommands = context.env.clientCapabilities?.experimental?.commands?.commands;
+			// An editor without the command still shows the number.
+			item.command = editorCommands?.includes('editor.action.showReferences')
+				? {
+					title,
+					command: 'editor.action.showReferences',
+					arguments: [data.sourceFileUri, item.range.start, references],
+				}
+				: { title, command: '' };
 		}
 
 		delete item.data;
