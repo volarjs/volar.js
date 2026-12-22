@@ -10,6 +10,7 @@ import {
 	type SetupContext,
 	type TargetScript,
 } from './serviceScripts';
+import { transformDiagnostic } from './transform';
 import { transformEmittedFile } from './transformEmittedFile';
 import { createTextSnapshot, fixupImpliedNodeFormatForFile } from './utils';
 
@@ -326,6 +327,14 @@ export function proxyCreateProgram(
 					targetSourceFile,
 					(fileName, text, writeByteOrderMark, onError, sourceFiles, data) => {
 						text = transformEmittedFile(ts, getServiceScript, fileName, text, sourceFiles);
+						// The errors of a declaration file. A builder program tells also by their positions whether what other files
+						// see of a file changed. They are replaced in place: TypeScript reads what a callback sets on this object.
+						const output = data as { diagnostics?: ts.DiagnosticWithLocation[] } | undefined;
+						if (output?.diagnostics) {
+							output.diagnostics = output.diagnostics
+								.map(d => transformDiagnostic(getServiceScript, d, program, true))
+								.filter(d => !!d);
+						}
 						if (writeFile) {
 							writeFile(fileName, text, writeByteOrderMark, onError, sourceFiles, data);
 						}
