@@ -50,7 +50,7 @@ export function createLanguageServiceHost(
 	);
 	let lastTsVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
 	let lastOtherVirtualFileSnapshots = new Set<ts.IScriptSnapshot>();
-	let languageServiceHost: ts.LanguageServiceHost = {
+	const languageServiceHost: ts.LanguageServiceHost = {
 		...sys,
 		getCurrentDirectory() {
 			return projectHost.getCurrentDirectory();
@@ -156,12 +156,6 @@ export function createLanguageServiceHost(
 		getScriptVersion,
 		getScriptSnapshot,
 	};
-
-	for (const plugin of languagePlugins) {
-		if (plugin.typescript?.resolveLanguageServiceHost) {
-			languageServiceHost = plugin.typescript.resolveLanguageServiceHost(languageServiceHost);
-		}
-	}
 
 	if (pluginExtensions.length) {
 		// TODO: can this share between monorepo packages?

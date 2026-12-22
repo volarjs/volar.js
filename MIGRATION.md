@@ -17,6 +17,7 @@ keeps. A script, and the code generated from it, never changes.
 | `disposeVirtualCode(id, code)` | removed |
 | `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
 | `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
+| `typescript.resolveLanguageServiceHost(host)` | removed: the `setup({ project })` of the language server or checker can change the methods of `project.typescript.languageServiceHost` |
 
 A plugin without the first two keeps its `createVirtualCode` as it is, as long as it never changes a virtual code after it returned it.
 
@@ -139,7 +140,7 @@ What we found in their published code. Those with file extensions of their own a
 | --- | --- |
 | Astro | `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `extraFileExtensions` |
 | MDX | nothing |
-| Glint | `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin |
+| Glint | `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
 | CSS Modules Kit | `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |
 | Angular (JetBrains) | `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
 | ts-macro, Twoslash | `mapperFactory` → `createMapper` |
