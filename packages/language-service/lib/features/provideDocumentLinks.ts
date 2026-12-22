@@ -17,7 +17,7 @@ export function register(context: LanguageServiceContext) {
 		return await documentFeatureWorker(
 			context,
 			uri,
-			docs => docs[2].segments.some(segment => isDocumentLinkEnabled(segment.features)),
+			docs => docs.map.segments.some(segment => isDocumentLinkEnabled(segment.features)),
 			async (plugin, document) => {
 				if (token.isCancellationRequested) {
 					return;

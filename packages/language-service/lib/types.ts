@@ -1,4 +1,4 @@
-import type { IScriptSnapshot, Language, SourceScript, VirtualCode } from '@volar/language-core';
+import type { IScriptSnapshot, Language, Mapper, SourceScript, VirtualCode } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
@@ -43,8 +43,23 @@ export interface LanguageServiceCommand<T extends any[]> {
 	is(value: vscode.Command): boolean;
 }
 
+/** A document that is generated from another one, `source`, and the map between the two. */
+export interface MappedDocument {
+	source: TextDocument;
+	document: TextDocument;
+	map: Mapper;
+}
+
+/** A document that a language plugin generated from a script. */
+export interface EmbeddedDocument extends MappedDocument {
+	script: SourceScript<URI>;
+	code: VirtualCode;
+}
+
 export interface LanguageServiceContext {
 	language: Language<URI>;
+	/** The document that `uri` names, if it is that of a generated one. */
+	getEmbeddedDocument(uri: URI): EmbeddedDocument | undefined;
 	getLanguageService(): LanguageService;
 	env: LanguageServiceEnvironment;
 	inject<Provide = any, K extends keyof Provide = keyof Provide>(

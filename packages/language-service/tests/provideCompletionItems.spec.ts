@@ -31,6 +31,7 @@ function createContext(plugins: LanguageServicePluginInstance[]): LanguageServic
 		},
 		plugins: plugins.map(instance => [plugin, instance] as [LanguageServicePlugin, LanguageServicePluginInstance]),
 		disabledServicePlugins: new WeakSet(),
+		getEmbeddedDocument: () => undefined,
 		decodeEmbeddedDocumentUri: () => undefined,
 		encodeEmbeddedDocumentUri: (uri: URI) => uri,
 	} as unknown as LanguageServiceContext;

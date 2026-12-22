@@ -1,12 +1,12 @@
-import { type IScriptSnapshot, type SourceScript, type VirtualCode } from '@volar/language-core';
+import type { IScriptSnapshot } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { LanguageServiceContext } from '../types';
+import type { LanguageServiceContext, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
-import { documentFeatureWorker, type DocumentsAndMap, getSourceRange } from '../utils/featureWorkers';
+import { documentFeatureWorker, getSourceRange } from '../utils/featureWorkers';
 import { createUriMap } from '../utils/uriMap';
 
 export interface ServiceDiagnosticData {
@@ -63,20 +63,12 @@ export function register(context: LanguageServiceContext) {
 		response?: (result: vscode.Diagnostic[]) => void,
 		token = NoneCancellationToken,
 	) => {
-		let langaugeIdAndSnapshot: SourceScript<URI> | VirtualCode | undefined;
-
-		const decoded = context.decodeEmbeddedDocumentUri(uri);
-		if (decoded) {
-			langaugeIdAndSnapshot = context.language.scripts.get(decoded[0])?.generated?.embeddedCodes.get(decoded[1]);
-		}
-		else {
-			langaugeIdAndSnapshot = context.language.scripts.get(uri);
-		}
-		if (!langaugeIdAndSnapshot) {
+		const { languageId, snapshot } = context.getEmbeddedDocument(uri)?.code ?? context.language.scripts.get(uri) ?? {};
+		if (languageId === undefined || !snapshot) {
 			return [];
 		}
 
-		const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
+		const document = context.documents.get(uri, languageId, snapshot);
 		const lastResponse = lastResponses.get(uri) ?? lastResponses.set(uri, {
 			semantic: { errors: [] },
 			syntactic: { errors: [] },
@@ -89,9 +81,9 @@ export function register(context: LanguageServiceContext) {
 		for (const cache of Object.values(lastResponse)) {
 			const oldSnapshot = cache.snapshot;
 			const oldDocument = cache.document;
-			const change = oldSnapshot ? langaugeIdAndSnapshot.snapshot.getChangeRange(oldSnapshot) : undefined;
+			const change = oldSnapshot ? snapshot.getChangeRange(oldSnapshot) : undefined;
 
-			cache.snapshot = langaugeIdAndSnapshot.snapshot;
+			cache.snapshot = snapshot;
 			cache.document = document;
 
 			if (!updateCacheRangeFailed && oldDocument && change) {
@@ -136,7 +128,7 @@ export function register(context: LanguageServiceContext) {
 			const result = await documentFeatureWorker(
 				context,
 				uri,
-				docs => docs[2].segments.length > 0,
+				docs => docs.map.segments.length > 0,
 				async (plugin, document) => {
 					const interFileDependencies = plugin[0].capabilities.diagnosticProvider?.interFileDependencies;
 					if (kind === 'semantic' !== interFileDependencies) {
@@ -192,7 +184,7 @@ export function register(context: LanguageServiceContext) {
 			);
 			if (result) {
 				cache.errors = result;
-				cache.snapshot = langaugeIdAndSnapshot?.snapshot;
+				cache.snapshot = snapshot;
 			}
 		}
 	};
@@ -201,7 +193,7 @@ export function register(context: LanguageServiceContext) {
 export function transformDiagnostic(
 	context: LanguageServiceContext,
 	error: vscode.Diagnostic,
-	docs: DocumentsAndMap | undefined,
+	docs: MappedDocument | undefined,
 ) {
 	// clone it to avoid modify cache
 	let _error: vscode.Diagnostic = { ...error };
@@ -218,24 +210,14 @@ export function transformDiagnostic(
 		const relatedInfos: vscode.DiagnosticRelatedInformation[] = [];
 
 		for (const info of _error.relatedInformation) {
-			const decoded = context.decodeEmbeddedDocumentUri(URI.parse(info.location.uri));
-			const sourceScript = decoded && context.language.scripts.get(decoded[0]);
-			const virtualCode = decoded && sourceScript?.generated?.embeddedCodes.get(decoded[1]);
+			const embedded = context.getEmbeddedDocument(URI.parse(info.location.uri));
 
-			if (sourceScript && virtualCode) {
-				const embeddedDocument = context.documents.get(
-					context.encodeEmbeddedDocumentUri(sourceScript.id, virtualCode.id),
-					virtualCode.languageId,
-					virtualCode.snapshot,
-				);
-				const map = context.language.maps.get(virtualCode);
-				const sourceDocument = context.documents.get(sourceScript.id, sourceScript.languageId, sourceScript.snapshot);
-				const docs: DocumentsAndMap = [sourceDocument, embeddedDocument, map];
-				const range = getSourceRange(docs, info.location.range);
+			if (embedded) {
+				const range = getSourceRange(embedded, info.location.range);
 				if (range) {
 					relatedInfos.push({
 						location: {
-							uri: sourceDocument.uri,
+							uri: embedded.source.uri,
 							range,
 						},
 						message: info.message,

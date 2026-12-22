@@ -4,7 +4,6 @@ export * from './lib/languageService';
 export * from './lib/types';
 export { stringToSnapshot } from './lib/utils/common';
 export {
-	type DocumentsAndMap,
 	getGeneratedPositions,
 	getGeneratedRanges,
 	getSourcePosition,

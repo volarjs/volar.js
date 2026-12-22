@@ -42,16 +42,16 @@ export function register(context: LanguageServiceContext) {
 					only: codeActionContext.only,
 				};
 				const mapped = findOverlapCodeRange(
-					docs[0].offsetAt(range.start),
-					docs[0].offsetAt(range.end),
-					docs[2],
+					docs.source.offsetAt(range.start),
+					docs.source.offsetAt(range.end),
+					docs.map,
 					SpanMapFeature.CodeActions,
 				);
 				if (mapped) {
 					yield {
 						range: {
-							start: docs[1].positionAt(mapped.start),
-							end: docs[1].positionAt(mapped.end),
+							start: docs.document.positionAt(mapped.start),
+							end: docs.document.positionAt(mapped.end),
 						},
 						codeActionContext: _codeActionContext,
 					};

@@ -4,11 +4,7 @@ import type { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import {
-	getGeneratedPositions,
-	getSourceRange,
-	languageFeatureWorker,
-} from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {

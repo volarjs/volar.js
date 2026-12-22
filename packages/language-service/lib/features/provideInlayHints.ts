@@ -25,15 +25,15 @@ export function register(context: LanguageServiceContext) {
 			() => range,
 			function*(docs) {
 				const mapped = findOverlapCodeRange(
-					docs[0].offsetAt(range.start),
-					docs[0].offsetAt(range.end),
-					docs[2],
+					docs.source.offsetAt(range.start),
+					docs.source.offsetAt(range.end),
+					docs.map,
 					SpanMapFeature.InlayHints,
 				);
 				if (mapped) {
 					yield {
-						start: docs[1].positionAt(mapped.start),
-						end: docs[1].positionAt(mapped.end),
+						start: docs.document.positionAt(mapped.start),
+						end: docs.document.positionAt(mapped.end),
 					};
 				}
 			},
@@ -66,7 +66,7 @@ export function register(context: LanguageServiceContext) {
 				return inlayHints
 					.map((_inlayHint): vscode.InlayHint | undefined => {
 						const edits = _inlayHint.textEdits
-							?.map(textEdit => transformTextEdit(textEdit, range => getSourceRange(docs, range), docs[1]))
+							?.map(textEdit => transformTextEdit(textEdit, range => getSourceRange(docs, range), docs.document))
 							.filter(textEdit => !!textEdit);
 
 						const position = getSourcePosition(docs, _inlayHint.position, SpanMapFeature.InlayHints);

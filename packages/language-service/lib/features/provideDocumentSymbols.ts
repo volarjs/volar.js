@@ -12,7 +12,7 @@ export function register(context: LanguageServiceContext) {
 		return documentFeatureWorker(
 			context,
 			uri,
-			docs => docs[2].segments.some(segment => isSymbolsEnabled(segment.features)),
+			docs => docs.map.segments.some(segment => isSymbolsEnabled(segment.features)),
 			(plugin, document) => {
 				if (token.isCancellationRequested) {
 					return;

@@ -10,7 +10,7 @@ export function register(context: LanguageServiceContext) {
 		return documentFeatureWorker(
 			context,
 			uri,
-			docs => docs[2].segments.some(segment => isColorEnabled(segment.features)),
+			docs => docs.map.segments.some(segment => isColorEnabled(segment.features)),
 			(plugin, document) => {
 				if (token.isCancellationRequested) {
 					return;
