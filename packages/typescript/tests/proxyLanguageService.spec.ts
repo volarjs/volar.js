@@ -22,4 +22,13 @@ describe('proxy language service', () => {
 		proxy.getFileReferences('/a.ts');
 		expect(replacementCalled).toBe(true);
 	});
+
+	it('keeps the order of what TypeScript finds', () => {
+		const files = ['/b.ts', '/a.ts', '/b.ts', '/c.ts'];
+		const { proxy, initialize } = createProxyLanguageService({
+			getFileReferences: () => files.map(fileName => ({ fileName, textSpan: { start: 0, length: 1 } })),
+		} as unknown as ts.LanguageService);
+		initialize(() => [undefined, undefined, undefined]);
+		expect(proxy.getFileReferences('/a.ts').map(({ fileName }) => fileName)).toEqual(['/b.ts', '/a.ts', '/c.ts']);
+	});
 });
