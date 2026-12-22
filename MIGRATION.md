@@ -9,6 +9,20 @@ keeps. A script, and the code generated from it, never changes.
 | a language server, or a language service plugin | [Language servers and service plugins](#language-servers-and-service-plugins) |
 | a TypeScript plugin, or a wrapper of `tsc` | [TypeScript plugins and `runTsc`](#typescript-plugins-and-runtsc) |
 
+## Before you start
+
+- **Your published range.** `^2.4.x` takes 2.5.0 too, and what is written for 2.4 does not work with it. Publish a version with
+  `~2.4.x` first.
+- **`volar-service-*`.** All of them need a version after 0.0.72. Those of `typescript`, `markdown` and `pug` then need 2.5, the
+  others take 2.4 as well.
+- **One version for the host and its language plugins.** If they are installed apart, as a TypeScript plugin that comes with an
+  extension for VS Code and loads the language plugin of the user's project, neither works with one of the other version. A
+  plugin of 2.4 stops a host of 2.5 with an error, which tsserver and a language server only write to their log. A plugin of 2.5 fails in a host of 2.4 without
+  a word, in `.ts` files too, as 2.4 asks it for every file. Look at the version of what you load, and use your own copy if it is
+  another; until all have moved, keep `if (languageId !== 'foo') return;` in `createVirtualCode`.
+- **What stays.** `decodeEmbeddedDocumentUri` and `encodeEmbeddedDocumentUri` are as they were: where you only need the URI of the
+  file, leave them.
+
 ## Language plugins
 
 | 2.4 | 2.5 |
@@ -24,7 +38,8 @@ keeps. A script, and the code generated from it, never changes.
 | `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
 | `typescript.resolveLanguageServiceHost(host)` | removed: the `setup({ project })` of the language server or checker can change the methods of `project.typescript.languageServiceHost` |
 
-`languages` lists all that a plugin takes. `createVirtualCode` is only called for those, with the ID from the list, so it need not compare it.
+`languages` lists all that a plugin takes. `createVirtualCode` is only called for those, with the ID from the list, so it need not
+compare it, unless [a host of 2.4](#before-you-start) can load the plugin.
 
 ```ts
 // 2.4
@@ -168,23 +183,39 @@ This works in 2.4 too, but there `findReferences` lists such a name twice.
 
 ### Errors that the plugin finds
 
-What the parser or compiler of your language reports can be returned with the code, on the outermost virtual code, at positions of the file:
+A file that your parser or compiler could not read can say so with its code. TypeScript then has these errors as syntax errors
+of the file:
 
 ```ts
-createVirtualCode(fileName, languageId, snapshot) {
-	const { code, errors } = compile(snapshot);
-	return {
-		id: 'root',
-		// …
-		diagnostics: errors.map(({ message, start, end }) => ({ messageText: message, start, length: end - start, code: 1 })),
-	};
-}
+const plugin = {
+	// …
+	diagnosticSource: 'foo-parser',
+	createVirtualCode(fileName, languageId, snapshot) {
+		const { code, errors } = compile(snapshot);
+		return {
+			id: 'root',
+			// …
+			diagnostics: errors.map(({ message, start, end }) => ({ messageText: message, start, length: end - start, code: 1 })),
+		};
+	},
+};
 ```
 
+As with syntax errors, `tsc` reports no type errors, of any file, as long as there is one. So this is for errors after which there is
+nothing to check. It is not for:
+
+- errors that leave the types worth checking,
+- warnings: there are none,
+- codes that are not numbers.
+
+Keep what reports those now, and keep the errors [by snapshot](#what-a-plugin-keeps), so that a file is not compiled again for
+them: in a patch of `decorateProgram` that is `errors.get(getServiceScript(fileName)[1].snapshot)`.
+
 - `runTsc`, a TypeScript plugin, `@volar/kit` and a language server with a TypeScript project report them. A server beside your TypeScript
-  plugin does not, so that they are not there twice. Remove what reported them until now: a patch of `decorateProgram`, or a service plugin.
-- They are syntax errors to TypeScript: as long as there is one, `tsc` reports no type errors.
-- The fields are those of the content mappers of TypeScript 7.1. There are no warnings.
+  plugin does not, so that they are not there twice. Remove what reported the same ones until now.
+- `diagnosticSource` is what an editor names as their source, or else it names the language ID. `tsc` prints `TS` and the code.
+- tsserver sends them with its syntax errors, in `syntaxDiag` and not in `semanticDiag`.
+- The fields are those of the content mappers of TypeScript 7.1. If your virtual code has a field `diagnostics` of its own, rename it.
 - Leave the field out if your build reports the errors already, and `tsc` should not.
 
 ### What the code is generated from
@@ -287,11 +318,20 @@ It also has `source`, the document of the file, and `map`, between `source` and 
 `document` shows. The lookup by the URI reads the file as it is now, which is another version if the user typed while the
 request waited.
 
+The ID of a code can have capitals now, which are escaped in the URI. Where you compare such URIs as text, as in the
+`fileMatch` of a JSON or YAML schema, take `context.encodeEmbeddedDocumentUri(uri, id).toString()` instead of putting it together.
+
 It takes a URI too, for the version of now: `context.getEmbeddedDocument(URI.parse(item.data.uri))`, as in the `resolve`
 functions. For a file without generated code it returns nothing.
 
 It knows the documents that Volar gave to your plugin, not one that was made with the same URI. When it formats, the HTML
 service calls its `format` with a document of its own: there, give the URI, `context.getEmbeddedDocument(URI.parse(document.uri))`.
+
+### Files that are not open
+
+A service plugin can no longer add files, as with `context.language.scripts.set`. `context.getScript(uri)` has the documents of the
+editor, and in a server with a TypeScript project also the files on disk, with the ID `plaintext` if no plugin lists their extension.
+Read any other with `context.env.fs`, and make a `TextDocument` of it.
 
 ### Change what another plugin answers
 
@@ -360,16 +400,34 @@ Without it, nothing is renamed after the refactoring, and the lens with the numb
 const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
 ```
 
+**`getScript(fileName).generated.root` generates the code of a file again**, unless it is open in the editor: only the service script
+and its mappings are kept, which is what `getServiceScript` reads. A loop over the files of a project that only renames
+`language.scripts.get` to `getScript` works, and compiles each file twice. Keep what it needs [by snapshot](#what-a-plugin-keeps), and
+read it with `targetScript.snapshot`.
+
+`createLanguageServicePlugin` and `createAsyncLanguageServicePlugin` need no copy to change what they do. Assign
+`info.languageService` in the callback, for what Volar asks TypeScript, or in `setup`, for what the editor is answered.
+
 These paths are public. They are not exported by the entry of `@volar/typescript`, which is also used in a browser and would
 take `tsc` and tsserver 10 ms more to load:
 
 - `@volar/typescript/lib/quickstart/createLanguageServicePlugin` and `…/createAsyncLanguageServicePlugin`
 - `@volar/typescript/lib/quickstart/runTsc`
 - `@volar/typescript/lib/node/transform`
+- `@volar/typescript/lib/node/serviceScripts`, for the types `SetupContext` and `ServiceScriptReader`
 
-Only the service script and its mappings are kept for files that are not open in the editor, and for all files of `runTsc`.
-`getServiceScript` reads those. `getScript(fileName).generated.root` generates the rest again, so do not read it in a loop
-over the files of a project when the service script is enough.
+## What you can remove
+
+Workarounds that we found in published code, and that 2.5 does not need:
+
+| Workaround | Now |
+| --- | --- |
+| a patch of `toSourceRanges`, for an import that is added at the start of a file | the edit is kept |
+| merging the references of one definition in `findReferences` | they are listed once |
+| mapping the errors of declaration files that `program.emit` gives to `writeFile` | they are mapped. Do remove it: mapped twice, they are lost |
+| a patch of `sleep`, for a checker that waits 10 ms before each plugin | it does not wait |
+| `getParsedCommandLine` on the host of a language server, against `Maximum call stack size exceeded` with project references | it does not recurse |
+| `organizeImports` that is only passed on if it can be mapped as a whole | it is all or nothing |
 
 ## Known plugins
 
@@ -377,17 +435,17 @@ What we found in their published code. Those with `languages` in their row repla
 
 | | To change |
 | --- | --- |
-| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`; the errors of `compilerDiagnostics` can be `diagnostics`, for `tsc` and editors to report them without the service plugin. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
+| Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`, for which `@volar/typescript` has to be a dependency; `fileMatch` of the content collections with `encodeEmbeddedDocumentUri`, or names with capitals are not checked; the patch of `sleep` and `getParsedCommandLine` can go. `compilerDiagnostics` stay in the service plugin, as they have warnings. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
 | MDX | its TypeScript plugin, up to 0.1.4: `languages: { mdx: ['.mdx'] }`; `resolveLanguageServiceHost` can go. Its language server has not used Volar since 0.7.0 |
-| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; in `ember-tsc`, the errors of the transform → `diagnostics`, instead of the patch of `decorateProgram` that reports them; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
-| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors → `diagnostics`; `mapperFactory` → `createMapper` |
+| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; in `ember-tsc`, the errors of the transform → `diagnostics`, with `diagnosticSource: 'glint'`, instead of the patches of `decorateProgram` and of `program.emit`; `scripts.get` in the tsserver plugin; the extension and the project of the user can have different versions, see [Before you start](#before-you-start); `resolveLanguageServiceHost`, which nothing calls there, can go |
+| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors can be `diagnostics`, with `diagnosticSource: 'css-modules-kit'`; `mapperFactory` can go, see [A name with quotes](#a-name-with-quotes-in-the-generated-code), and so can what `findReferences` merges |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
 | ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go |
 | Twoslash | `createLanguage` and `scripts.set` → `createSourceScript` |
 | MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode`; the errors of its `diagnostics` → `diagnostics` of the code, so that `tsc` reports them too, and its warnings stay in the service plugin |
 | Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go; `errors` of the template can be `diagnostics`, if `tsc` should report what the build does |
-| unplugin-dts, vue-sfc-transformer | `scripts.delete` can go |
-| TSRX | `getLanguageId` → `languages`; `updateVirtualCode` → return a new code; `setup` of `createLanguageServicePlugin` instead of the copy of it, whose internal functions changed; the compile errors → `diagnostics`, instead of the patches of `decorateProgram` and `process.exit`. Its warnings stay in the service plugin |
+| unplugin-dts, vue-sfc-transformer | `scripts.delete` can go. The language plugin is the one of the installed `@vue/language-core`: both have to be for the same version of Volar, so ask for a version of Vue that is |
+| TSRX | `getLanguageId` → `languages`; `updateVirtualCode` → return a new code; `setup` of `createLanguageServicePlugin` instead of the copy of it, whose internal functions changed. The compile errors stay in the patches of `decorateProgram` and `process.exit`, as they have warnings and codes with letters: keep them by snapshot, or each file is compiled twice |
 | Vue Vine | `languages: { typescript: ['.vine.ts'] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`, whose `map` replaces `language.maps.get`; `vineCompileErrs` → `diagnostics`. Its warnings stay in the service plugin |
 | golar | `getLanguageId` → `languages`; `createSourceScript` instead of calling the plugins; `getVirtualCodeErrors` → `diagnostics` |
 | TSSLint | `createLanguage` → `createServiceScripts`, and its `getServiceScript` instead of `language` for `initialize` and the functions of `lib/node/transform`; `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)`; the plugin with `resolveFileLanguageId` can go |
