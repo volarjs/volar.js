@@ -20,69 +20,31 @@ jobs:
         working-directory: packages/language-core
       - uses: actions/upload-artifact@v6
         with: { name: vue-pack, path: packages/language-core/*.tgz }
-  test:
+  measure:
     needs: pack-vue
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [volar-2.4.31, volar-2.4.32, ported]
     steps:
       - uses: actions/checkout@v6
         with: { path: trial-repo, persist-credentials: false }
       - uses: actions/checkout@v6
-        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: project, persist-credentials: false }
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: baseline, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: adapter, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: clean, persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: vue-pack, path: vue-pack }
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm i -g pnpm@10.11.0
-      - run: bash ../trial-repo/trial/apply.sh ${{ matrix.variant }}
-        working-directory: project
-      - run: pnpm install --no-frozen-lockfile
-        working-directory: project
-      - run: ls -d node_modules/.pnpm/@volar* node_modules/.pnpm/@vue+language-core* | sed 's/.*pnpm.//'
-        working-directory: project
-      - run: pnpm run build > /tmp/build.log 2>&1 || (tail -40 /tmp/build.log; exit 1)
-        working-directory: project
-        continue-on-error: true
-      - run: npx tsc --noEmit -p packages/unplugin-dts | head -20
-        working-directory: project
-        continue-on-error: true
-      - run: pnpm -C packages/unplugin-dts exec vitest run --reporter=default --reporter=json --outputFile=/tmp/r.json > /tmp/t.log 2>&1
-        working-directory: project
-      - if: always()
-        run: node trial-repo/trial/summary.mjs /tmp/r.json
-      - if: always()
-        run: pnpm exec vitest run -c e2e/vitest.config.ts --reporter=default --reporter=json --outputFile=/tmp/e.json > /tmp/e.log 2>&1
-        working-directory: project
-      - if: always()
-        run: node trial-repo/trial/summary.mjs /tmp/e.json
-      - if: always()
-        run: cat /tmp/t.log /tmp/e.log | grep -iE "volar|languages|getLanguageId|TypeError|is not a function" | sort | uniq -c | sort -rn | head -5
-      - if: always()
-        run: grep -nE "Error:|ENOENT" /tmp/e.log | cut -c1-400 | sort -u -k2 | head -12
-  minimal:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        vue-tsc: [3.3.3, 3.4.4]
-    steps:
-      - uses: actions/setup-node@v6
-        with: { node-version: 24 }
+      - run: bash ../trial-repo/trial/apply.sh baseline && pnpm install --ignore-scripts --frozen-lockfile > /dev/null
+        working-directory: baseline
+      - run: bash ../trial-repo/trial/apply.sh adapter && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
+        working-directory: adapter
+      - run: bash ../trial-repo/trial/apply.sh clean && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
+        working-directory: clean
       - run: |
-          mkdir m && cd m && npm init -y >/dev/null
-          npm i --silent vue-tsc@${{ matrix.vue-tsc }} typescript@5.8.3 vue@3.5.18 @microsoft/api-extractor@7.57.6
-          npm ls @volar/typescript
-          mkdir src
-          printf '<script setup lang="ts">\nimport type { Hidden } from "./types"\ndefineProps<{ a: Hidden }>()\n</script>\n<template><slot /></template>\n' > src/A.vue
-          echo 'export interface Hidden { x: number }' > src/types.ts
-          echo 'export { default as A } from "./A.vue"' > src/index.ts
-          echo '{"compilerOptions":{"target":"esnext","module":"esnext","moduleResolution":"bundler","strict":true,"declaration":true,"declarationMap":true,"emitDeclarationOnly":true,"outDir":"out","rootDir":"src","skipLibCheck":true},"include":["src"]}' > tsconfig.json
-          npx vue-tsc -p .
-          sed -i 's/A.vue/A.vue/' out/index.d.ts; ls out; cat out/A.vue.d.ts out/A.vue.d.ts.map
-          echo '{"mainEntryPointFilePath":"<projectFolder>/out/index.d.ts","projectFolder":".","compiler":{"tsconfigFilePath":"<projectFolder>/tsconfig.json"},"apiReport":{"enabled":false},"docModel":{"enabled":false},"tsdocMetadata":{"enabled":false},"dtsRollup":{"enabled":true,"untrimmedFilePath":"<projectFolder>/rollup.d.ts"}}' > api-extractor.json
-          npx api-extractor run --local 2>&1 | tail -30
+          for r in 1 2 3; do for v in baseline adapter clean; do
+            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | tail -3)
+          done; done

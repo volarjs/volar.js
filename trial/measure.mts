@@ -1,7 +1,7 @@
 // Time and memory of the Vue processor: one build, then 60 edits as in watch mode.
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-const project = process.argv[2], dir = '/tmp/fx-dts', N = 400;
+const project = process.argv[2], dir = '/tmp/fx-dts', N = 150;
 if (!existsSync(dir)) {
   mkdirSync(dir + '/src', { recursive: true });
   symlinkSync(join(project, 'playground/vue-vite/node_modules'), dir + '/node_modules');
@@ -24,7 +24,7 @@ const build = performance.now() - t;
 const file = dir + '/src/C200.vue', text = readFileSync(file, 'utf8');
 const heap = () => { (globalThis as any).gc(); return Math.round(process.memoryUsage().heapUsed / 1e6); };
 const before = heap(), edits: number[] = [];
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 15; i++) {
   writeFileSync(file, text.replace('<script setup lang="ts">\n', `<script setup lang="ts">\ndefineExpose({ e${i}: 1 });\n`));
   const q = performance.now();
   rebuildRuntimeProgram(runtime, { fileName: file, event: 'update' });
@@ -34,4 +34,4 @@ for (let i = 0; i < 60; i++) {
 writeFileSync(file, text);
 edits.sort((a, b) => a - b);
 const peak = Math.round(Number(/VmHWM:\s+(\d+)/.exec(readFileSync('/proc/self/status', 'utf8'))![1]) / 1024);
-console.log(`MEASURE ${basename(project)}: build ${Math.round(build)} ms, edit ${Math.round(edits[30])} ms (median of 60), heap ${before} -> ${heap()} MB after 60 edits, peak ${peak} MB, errors ${runtime.getDiagnostics().length}`);
+console.log(`MEASURE ${basename(project)}: build ${Math.round(build)} ms, edit ${Math.round(edits[7])} ms (median of 15), heap ${before} -> ${heap()} MB after 15 edits, peak ${peak} MB, errors ${runtime.getDiagnostics().length}`);
