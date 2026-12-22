@@ -12,7 +12,8 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm i -g pnpm@11.9.0
-      - run: sed -i -E 's#("@volar/[a-z-]+": )"[^"]+"#\1"2.5.0-alpha.0"#' packages/*/package.json extensions/*/package.json
+      - run: |
+          sed -i -E 's#("@volar/[a-z-]+": )"[^"]+"#\1"2.5.0-alpha.0"#' packages/*/package.json extensions/*/package.json
       - run: pnpm install --no-frozen-lockfile --ignore-scripts --filter @vue/language-core...
       - run: npx tsc -b packages/language-core || pnpm exec tsc -b packages/language-core
       - run: pnpm pack --pack-destination "$PWD"
@@ -60,3 +61,31 @@ jobs:
         run: node trial-repo/trial/summary.mjs /tmp/e.json
       - if: always()
         run: cat /tmp/t.log /tmp/e.log | grep -iE "volar|languages|getLanguageId|TypeError|is not a function" | sort | uniq -c | sort -rn | head -20
+  measure:
+    needs: pack-vue
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: { path: trial-repo, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: baseline, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: adapter, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: clean, persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { name: vue-pack, path: vue-pack }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm i -g pnpm@10.11.0
+      - run: bash ../trial-repo/trial/apply.sh baseline && pnpm install --ignore-scripts --frozen-lockfile > /dev/null
+        working-directory: baseline
+      - run: bash ../trial-repo/trial/apply.sh adapter && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
+        working-directory: adapter
+      - run: bash ../trial-repo/trial/apply.sh clean && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
+        working-directory: clean
+      - run: |
+          for r in 1 2 3; do for v in baseline adapter clean; do
+            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | tail -3)
+          done; done
