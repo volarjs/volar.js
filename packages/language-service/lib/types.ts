@@ -9,6 +9,10 @@ export type * from 'vscode-languageserver-protocol';
 export interface LanguageServiceEnvironment {
 	workspaceFolders: URI[];
 	locale?: string;
+	/**
+	 * What the editor can do. The commands that it has for a server, which the protocol has no place for, are in
+	 * `experimental.commands.commands`, where rust-analyzer looks for them too.
+	 */
 	clientCapabilities?: vscode.ClientCapabilities;
 	fs?: FileSystem;
 	console?: Console;
@@ -35,11 +39,6 @@ export enum FileType {
 	File = 1,
 	Directory = 2,
 	SymbolicLink = 64,
-}
-
-export interface LanguageServiceCommand<T extends any[]> {
-	create(...args: T): vscode.Command | undefined;
-	is(value: vscode.Command): boolean;
 }
 
 /** A document as a host has it: a `TextDocument` is one. It may change in place. */
@@ -97,11 +96,6 @@ export interface LanguageServiceContext {
 		key: K,
 		...args: Provide[K] extends (...args: any) => any ? Parameters<Provide[K]> : never
 	): ReturnType<Provide[K] extends (...args: any) => any ? Provide[K] : never> | undefined;
-	commands: {
-		showReferences: LanguageServiceCommand<[uri: string, position: vscode.Position, locations: vscode.Location[]]>;
-		rename: LanguageServiceCommand<[uri: string, position: vscode.Position]>;
-		setSelection: LanguageServiceCommand<[position: vscode.Position]>;
-	};
 	plugins: [LanguageServicePlugin, LanguageServicePluginInstance][];
 	/** The URIs of the generated documents that no service plugin is asked about. */
 	disabledEmbeddedDocumentUris: Set<string>;
