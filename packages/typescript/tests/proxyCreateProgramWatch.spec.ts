@@ -183,6 +183,102 @@ describe('proxyCreateProgram in watch mode', () => {
 		}
 	});
 
+	// Generates `export const flavor = …` from the text of the file that the text of a plugin file names.
+	const flavorPlugin: LanguagePlugin = {
+		...plugin,
+		createVirtualCode(fileName, languageId, snapshot, ctx) {
+			const code = plugin.createVirtualCode!(fileName, languageId, snapshot, ctx);
+			const name = snapshot.getText(0, snapshot.getLength());
+			const flavor = code && ctx.getAssociatedScript(path.posix.join(path.posix.dirname(fileName), name))?.snapshot;
+			return code && {
+				...code,
+				snapshot: ts.ScriptSnapshot.fromString(
+					`export const flavor = '${flavor?.getText(0, flavor.getLength()) ?? 'none'}' as const;\n`,
+				),
+			};
+		},
+	};
+
+	function writeFlavorProject(name: string) {
+		const dir = `${root}/${name}`;
+		fs.mkdirSync(dir);
+		fs.writeFileSync(`${dir}/lib.d.ts`, lib);
+		fs.writeFileSync(`${dir}/other.ts`, '');
+		fs.writeFileSync(`${dir}/index.ts`, `import { flavor } from './comp.vfile';\nexport const check: 'b' = flavor;\n`);
+		fs.writeFileSync(`${dir}/comp.vfile`, 'flavor.txt');
+		fs.writeFileSync(
+			`${dir}/tsconfig.json`,
+			JSON.stringify({
+				compilerOptions: { noLib: true, noEmit: true, incremental: true, tsBuildInfoFile: 'tsbuildinfo' },
+				files: ['index.ts', 'other.ts', 'lib.d.ts'],
+			}),
+		);
+		return dir;
+	}
+
+	it('generates a plugin file again after a file changes that its plugin asked for', () => {
+		const dir = writeFlavorProject('associated');
+		const watch = startWatch(() => [flavorPlugin], `${dir}/tsconfig.json`);
+		// TypeScript does not watch the file, which is not in the program: it is read again with the next program.
+		const updateFlavor = (flavor: string, edit: number) => {
+			fs.writeFileSync(`${dir}/flavor.txt`, flavor);
+			watch.edit('associated/other.ts', `export const edit = ${edit};\n`);
+		};
+		try {
+			expect(watch.takeReported()).toEqual([`Type '"none"' is not assignable to type '"b"'.`]);
+
+			updateFlavor('a', 1);
+			expect(watch.takeReported()).toEqual([`Type '"a"' is not assignable to type '"b"'.`]);
+
+			updateFlavor('b', 2);
+			expect(watch.takeReported()).toEqual([]);
+
+			const parsed = watch.getSourceFile('associated/comp.vfile');
+			updateFlavor('b', 3);
+			expect(watch.getSourceFile('associated/comp.vfile')).toBe(parsed);
+		}
+		finally {
+			watch.close();
+		}
+	});
+
+	it('checks a plugin file again in the next incremental build after a file changed that its plugin asked for', () => {
+		const dir = writeFlavorProject('associated-incremental');
+		// each as in a process of its own
+		const build = () => {
+			const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(`${dir}/tsconfig.json`, {}, {
+				...ts.sys,
+				onUnRecoverableConfigFileDiagnostic: () => {},
+			})!;
+			const host = ts.createIncrementalCompilerHost(options);
+			const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [flavorPlugin]);
+			const program = ts.createEmitAndSemanticDiagnosticsBuilderProgram(
+				createProgram({ rootNames: fileNames, options, host }),
+				host,
+				ts.readBuilderProgram(options, host),
+			);
+			const checked: string[] = [];
+			const errors: string[] = [];
+			for (
+				let next;
+				next = program.getSemanticDiagnosticsOfNextAffectedFile(
+					undefined,
+					file => (checked.push(path.basename(file.fileName)), false),
+				);
+			) {
+				errors.push(...next.result.map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, '\n')));
+			}
+			program.emit();
+			return { checked, errors };
+		};
+		fs.writeFileSync(`${dir}/flavor.txt`, 'b');
+		expect(build().errors).toEqual([]);
+		expect(build().checked).toEqual([]);
+
+		fs.writeFileSync(`${dir}/flavor.txt`, 'a');
+		expect(build().errors).toEqual([`Type '"a"' is not assignable to type '"b"'.`]);
+	});
+
 	// Bundler plugins that emit declarations watch for hours, while files are added and removed.
 	it('keeps nothing of a plugin file that left the program', async () => {
 		const index = fs.readFileSync(`${root}/index.ts`, 'utf8');

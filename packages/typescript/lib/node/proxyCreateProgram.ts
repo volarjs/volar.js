@@ -33,7 +33,6 @@ interface ProgramState {
 	releaseUnusedFiles: ServiceScripts['releaseUnusedFiles'];
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
-	id: number;
 	// Added to the versions of the source files parsed from generated code. It changes when the options of the project
 	// are parsed again, as from a changed config file: its plugins may then generate other code for the same file.
 	versionSuffix: string;
@@ -53,10 +52,16 @@ export function proxyCreateProgram(
 	// the same, so that the code of a file is generated again only when its text changes. A project keeps the snapshots
 	// of the files that it uses: one kept here, or a source file, would stay in memory as long as the proxy.
 	const sourceFileSnapshots = new FileMap<WeakRef<ts.IScriptSnapshot> | undefined>(ts.sys.useCaseSensitiveFileNames);
-	// The source file parsed from the code generated for each source file read, and the id of the state whose plugins
-	// generated that code. A state created later, as after the config file of a project changes, parses the code its
-	// own plugins generate again only if it is not the same: the plugin options may have changed with the file.
-	const parsedSourceFiles = new WeakMap<ts.SourceFile, { stateId: number; sourceFile: ts.SourceFile | undefined }>();
+	// The files that were read for the program that is being created. A file that only a language plugin asks for is read
+	// again for each program: nothing else tells that it changed.
+	let readFiles: FileMap<true> | undefined;
+	// The source file parsed from the code generated for each source file read, and the number of the script that has that
+	// code. If it is generated again, as for a changed config file of the project, it is parsed again only if it is not the
+	// same. The compiler host can have a source file for longer than the project uses the script, and a `WeakRef` would
+	// keep the script until the end of the job, which is all of `tsc -b`.
+	const parsedSourceFiles = new WeakMap<ts.SourceFile, { script: number; sourceFile: ts.SourceFile | undefined }>();
+	const scriptNumbers = new WeakMap<TargetScript, number>();
+	let scriptCount = 0;
 	let stateCount = 0;
 
 	// Keyed by the canonical `configFilePath`, so the projects of a solution builder
@@ -97,8 +102,7 @@ export function proxyCreateProgram(
 				state.fileSetVersion = fileSetVersion;
 			}
 
-			const { languagePlugins, getTargetScript, getServiceScript, moduleResolutionCache, id: stateId, versionSuffix } =
-				state;
+			const { languagePlugins, getTargetScript, getServiceScript, moduleResolutionCache, versionSuffix } = state;
 			const originalHost = options.host;
 			const pluginExtensions = languagePlugins
 				.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
@@ -118,18 +122,19 @@ export function proxyCreateProgram(
 					onError,
 					shouldCreateNewSourceFile,
 				);
+				readFiles?.set(fileName, true);
+				updateSnapshot(fileName, originalSourceFile?.text);
 				if (!originalSourceFile) {
-					sourceFileSnapshots.set(fileName, undefined);
 					return;
 				}
-				const snapshot = sourceFileSnapshots.get(fileName)?.deref();
-				if (snapshot?.getText(0, snapshot.getLength()) !== originalSourceFile.text) {
-					sourceFileSnapshots.set(fileName, new WeakRef(createTextSnapshot(originalSourceFile.text)));
+				const targetScript = getTargetScript(fileName);
+				assert(!!targetScript, '!!targetScript');
+				let script = scriptNumbers.get(targetScript);
+				if (script === undefined) {
+					scriptNumbers.set(targetScript, script = ++scriptCount);
 				}
 				let parsed = parsedSourceFiles.get(originalSourceFile);
-				if (parsed?.stateId !== stateId) {
-					const targetScript = getTargetScript(fileName);
-					assert(!!targetScript, '!!targetScript');
+				if (parsed?.script !== script) {
 					let sourceFile: ts.SourceFile | undefined;
 					if (targetScript.generated?.languagePlugin.typescript) {
 						const { serviceScript } = targetScript.generated;
@@ -163,7 +168,9 @@ export function proxyCreateProgram(
 								// @ts-expect-error
 								const { version } = originalSourceFile;
 								// @ts-expect-error
-								sourceFile.version = version !== undefined ? version + versionSuffix : version;
+								sourceFile.version = version !== undefined
+									? version + versionSuffix + getAssociatedVersion(targetScript)
+									: version;
 							}
 							// @ts-expect-error
 							originalSourceFile.scriptKind = serviceScript.scriptKind;
@@ -172,7 +179,7 @@ export function proxyCreateProgram(
 							console.warn('getExtraServiceScripts() is not available in this use case.');
 						}
 					}
-					parsed = { stateId, sourceFile };
+					parsed = { script, sourceFile };
 					parsedSourceFiles.set(originalSourceFile, parsed);
 				}
 				return parsed.sourceFile ?? originalSourceFile;
@@ -284,7 +291,14 @@ export function proxyCreateProgram(
 				};
 			}
 
-			const program = Reflect.apply(target, thisArg, args) as ts.Program;
+			readFiles = new FileMap(ts.sys.useCaseSensitiveFileNames);
+			let program: ts.Program;
+			try {
+				program = Reflect.apply(target, thisArg, args);
+			}
+			finally {
+				readFiles = undefined;
+			}
 			const { getSourceFile } = program;
 
 			state.releaseUnusedFiles(fileName => !!getSourceFile(fileName));
@@ -327,17 +341,15 @@ export function proxyCreateProgram(
 		const { getScript, getServiceScript, getTargetScript, releaseUnusedFiles } = createServiceScripts(
 			languagePlugins,
 			fileName => {
-				if (sourceFileSnapshots.has(fileName)) {
+				if (sourceFileSnapshots.has(fileName) && (!readFiles || readFiles.has(fileName))) {
 					const ref = sourceFileSnapshots.get(fileName);
 					const snapshot = ref?.deref();
 					if (snapshot || !ref) {
 						return snapshot;
 					}
 				}
-				const text = host.readFile(fileName);
-				const snapshot = text !== undefined ? createTextSnapshot(text) : undefined;
-				sourceFileSnapshots.set(fileName, snapshot && new WeakRef(snapshot));
-				return snapshot;
+				readFiles?.set(fileName, true);
+				return updateSnapshot(fileName, host.readFile(fileName));
 			},
 			ts.sys.useCaseSensitiveFileNames,
 		);
@@ -353,13 +365,35 @@ export function proxyCreateProgram(
 			releaseUnusedFiles,
 			moduleResolutionCache,
 			fileSetVersion,
-			id,
 			versionSuffix: !replaced
 				? ''
 				: replaced.options !== options.options
 				? `:${id}`
 				: replaced.versionSuffix,
 		};
+	}
+
+	function updateSnapshot(fileName: string, text: string | undefined) {
+		let snapshot = sourceFileSnapshots.get(fileName)?.deref();
+		if (text === undefined) {
+			snapshot = undefined;
+		}
+		else if (snapshot?.getText(0, snapshot.getLength()) !== text) {
+			snapshot = createTextSnapshot(text);
+		}
+		sourceFileSnapshots.set(fileName, snapshot && new WeakRef(snapshot));
+		return snapshot;
+	}
+
+	// For the build info too: the next build has to know whether the files that the code was generated from too are the same.
+	function getAssociatedVersion({ associatedScripts }: TargetScript) {
+		if (!associatedScripts.size) {
+			return '';
+		}
+		const texts = [...associatedScripts.values()].map(script =>
+			script?.snapshot.getText(0, script.snapshot.getLength())
+		);
+		return `:${ts.sys.createHash!(JSON.stringify(texts))}`;
 	}
 
 	function createModuleResolutionCache(host: ts.CompilerHost, options: ts.CompilerOptions) {
