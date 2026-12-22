@@ -183,6 +183,50 @@ describe('proxyCreateProgram in watch mode', () => {
 		}
 	});
 
+	// Bundler plugins that emit declarations watch for hours, while files are added and removed.
+	it('keeps nothing of a plugin file that left the program', async () => {
+		const index = fs.readFileSync(`${root}/index.ts`, 'utf8');
+		const snapshots = new Map<string, WeakRef<ts.IScriptSnapshot>>();
+		const mappings = new Map<string, WeakRef<object>>();
+		const watch = startWatch(() => [{
+			...plugin,
+			createVirtualCode(fileName, languageId, snapshot, ctx) {
+				if (languageId === 'vfile') {
+					ctx.getAssociatedScript(`${fileName}.json`);
+					const code = plugin.createVirtualCode!(fileName, languageId, snapshot, ctx)!;
+					code.mappings = [];
+					snapshots.set(path.basename(fileName), new WeakRef(snapshot));
+					mappings.set(path.basename(fileName), new WeakRef(code.mappings));
+					return code;
+				}
+			},
+		}]);
+		setFlagsFromString('--expose-gc');
+		const getKept = async () => {
+			// A `WeakRef` keeps its target until the job that made or read it is over.
+			await new Promise(resolve => setTimeout(resolve));
+			runInNewContext('gc')();
+			return [snapshots, mappings].map(refs => [...refs].filter(([, ref]) => ref.deref()).map(([name]) => name));
+		};
+		try {
+			fs.writeFileSync(`${root}/removed.vfile`, 'another plugin file\n');
+			watch.edit('index.ts', `${index}import './removed.vfile';\n`);
+			expect(await getKept()).toEqual([['comp.vfile', 'removed.vfile'], ['comp.vfile', 'removed.vfile']]);
+
+			watch.edit('index.ts', index);
+			// TypeScript has the program before too, until the next one is created.
+			watch.edit('index.ts', `${index}export {};\n`);
+			expect(await getKept()).toEqual([['comp.vfile'], ['comp.vfile']]);
+
+			watch.edit('index.ts', `${index}import './removed.vfile';\n`);
+			expect(watch.getText('removed.vfile')).toBe(generatedCode);
+		}
+		finally {
+			watch.close();
+			fs.writeFileSync(`${root}/index.ts`, index);
+		}
+	});
+
 	// The language of a project is created with the plugin options in its config file. After those options change,
 	// the code generated with the old ones must not stay, also when the compiler options stay the same.
 	it('generates plugin files again after their plugin options change', () => {

@@ -155,6 +155,28 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		expect(plugin.generated).toBe(2);
 	});
 
+	// MIGRATION.md tells the authors to keep by snapshot what they read of files that are not open.
+	it('has the snapshot that the code of a file was generated from, for what a plugin keeps by it', () => {
+		const plugin = new VfilePlugin();
+		const { createVirtualCode } = plugin;
+		const errors = new WeakMap<ts.IScriptSnapshot, string[]>();
+		plugin.createVirtualCode = (fileName, languageId, snapshot) => {
+			errors.set(snapshot, [`error of ${path.basename(fileName)}`]);
+			return createVirtualCode.call(plugin, fileName, languageId, snapshot);
+		};
+		let getScript!: SetupContext['getScript'];
+		proxyCreateProgram(ts, ts.createProgram, () => ({
+			languagePlugins: [plugin],
+			setup: context => getScript = context.getScript,
+		}))({
+			rootNames: [`${root}/index.ts`],
+			options: { noLib: true, types: [], strict: true },
+			host: ts.createCompilerHost({}),
+		});
+		expect(errors.get(getScript(`${root}/comp.vfile`)!.snapshot)).toEqual(['error of comp.vfile']);
+		expect(plugin.generated).toBe(1);
+	});
+
 	it('generates a file once for the projects with the same plugin', () => {
 		const { plugin, build } = setup();
 		const programs = ['a', 'b'].map(build);

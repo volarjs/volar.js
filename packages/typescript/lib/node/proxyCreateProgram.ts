@@ -2,7 +2,13 @@ import { FileMap, type LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
-import { createServiceScripts, type ServiceScriptReader, type SetupContext, type TargetScript } from './serviceScripts';
+import {
+	createServiceScripts,
+	type ServiceScriptReader,
+	type ServiceScripts,
+	type SetupContext,
+	type TargetScript,
+} from './serviceScripts';
 import { transformEmittedFile } from './transformEmittedFile';
 import { createTextSnapshot, fixupImpliedNodeFormatForFile } from './utils';
 
@@ -24,6 +30,7 @@ interface ProgramState {
 	languagePlugins: LanguagePlugin[];
 	getTargetScript: (fileName: string) => TargetScript | undefined;
 	getServiceScript: ServiceScriptReader;
+	releaseUnusedFiles: ServiceScripts['releaseUnusedFiles'];
 	moduleResolutionCache: ts.ModuleResolutionCache;
 	fileSetVersion: number;
 	id: number;
@@ -43,9 +50,9 @@ export function proxyCreateProgram(
 	},
 ) {
 	// The snapshot of the text of each file that a program or a language plugin has read, kept as long as the text is
-	// the same, so that the code of a file is generated again only when its text changes. It keeps no source
-	// file: one kept here would stay in memory as long as the proxy, with the code generated for it.
-	const sourceFileSnapshots = new FileMap<ts.IScriptSnapshot | undefined>(ts.sys.useCaseSensitiveFileNames);
+	// the same, so that the code of a file is generated again only when its text changes. A project keeps the snapshots
+	// of the files that it uses: one kept here, or a source file, would stay in memory as long as the proxy.
+	const sourceFileSnapshots = new FileMap<WeakRef<ts.IScriptSnapshot> | undefined>(ts.sys.useCaseSensitiveFileNames);
 	// The source file parsed from the code generated for each source file read, and the id of the state whose plugins
 	// generated that code. A state created later, as after the config file of a project changes, parses the code its
 	// own plugins generate again only if it is not the same: the plugin options may have changed with the file.
@@ -115,9 +122,9 @@ export function proxyCreateProgram(
 					sourceFileSnapshots.set(fileName, undefined);
 					return;
 				}
-				const snapshot = sourceFileSnapshots.get(fileName);
+				const snapshot = sourceFileSnapshots.get(fileName)?.deref();
 				if (snapshot?.getText(0, snapshot.getLength()) !== originalSourceFile.text) {
-					sourceFileSnapshots.set(fileName, createTextSnapshot(originalSourceFile.text));
+					sourceFileSnapshots.set(fileName, new WeakRef(createTextSnapshot(originalSourceFile.text)));
 				}
 				let parsed = parsedSourceFiles.get(originalSourceFile);
 				if (parsed?.stateId !== stateId) {
@@ -278,7 +285,9 @@ export function proxyCreateProgram(
 			}
 
 			const program = Reflect.apply(target, thisArg, args) as ts.Program;
+			const { getSourceFile } = program;
 
+			state.releaseUnusedFiles(fileName => !!getSourceFile(fileName));
 			decorateProgram(getServiceScript, program);
 
 			// Every emitted file is written through the callback given to `emit` or, without one, the host's
@@ -315,14 +324,20 @@ export function proxyCreateProgram(
 		const moduleResolutionCache = createModuleResolutionCache(host, options.options);
 		const created = create(ts, options);
 		const languagePlugins = Array.isArray(created) ? created : created.languagePlugins;
-		const { getScript, getServiceScript, getTargetScript } = createServiceScripts(
+		const { getScript, getServiceScript, getTargetScript, releaseUnusedFiles } = createServiceScripts(
 			languagePlugins,
 			fileName => {
-				if (!sourceFileSnapshots.has(fileName)) {
-					const text = host.readFile(fileName);
-					sourceFileSnapshots.set(fileName, text !== undefined ? createTextSnapshot(text) : undefined);
+				if (sourceFileSnapshots.has(fileName)) {
+					const ref = sourceFileSnapshots.get(fileName);
+					const snapshot = ref?.deref();
+					if (snapshot || !ref) {
+						return snapshot;
+					}
 				}
-				return sourceFileSnapshots.get(fileName);
+				const text = host.readFile(fileName);
+				const snapshot = text !== undefined ? createTextSnapshot(text) : undefined;
+				sourceFileSnapshots.set(fileName, snapshot && new WeakRef(snapshot));
+				return snapshot;
 			},
 			ts.sys.useCaseSensitiveFileNames,
 		);
@@ -335,6 +350,7 @@ export function proxyCreateProgram(
 			languagePlugins,
 			getTargetScript,
 			getServiceScript,
+			releaseUnusedFiles,
 			moduleResolutionCache,
 			fileSetVersion,
 			id,

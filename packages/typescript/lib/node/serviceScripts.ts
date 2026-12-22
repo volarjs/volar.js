@@ -58,6 +58,8 @@ export interface ServiceScripts extends SetupContext {
 	getTargetScript: (fileName: string) => TargetScript | undefined;
 	/** Drops the code kept for files that are not open any more. */
 	releaseClosedFiles: () => void;
+	/** Drops the files that are not used any more. One that is read again is read as a new one. */
+	releaseUnusedFiles: (isUsed: (fileName: string) => boolean) => void;
 }
 
 interface StoredScript {
@@ -110,6 +112,7 @@ export function createServiceScripts(
 		getTargetScript: fileName => readScript(fileName)?.target,
 		getServiceScript,
 		releaseClosedFiles,
+		releaseUnusedFiles,
 	};
 
 	function read(fileName: string): ScriptInput<string> | undefined {
@@ -126,27 +129,7 @@ export function createServiceScripts(
 				: getSharedScript(input) ?? createScript(input, old)
 		);
 		if (stored !== old) {
-			for (const { id } of getMappedScripts(old?.target)) {
-				associatedToTargets.get(id)?.delete(fileName);
-			}
-			for (const { id } of getMappedScripts(stored?.target)) {
-				let targets = associatedToTargets.get(id);
-				if (!targets) {
-					associatedToTargets.set(id, targets = new FileMap(useCaseSensitiveFileNames));
-				}
-				targets.set(fileName, true);
-			}
-			if (stored) {
-				scripts.set(fileName, stored);
-			}
-			else {
-				scripts.delete(fileName);
-			}
-			// The snapshot, and with it the script, can stay longer: tsserver keeps the last ones of an edited file.
-			if (old) {
-				old.root = undefined;
-			}
-			openScripts.delete(fileName);
+			replaceScript(fileName, old, stored);
 		}
 		if (stored?.target.generated && !openScripts.has(fileName)) {
 			if (isOpen(fileName)) {
@@ -158,6 +141,34 @@ export function createServiceScripts(
 			}
 		}
 		return stored;
+	}
+
+	function replaceScript(fileName: string, old: StoredScript | undefined, stored: StoredScript | undefined) {
+		for (const { id } of getMappedScripts(old?.target)) {
+			const targets = associatedToTargets.get(id);
+			targets?.delete(fileName);
+			if (!targets?.size) {
+				associatedToTargets.delete(id);
+			}
+		}
+		for (const { id } of getMappedScripts(stored?.target)) {
+			let targets = associatedToTargets.get(id);
+			if (!targets) {
+				associatedToTargets.set(id, targets = new FileMap(useCaseSensitiveFileNames));
+			}
+			targets.set(fileName, true);
+		}
+		if (stored) {
+			scripts.set(fileName, stored);
+		}
+		else {
+			scripts.delete(fileName);
+		}
+		// The snapshot, and with it the script, can stay longer: tsserver keeps the last ones of an edited file.
+		if (old) {
+			old.root = undefined;
+		}
+		openScripts.delete(fileName);
 	}
 
 	function getSharedScript(input: ScriptInput<string>) {
@@ -188,6 +199,14 @@ export function createServiceScripts(
 			if (!isOpen(fileName)) {
 				openScripts.delete(fileName);
 				stored.root = undefined;
+			}
+		}
+	}
+
+	function releaseUnusedFiles(isUsed: (fileName: string) => boolean) {
+		for (const fileName of [...scripts.keys()]) {
+			if (!isUsed(fileName)) {
+				replaceScript(fileName, scripts.get(fileName), undefined);
 			}
 		}
 	}
