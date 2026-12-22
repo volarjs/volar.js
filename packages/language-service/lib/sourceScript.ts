@@ -8,9 +8,9 @@ import { getFileName } from './utils/fileName';
 let lastVersion = 0;
 
 /** By the document that a service plugin is given: the version that was made last with it, if a text stayed the same. */
-const embeddedDocuments = new WeakMap<TextDocument, EmbeddedDocument>();
+const embeddedDocuments = new WeakMap<object, EmbeddedDocument>();
 
-export function getEmbeddedDocumentOf(document: TextDocument) {
+export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
 }
 
