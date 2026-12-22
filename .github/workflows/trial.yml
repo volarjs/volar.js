@@ -46,5 +46,5 @@ jobs:
         working-directory: clean
       - run: |
           for r in 1 2 3; do for v in baseline adapter clean; do
-            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | tail -3)
+            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | grep -vE "^\s*$" | grep -E "MEASURE|Error|error|^    at" | head -8)
           done; done
