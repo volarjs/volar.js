@@ -91,8 +91,8 @@ export function activateMarkers(
 			return;
 		}
 
-		const languageService = await worker.withSyncedResources(getSyncUris());
 		const token = createTokenForModelChange(model);
+		const languageService = await worker.withSyncedResources(getSyncUris());
 		const diagnostics = await languageService.getDiagnostics(
 			getRequestId(token.token, languageService),
 			model.uri,
@@ -182,14 +182,13 @@ export function activateAutoInsertion(
 			clearTimeout(timeout);
 			timeout = undefined;
 		}
-		const version = model.getVersionId();
+		const token = createTokenForModelChange(model);
 		timeout = setTimeout(() => {
 			(async () => {
-				if (model.getVersionId() !== version) {
+				if (token.token.isCancellationRequested) {
 					return;
 				}
 				const languageService = await worker.withSyncedResources(getSyncUris());
-				const token = createTokenForModelChange(model);
 				const edit = await languageService.getAutoInsertSnippet(
 					getRequestId(token.token, languageService),
 					model.uri,
@@ -208,7 +207,7 @@ export function activateAutoInsertion(
 					return;
 				}
 				const codeEditor = editor.getEditors().find(e => e.getModel() === model);
-				if (codeEditor && edit && model.getVersionId() === version) {
+				if (codeEditor && edit) {
 					if (typeof edit === 'string') {
 						codeEditor?.getContribution('snippetController2')
 							// @ts-expect-error
@@ -229,22 +228,23 @@ function createTokenForModelChange(model: editor.ITextModel) {
 	let callbacks: Set<IDisposable> | undefined;
 	const token: CancellationToken = {
 		get isCancellationRequested() {
-			return model.getVersionId() !== lastVersionId;
+			return model.isDisposed() || model.getVersionId() !== lastVersionId;
 		},
 		onCancellationRequested(cb) {
-			const disposable = model.onDidChangeContent(() => {
+			const cancel = () => {
 				cb(undefined);
 				disposable.dispose();
-				callbacks?.delete(disposable);
-			});
-			callbacks ??= new Set();
-			callbacks.add(disposable);
-			return {
+			};
+			const listeners = [model.onDidChangeContent(cancel), model.onWillDispose(cancel)];
+			const disposable = {
 				dispose() {
-					disposable.dispose();
+					listeners.forEach(listener => listener.dispose());
 					callbacks?.delete(disposable);
 				},
 			};
+			callbacks ??= new Set();
+			callbacks.add(disposable);
+			return disposable;
 		},
 	};
 	return {
