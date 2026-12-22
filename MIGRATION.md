@@ -77,6 +77,7 @@ const plugin: LanguagePlugin = {
 - An ID that only editors give, as for an untitled document, has no extension: `{ foo: [] }`.
 - The ID that an editor gives a document decides. If no plugin lists it, or for a file that is not open, the longest extension that is listed decides.
 - Return nothing for a file that is not yours after all, as one outside of your project: the next plugin that lists its language is asked.
+  So list every extension that can be yours. If only a config file names them, make `languages` a getter: it is read for each file.
 
 A plugin without `updateVirtualCode` and `disposeVirtualCode` keeps the rest of its `createVirtualCode` as it is, as long as it never changes a virtual code after it returned it.
 
@@ -111,6 +112,44 @@ What `createVirtualCode` returns:
   same `snapshot` object: what was computed for it is then kept.
 - It is the same each time for the same snapshots. In an editor, TypeScript's side keeps the whole code of open files
   only, and generates that of another file again when something reads it.
+
+### What a plugin keeps
+
+There is no `disposeVirtualCode`, and `getAssociatedScript` gives a file without the code generated from it. Keep what you found out
+about a file by its snapshot instead:
+
+```ts
+const files = new WeakMap<IScriptSnapshot, MyFile>();
+
+function parse(snapshot: IScriptSnapshot) {
+	let file = files.get(snapshot);
+	if (!file) {
+		files.set(snapshot, file = new MyFile(snapshot.getText(0, snapshot.getLength())));
+	}
+	return file;
+}
+
+const plugin = {
+	// …
+	createVirtualCode(fileName, languageId, snapshot, ctx) {
+		const app = ctx.getAssociatedScript(appFileName);
+		return new MyCode(parse(snapshot), app && parse(app.snapshot));
+	},
+};
+
+// Anywhere else, as to report the errors of your compiler
+const { errors } = parse(getScript(fileName).snapshot);
+```
+
+A version of a file has one snapshot, so each is parsed once. Reading it generates nothing, also for a file that is not open, and it goes with the
+version. Keep only what you read again, as the errors: it stays in memory for every file of the project.
+
+### What the code is generated from
+
+The code of a file is generated again when the file changed, or one that the plugin asked `ctx.getAssociatedScript` for. Read
+every other file with it, also a config file, and one that may not be there: a change of a file that you read with `fs` is not seen.
+In an editor you need no watcher of your own then, and `tsc --watch` reads the file again whenever another file of the program changes.
+For what is not a file, reload the project.
 
 In tsserver, projects that are given the same plugin objects share the code of the files they have in common. Give the
 projects with the same options one plugin object instead of keeping codes in the plugin.
@@ -197,6 +236,7 @@ given is made for the request, and plugins still get the one of the language ser
 | `decorateLanguageServiceHost(ts, language, host)` | `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)` |
 | `createProxyLanguageService(…).initialize(language)` | `.initialize(getServiceScript)` |
 | `decorateProgram(language, program)` | `decorateProgram(getServiceScript, program)` |
+| `language.scripts.delete(fileName)`, for a file that left the program | removed: it is released when the next program is created |
 
 ```ts
 const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
@@ -214,8 +254,11 @@ What we found in their published code. All but MDX and Twoslash replace `getLang
 | --- | --- |
 | Astro | `languages: { astro: ['.astro'] }`, and the same for its other plugins; `context.language.scripts.get` → `context.getScript`; `language` of the kit checker → `getScript`; in `astro check`, `getExtraFileExtensions(plugins)`. In the TypeScript plugin, only `languages` and `extraFileExtensions` |
 | MDX | nothing |
-| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram` and `language.scripts.get(file).generated.root` → `getScript(file).generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
-| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`; `mapperFactory` → `createMapper` |
+| Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `context.language.scripts.get`; in `ember-tsc`, `decorateProgram`, and the errors of the transform kept by snapshot instead of read from `generated.root`; `scripts.get` in the tsserver plugin; `resolveLanguageServiceHost`, which nothing calls there, can go |
+| CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; `mapperFactory` → `createMapper` |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
 | ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; `mapperFactory` → `createMapper` |
 | Twoslash | `mapperFactory` → `createMapper` |
+| MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode` |
+| Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go |
+| unplugin-dts | `scripts.delete` can go |
