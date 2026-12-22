@@ -28,9 +28,11 @@ jobs:
       - uses: actions/checkout@v6
         with: { path: trial-repo, persist-credentials: false }
       - uses: actions/checkout@v6
-        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: baseline, persist-credentials: false }
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: vue344, persist-credentials: false }
       - uses: actions/checkout@v6
-        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: adapter, persist-credentials: false }
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: adapter344, persist-credentials: false }
+      - uses: actions/checkout@v6
+        with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: ported, persist-credentials: false }
       - uses: actions/checkout@v6
         with: { repository: qmhc/unplugin-dts, ref: 9d47428c0d19ad0c08db946a4581d8b6cb71a5e4, path: clean, persist-credentials: false }
       - uses: actions/download-artifact@v7
@@ -38,13 +40,15 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24 }
       - run: npm i -g pnpm@10.11.0
-      - run: bash ../trial-repo/trial/apply.sh baseline && pnpm install --ignore-scripts --frozen-lockfile > /dev/null
-        working-directory: baseline
-      - run: bash ../trial-repo/trial/apply.sh adapter && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
-        working-directory: adapter
-      - run: bash ../trial-repo/trial/apply.sh clean && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null
+      - run: bash ../trial-repo/trial/apply.sh vue344 && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null && ls -l packages/unplugin-dts/node_modules/@vue packages/unplugin-dts/node_modules/@volar | grep -- '->'
+        working-directory: vue344
+      - run: bash ../trial-repo/trial/apply.sh adapter344 && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null && ls -l packages/unplugin-dts/node_modules/@vue packages/unplugin-dts/node_modules/@volar | grep -- '->'
+        working-directory: adapter344
+      - run: bash ../trial-repo/trial/apply.sh ported && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null && ls -l packages/unplugin-dts/node_modules/@vue packages/unplugin-dts/node_modules/@volar | grep -- '->'
+        working-directory: ported
+      - run: bash ../trial-repo/trial/apply.sh clean && pnpm install --ignore-scripts --no-frozen-lockfile > /dev/null && ls -l packages/unplugin-dts/node_modules/@vue packages/unplugin-dts/node_modules/@volar | grep -- '->'
         working-directory: clean
       - run: |
-          for r in 1 2 3; do for v in baseline adapter clean; do
-            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | grep -vE "^\s*$" | grep -E "MEASURE|Error|error|^    at" | head -8)
+          for r in 1 2; do for v in vue344 adapter344 ported clean; do
+            (cd $v && NODE_OPTIONS=--expose-gc npx tsx ../trial-repo/trial/measure.mts "$PWD" 2>&1 | grep -E "MEASURE|Error" | head -4)
           done; done

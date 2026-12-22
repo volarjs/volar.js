@@ -2,6 +2,9 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 v=$1
+vue344() { sed -i 's#"@vue/language-core": "3.1.5"#"@vue/language-core": "3.4.4"#' package.json; node -e 'const fs=require("fs"),f="packages/unplugin-dts/package.json",q=JSON.parse(fs.readFileSync(f));(q.devDependencies??={})["@vue/language-core"]="3.4.4";if(process.argv[1])q.dependencies["@volar/typescript"]=process.argv[1];fs.writeFileSync(f,JSON.stringify(q,null,2))' "$1"; }
+if [ "$v" = vue344 ]; then vue344 2.4.35; exit 0; fi
+if [ "$v" = adapter344 ]; then git apply "$here"/adapter/*.patch; vue344; exit 0; fi
 case $v in control|volar-2.4.*|baseline|volar-first|vue-first|both-unported) ;; *) for p in "$here/$v"/*.patch; do git apply -v "$p"; done ;; esac
 # a change that has nothing to do with Volar, to see what installing again changes by itself
 case $v in control) sed -i 's#"@types/semver": "[^"]*"#"@types/semver": "7.7.0"#' package.json ;; esac
