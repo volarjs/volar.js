@@ -293,6 +293,30 @@ functions. For a file without generated code it returns nothing.
 It knows the documents that Volar gave to your plugin, not one that was made with the same URI. When it formats, the HTML
 service calls its `format` with a document of its own: there, give the URI, `context.getEmbeddedDocument(URI.parse(document.uri))`.
 
+### Change what another plugin answers
+
+As in 2.4, wrap its `create`. This leaves the links out of the hovers of a plugin, and turns its document symbols off:
+
+```ts
+const { documentSymbolProvider, ...capabilities } = plugin.capabilities;
+const wrapped: LanguageServicePlugin = {
+	...plugin,
+	capabilities,
+	create(context) {
+		const { provideDocumentSymbols, ...instance } = plugin.create(context);
+		return {
+			...instance,
+			async provideHover(document, position, token) {
+				const hover = await instance.provideHover?.(document, position, token);
+				return hover && withoutLinks(hover);
+			},
+		};
+	},
+};
+```
+
+`capabilities` is what the server tells the editor, and the function is what answers: a feature that is off is in neither.
+
 ### Commands of the editor
 
 After "Extract to function", `volar-service-typescript` asks the editor to rename the new function, with a command that VS Code
