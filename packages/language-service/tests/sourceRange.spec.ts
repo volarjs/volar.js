@@ -101,12 +101,12 @@ for (const [name, Map] of Object.entries({ SpanMap, TypeScriptSpanMap })) {
 			expect(getSourceEditRange(docs, emptyRangeAt(2))).toBeUndefined();
 		});
 
-		it('maps a range up to the text of the source that generated text is in front of', () => {
-			// `_` stands for a content that the generator left out
-			const element: MappedDocument = {
-				source: TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
-				document: TextDocument.create('file:///generated', 'generated', 0, '<a>_</a>'),
-				map: new Map([[0, 3, 0], [4, 8, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
+		it('maps a range that ends with generated text up to the text before it, not to that of the next element', () => {
+			// `</p>` stands for no text of the source
+			const elements: MappedDocument = {
+				source: TextDocument.create('file:///source', 'source', 0, 'p a  b'),
+				document: TextDocument.create('file:///generated', 'generated', 0, 'p>a</p>b'),
+				map: new Map([[0, 1, 0], [2, 3, 2], [7, 8, 5]].map(([virtualStart, virtualEnd, originalStart]) => ({
 					virtualStart,
 					virtualEnd,
 					originalStart,
@@ -115,7 +115,24 @@ for (const [name, Map] of Object.entries({ SpanMap, TypeScriptSpanMap })) {
 				}))),
 			};
 			const rangeTo = (character: number) => ({ start: { line: 0, character: 0 }, end: { line: 0, character } });
-			expect(getSourceRange(element, rangeTo(4))).toEqual(rangeTo(10));
+			expect(getSourceRange(elements, rangeTo(7))).toEqual(rangeTo(3));
+		});
+
+		it('maps a range up to an empty segment between generated text', () => {
+			// the content of `a` is not a part of the source for this document, but the range of a fold ends in it
+			const element: MappedDocument = {
+				source: TextDocument.create('file:///source', 'source', 0, '<a>content</a>'),
+				document: TextDocument.create('file:///generated', 'generated', 0, '<a>content</a>'),
+				map: new Map([[0, 3, 0], [8, 8, 8], [10, 14, 10]].map(([virtualStart, virtualEnd, originalStart]) => ({
+					virtualStart,
+					virtualEnd,
+					originalStart,
+					originalEnd: originalStart + virtualEnd - virtualStart,
+					kind: SpanMapKind.Verbatim,
+				}))),
+			};
+			const rangeTo = (character: number) => ({ start: { line: 0, character: 0 }, end: { line: 0, character } });
+			expect(getSourceRange(element, rangeTo(8))).toEqual(rangeTo(8));
 		});
 
 		it('maps a range that ends with generated text up to an empty segment, which says where it ends', () => {

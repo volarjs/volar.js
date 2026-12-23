@@ -153,15 +153,30 @@ export function getSourceRange(
 		? [toOriginalPosition(map, pos, feature), toOriginalPosition(map, end, feature)]
 		: [lookUp(map, pos, feature)];
 	if (places.every(place => place.fidelity !== SpanMapFidelity.None)) {
-		// behind generated text, the map gives the end of the segment before that text
-		const endsWithSegment = map.virtualToOriginalPosition(end - 1).fidelity !== SpanMapFidelity.None;
+		// Behind generated text the map gives the end of the segment before that text, unless the generator says where it ends.
+		const endMark = findEmptySegment(map, end)?.originalStart;
 		return {
 			start: source.positionAt(mapped.range.pos),
-			end: source.positionAt(
-				endsWithSegment ? mapped.range.end : Math.max(mapped.range.pos, places[places.length - 1].position),
-			),
+			end: source.positionAt(endMark === undefined ? mapped.range.end : Math.max(mapped.range.end, endMark)),
 		};
 	}
+}
+
+/** The segment at `position` that has no text. It stands for the place in the source where generated text before it ends. */
+function findEmptySegment({ segments }: Mapper, position: number) {
+	let low = 0;
+	let high = segments.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (segments[middle].virtualStart < position) {
+			low = middle + 1;
+		}
+		else {
+			high = middle;
+		}
+	}
+	const segment = segments[low];
+	return segment?.virtualEnd === position ? segment : undefined;
 }
 
 /**
