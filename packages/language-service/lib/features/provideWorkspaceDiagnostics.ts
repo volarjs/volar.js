@@ -2,60 +2,36 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
+import * as dedupe from '../utils/dedupe';
 import { getPlugins } from '../utils/featureWorkers';
 import { transformDiagnostic } from './provideDiagnostics';
 
 export function register(context: LanguageServiceContext) {
 	return async (token = NoneCancellationToken) => {
-		const allItems: vscode.WorkspaceDocumentDiagnosticReport[] = [];
+		// one for each file: of two reports for the same file, an editor shows the last one only
+		const reports = new Map<string, vscode.WorkspaceFullDocumentDiagnosticReport>();
 
 		for (const plugin of getPlugins(context, capabilities => capabilities.diagnosticProvider?.workspaceDiagnostics)) {
 			if (token.isCancellationRequested) {
 				break;
 			}
-			if (!plugin[1].provideWorkspaceDiagnostics) {
-				continue;
+			for (const report of await plugin[1].provideWorkspaceDiagnostics?.(token) ?? []) {
+				const embedded = context.getEmbeddedDocument(URI.parse(report.uri));
+				const uri = embedded?.source.uri ?? report.uri;
+				const items = report.items
+					.map(error => transformDiagnostic(context, error, embedded))
+					.filter(error => !!error);
+				const other = reports.get(uri);
+				reports.set(
+					uri,
+					other
+						? { ...other, items: dedupe.withDiagnostics([...other.items, ...items]) }
+						// the version of an embedded document is not one that the editor knows
+						: { ...report, uri, version: embedded ? null : report.version, items },
+				);
 			}
-			const report = await plugin[1].provideWorkspaceDiagnostics(token);
-			if (!report) {
-				continue;
-			}
-			const items = report
-				.map<vscode.WorkspaceDocumentDiagnosticReport>(item => {
-					const embedded = context.getEmbeddedDocument(URI.parse(item.uri));
-
-					if (embedded) {
-						if (item.kind === 'unchanged') {
-							return {
-								...item,
-								uri: embedded.source.uri,
-							};
-						}
-						else {
-							return {
-								...item,
-								items: item.items
-									.map(error => transformDiagnostic(context, error, embedded))
-									.filter(error => !!error),
-							};
-						}
-					}
-					else {
-						if (item.kind === 'unchanged') {
-							return item;
-						}
-						return {
-							...item,
-							items: item.items
-								.map(error => transformDiagnostic(context, error, undefined))
-								.filter(error => !!error),
-						};
-					}
-				});
-
-			allItems.push(...items);
 		}
 
-		return allItems;
+		return [...reports.values()];
 	};
 }

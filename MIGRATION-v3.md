@@ -386,6 +386,11 @@ const plugin: LanguageServicePlugin = {
 };
 ```
 
+### Workspace diagnostics
+
+`provideWorkspaceDiagnostics` returns reports of the kind `full` only: it is not told the results that the editor has, so it cannot know
+what is unchanged. Volar.js makes one report for a file from those of all plugins and of all documents that are generated from the file.
+
 ### Completion of several plugins
 
 The answer is that of the first plugin that has items; plugins with `isAdditionalCompletion` add theirs to it.
