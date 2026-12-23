@@ -11,7 +11,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.linkedEditingRangeProvider,
 			uri,
-			() => position,
 			function*(docs) {
 				for (const pos of getGeneratedPositions(docs, position, SpanMapFeature.LinkedEditing)) {
 					yield pos;
@@ -25,9 +24,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideLinkedEditingRanges?.(document, position, token);
 			},
 			(ranges, docs) => {
-				if (!docs) {
-					return ranges;
-				}
 				return {
 					wordPattern: ranges.wordPattern,
 					ranges: ranges.ranges

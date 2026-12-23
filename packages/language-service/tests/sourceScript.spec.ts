@@ -1,4 +1,4 @@
-import type { LanguagePlugin, VirtualCode } from '@volar/language-core';
+import type { GeneratedCode, LanguagePlugin } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -9,15 +9,11 @@ const uri = URI.parse('file:///a.test');
 
 /** A code for each line, and what it was asked. */
 function createLinesPlugin() {
-	const calls: { fileName: string; text: string; old: VirtualCode | undefined }[] = [];
+	const calls: { fileName: string; text: string; old: GeneratedCode | undefined }[] = [];
 	const plugin: LanguagePlugin = {
 		createVirtualCode(fileName, text, old) {
 			calls.push({ fileName, text, old });
 			return {
-				id: 'root',
-				languageId: 'lines',
-				text,
-				mappings: [],
 				embeddedCodes: text.split('\n').map((line, i) => ({
 					id: `line_${i}`,
 					languageId: 'line',
@@ -50,9 +46,9 @@ describe('a version of a document', () => {
 			{ fileName: getFileName(uri), text: 'a\nb', old: undefined },
 			{ fileName: getFileName(uri), text: 'a\nc', old: first.generated!.root },
 		]);
-		const textsOf = ({ document, generated }: typeof first) => [
+		const textsOf = ({ document, documents }: typeof first) => [
 			document.getText(),
-			...[...generated!.embeddedDocuments.values()].map(({ document }) => document.getText()),
+			...[...documents.values()].map(({ document }) => document.getText()),
 		];
 		expect(textsOf(first)).toEqual(['a\nb', 'a', 'b', 'a\nb']);
 		expect(textsOf(second)).toEqual(['a\nc', 'a', 'c', 'a\nc']);
@@ -63,8 +59,8 @@ describe('a version of a document', () => {
 		const { context } = createLanguageService(host, [], { workspaceFolders: [] });
 		const documentsOf = (text: string) => {
 			host.set(uri, text);
-			const { generated } = context.getScript(uri)!;
-			return ['line_0', 'line_1'].map(id => generated!.embeddedDocuments.get(id)!.document);
+			const { documents } = context.getScript(uri)!;
+			return ['line_0', 'line_1'].map(id => documents.get(id)!.document);
 		};
 		const [a, b] = documentsOf('a\nb');
 		const [sameA, c] = documentsOf('a\nc');
@@ -101,7 +97,7 @@ describe('a version of a document', () => {
 		document.languageId = 'b';
 		expect(context.getScript(uri)!.generated!.languagePlugin).toBe(plugins.b);
 		document.languageId = 'c';
-		expect(context.getScript(uri)).toEqual({ uri, document: expect.objectContaining({ languageId: 'c' }) });
+		expect(context.getScript(uri)).toMatchObject({ generated: undefined, document: { languageId: 'c' } });
 	});
 
 	it('is made again after its plugin threw', () => {
@@ -110,7 +106,7 @@ describe('a version of a document', () => {
 				if (text === '!') {
 					throw new Error('no virtual code');
 				}
-				return { id: 'root', languageId: 'x', text, mappings: [] };
+				return { embeddedCodes: [{ id: 'code', languageId: 'x', text, mappings: [] }] };
 			},
 		});
 		const { context } = createLanguageService(host, [], { workspaceFolders: [] });
@@ -118,18 +114,14 @@ describe('a version of a document', () => {
 		expect(() => context.getScript(uri)).toThrow('no virtual code');
 		expect(() => context.getScript(uri)).toThrow('no virtual code');
 		host.set(uri, 'a');
-		expect(context.getScript(uri)!.generated!.root.text).toBe('a');
+		expect(context.getScript(uri)!.documents.get('code')!.document.getText()).toBe('a');
 	});
 });
 
 describe('the ID of a virtual code', () => {
 	const serviceFor = (...ids: string[]) => {
 		const host = createHost({
-			createVirtualCode: (_fileName, text) => ({
-				id: 'root',
-				languageId: 'root',
-				text,
-				mappings: [],
+			createVirtualCode: () => ({
 				embeddedCodes: ids.map(id => ({ id, languageId: 'x', text: id, mappings: [] })),
 			}),
 		});
@@ -141,7 +133,7 @@ describe('the ID of a virtual code', () => {
 		const ids = ['Style', 'style', 'a b/c?d#e%2F', 'ä'];
 		const { context } = serviceFor(...ids);
 		for (const id of ids) {
-			const { document } = context.getScript(uri)!.generated!.embeddedDocuments.get(id)!;
+			const { document } = context.getScript(uri)!.documents.get(id)!;
 			expect(document.getText()).toBe(id);
 			// as a client sends it back
 			const sent = URI.parse(document.uri);

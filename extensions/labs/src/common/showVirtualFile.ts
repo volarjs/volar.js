@@ -22,7 +22,7 @@ const mappingCursorDecorationType = vscode.window.createTextEditorDecorationType
 
 export const sourceDocUriToVirtualDocUris = new Map<string, Set<string>>();
 
-export const virtualDocUriToSourceDocUri = new Map<string, { fileUri: string; virtualCodeId: string }>();
+export const virtualDocUriToSourceDocUri = new Map<string, { fileUri: string; virtualCodeId?: string }>();
 
 export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	const subscriptions: vscode.Disposable[] = [];
@@ -204,11 +204,13 @@ export function activate(extensions: vscode.Extension<LabsInfo>[]) {
 	}
 
 	function getEmbeddedDocumentUri(uri: vscode.Uri) {
-		const sourceDocumentUri = virtualDocUriToSourceDocUri.get(uri.toString())!;
-		return vscode.Uri.from({
-			scheme: 'volar-embedded-content',
-			path: `/${encodeURIComponent(sourceDocumentUri.virtualCodeId)}/${encodeURIComponent(sourceDocumentUri.fileUri)}`,
-		});
+		const { fileUri, virtualCodeId } = virtualDocUriToSourceDocUri.get(uri.toString())!;
+		return virtualCodeId === undefined
+			? vscode.Uri.parse(fileUri)
+			: vscode.Uri.from({
+				scheme: 'volar-embedded-content',
+				path: `/${encodeURIComponent(virtualCodeId)}/${encodeURIComponent(fileUri)}`,
+			});
 	}
 
 	function updateDecorations() {

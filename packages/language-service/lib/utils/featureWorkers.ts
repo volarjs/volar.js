@@ -2,13 +2,13 @@ import { type MappedPosition, type Mapper, type SpanMapFeature, SpanMapFidelity 
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
+import { mapToItself } from '../sourceScript';
 import {
 	isContentModified,
 	type LanguageServiceContext,
 	type LanguageServicePlugin,
 	type LanguageServicePluginInstance,
 	type MappedDocument,
-	type SourceScript,
 } from '../types';
 
 /**
@@ -28,21 +28,20 @@ export function documentFeatureWorker<T>(
 	context: LanguageServiceContext,
 	declares: Parameters<typeof getPlugins>[1],
 	uri: URI,
-	valid: (info: MappedDocument) => boolean,
+	valid: (docs: MappedDocument) => boolean,
 	worker: (
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
-	transformResult: (result: T, map?: MappedDocument) => T | undefined,
+	transformResult: (result: T, docs: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
 	return languageFeatureWorker(
 		context,
 		declares,
 		uri,
-		() => void 0,
-		function*(map) {
-			if (valid(map)) {
+		function*(docs) {
+			if (valid(docs)) {
 				yield;
 			}
 		},
@@ -56,104 +55,41 @@ export async function languageFeatureWorker<T, K>(
 	context: LanguageServiceContext,
 	declares: Parameters<typeof getPlugins>[1],
 	uri: URI,
-	getRealDocParams: () => K,
-	eachVirtualDocParams: (map: MappedDocument) => Generator<K>,
+	eachDocumentParams: (docs: MappedDocument) => Iterable<K>,
 	worker: (
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
 		params: K,
-		map?: MappedDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
-	transformResult: (result: T, map?: MappedDocument) => T | undefined,
+	transformResult: (result: T, docs: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
 ) {
-	const embedded = context.getEmbeddedDocument(uri);
-	const sourceScript = embedded?.script ?? context.getScript(uri);
-	if (!sourceScript) {
-		return;
-	}
-
 	const plugins = getPlugins(context, declares);
-	let results: T[] = [];
+	const results: T[] = [];
 
-	if (embedded) {
-		await docsWorker(embedded, false);
-	}
-	else if (sourceScript.generated) {
-		for (const docs of getEmbeddedDocuments(context, sourceScript)) {
-			if (results.length && !combineResult) {
-				continue;
-			}
-			await docsWorker(docs, true);
-		}
-	}
-	else {
-		const { document } = sourceScript;
-		const params = getRealDocParams();
-
-		for (const plugin of plugins) {
-			const embeddedResult = await safeCall(
-				() => worker(plugin, document, params, undefined),
-				`Language service plugin "${plugin[0].name}" (${
-					context.plugins.indexOf(plugin)
-				}) failed to provide document feature for ${document.uri}.`,
-			);
-			if (!embeddedResult) {
-				continue;
-			}
-
-			const result = transformResult(embeddedResult, undefined);
-			if (!result) {
-				continue;
-			}
-
-			results.push(result);
-
-			if (!combineResult) {
-				break;
-			}
-		}
-	}
-
-	if (combineResult && results.length > 0) {
-		const combined = combineResult(results);
-		return combined;
-	}
-	else if (results.length > 0) {
-		return results[0];
-	}
-
-	async function docsWorker(docs: MappedDocument, transform: boolean) {
-		for (const mappedArg of eachVirtualDocParams(docs)) {
-			if (results.length && !combineResult) {
-				continue;
-			}
-
+	for (const docs of getDocuments(context, uri)) {
+		for (const params of eachDocumentParams(docs)) {
 			for (const plugin of plugins) {
-				if (results.length && !combineResult) {
-					continue;
-				}
-
-				const embeddedResult = await safeCall(
-					() => worker(plugin, docs.document, mappedArg, docs),
+				const result = await safeCall(
+					() => worker(plugin, docs.document, params),
 					`Language service plugin "${plugin[0].name}" (${
 						context.plugins.indexOf(plugin)
 					}) failed to provide document feature for ${docs.document.uri}.`,
 				);
-				if (!embeddedResult) {
+				const mappedResult = result ? transformResult(result, docs) : undefined;
+				if (!mappedResult) {
 					continue;
 				}
-				if (transform) {
-					const mappedResult = transformResult(embeddedResult, docs);
-					if (mappedResult) {
-						results.push(mappedResult);
-					}
+				if (!combineResult) {
+					return mappedResult;
 				}
-				else {
-					results.push(embeddedResult);
-				}
+				results.push(mappedResult);
 			}
 		}
+	}
+
+	if (combineResult && results.length) {
+		return combineResult(results);
 	}
 }
 
@@ -169,9 +105,16 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 	}
 }
 
-/** The generated documents of a script that the service plugins are asked about, each behind those embedded in it. */
-export function getEmbeddedDocuments(context: LanguageServiceContext, { generated }: SourceScript) {
-	return [...generated?.embeddedDocuments.values() ?? []]
+/**
+ * The documents that the service plugins are asked about for `uri`: those of a file, or the one that is generated, which is its own
+ * source then, as Volar Labs asks at places of the generated text.
+ */
+export function getDocuments(context: LanguageServiceContext, uri: URI): MappedDocument[] {
+	if (context.decodeEmbeddedDocumentUri(uri)) {
+		const embedded = context.getEmbeddedDocument(uri);
+		return embedded ? [mapToItself(embedded.document)] : [];
+	}
+	return [...context.getScript(uri)?.documents.values() ?? []]
 		.filter(({ document }) => !context.disabledEmbeddedDocumentUris.has(document.uri));
 }
 
@@ -188,6 +131,10 @@ export function getSourceRange(
 	feature?: SpanMapFeature,
 	fidelity: Exclude<SpanMapFidelity, SpanMapFidelity.None> = SpanMapFidelity.Approximate,
 ): vscode.Range | undefined {
+	if (source === document) {
+		// To look up each place of a long outline takes longer than to make it.
+		return range;
+	}
 	const pos = document.offsetAt(range.start);
 	const end = document.offsetAt(range.end);
 	if (pos >= end) {

@@ -13,7 +13,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.renameProvider,
 			uri,
-			() => ({ position, newName }),
 			function*(docs) {
 				for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Rename)) {
 					yield {

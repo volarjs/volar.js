@@ -35,15 +35,17 @@ function rangeAt(start: number): vscode.Range {
 
 const languagePlugin: LanguagePlugin = {
 	createVirtualCode: () => ({
-		id: 'root',
-		languageId: 'generated',
-		text: virtual,
-		mappings: [
-			segment(sourceDeclaration, variable),
-			segment(sourceDeclaration, property),
-			segment(sourceUsage, variableUsage),
-			segment(templateUsage, propertyUsage),
-		],
+		embeddedCodes: [{
+			id: 'code',
+			languageId: 'generated',
+			text: virtual,
+			mappings: [
+				segment(sourceDeclaration, variable),
+				segment(sourceDeclaration, property),
+				segment(sourceUsage, variableUsage),
+				segment(templateUsage, propertyUsage),
+			],
+		}],
 	}),
 };
 
@@ -83,6 +85,8 @@ const uri = URI.parse('file:///a.test');
 const host = createHost(languagePlugin);
 host.set(uri, source);
 const languageService = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
+// the plugin is about the generated code only
+languageService.context.disabledEmbeddedDocumentUris.add(uri.toString());
 
 function startsOf(ranges: vscode.Range[] | undefined) {
 	return ranges?.map(range => range.start.character).sort((a, b) => a - b);

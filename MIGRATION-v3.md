@@ -259,7 +259,7 @@ createVirtualCode(id, languageId, snapshot, ctx) {
 // after: template.html has a virtual code of its own, which starts with
 //   import type { Component } from './component';
 createVirtualCode(fileName, text) {
-	return fileName.endsWith('.html') ? generateTemplate(text) : generateComponent(text);
+	return { embeddedCodes: [fileName.endsWith('.html') ? generateTemplate(text) : generateComponent(text)] };
 }
 ```
 
@@ -270,8 +270,8 @@ A service plugin that knows a place in another file returns the URI and the rang
 
 ## Language plugins
 
-A language plugin is one pure function, `createVirtualCode`. It gets the name and the text of a file and returns code that it
-never changes afterwards:
+A language plugin is one pure function, `createVirtualCode`. It gets the name and the text of a file and returns
+[the code that is generated from it](#only-generated-code), which it never changes afterwards:
 
 ```ts
 // before
@@ -303,7 +303,7 @@ const plugin: LanguagePlugin<MyCode> = {
   that begins with `^/`, such as `^/untitled/ts-nul-authority/Untitled-1`. `getFileName(uri)` of `@volar/language-service` gives
   the name of a URI.
 - **The host decides which files a plugin gets**, as `contentMappers` in `tsconfig.json` does for TypeScript. `getLanguageId` and
-  `extensions` are removed, the plugin is not told the language ID, and it always returns a code. A plugin for two languages
+  `extensions` are removed, the plugin is not told the language ID, and it always returns an object. A plugin for two languages
   becomes two plugins. See [`createLanguageService`](#createlanguageservice).
 - **Texts are strings.** `VirtualCode.snapshot` is now `VirtualCode.text`, and `IScriptSnapshot` is removed. A plugin that read
   `getChangeRange` compares `text` with the text of `old`.
@@ -312,6 +312,33 @@ const plugin: LanguagePlugin<MyCode> = {
 - `disposeVirtualCode` is removed: a plugin keeps nothing for a file.
 - `typescript`, `isAssociatedFileOnly` and the `CodegenContext` are removed, the first two with `@volar/typescript`. For the last,
   see [One source per virtual code](#one-source-per-virtual-code).
+
+### Only generated code
+
+`createVirtualCode` returns what is generated from a file and no code for the file itself, as a content mapper does. The object that
+it returns is not a virtual code: it has no `languageId` and no `mappings`, and all codes are in its `embeddedCodes`, which is an
+empty list if there are none. An object with one of those two fields is an error.
+
+```ts
+// before: a root code that is a copy of the file
+createVirtualCode: (uri, languageId, snapshot) => ({
+	id: 'root',
+	languageId: 'my',
+	snapshot,
+	mappings: [wholeFile],
+	embeddedCodes: [generateTypeScript(snapshot)],
+}),
+
+// after
+createVirtualCode: (fileName, text) => ({
+	embeddedCodes: [generateTypeScript(text)],
+}),
+```
+
+- If the root code was the file, leave it out: [the file is a document](#the-file-is-a-document) without it.
+- If the root code was generated, such as the TypeScript of the whole file, put it into `embeddedCodes`.
+- The object may have more fields for your service plugins, such as the syntax tree of the file. They read it from
+  `script.generated.root`.
 
 ## Service plugins
 
@@ -446,38 +473,38 @@ code and its ends are on one line, the inner one if there is a line break.
 All codes are formatted in the file as it is. `createVirtualCode` is not called for copies of it any more, and
 `context.getEmbeddedDocument(document)` gives the code and the script of the file.
 
-### The root code is the file
+### The file is a document
 
-For a file with generated code, a service plugin is asked about the generated documents only. A plugin that works on the file
-itself, for example to format it or to list its symbols, needs a code that is the file: let the root code have the text
-and the language ID of the file, and put what you generate in its `embeddedCodes`.
+Each service plugin is asked about the file itself too, behind the documents that are generated from it, and also if a language
+plugin made no code for the file. It was asked about the generated documents only, so the root code had to be a copy of
+the file for a plugin that formats it or lists its symbols; see [Only generated code](#only-generated-code).
 
-```ts
-// language plugin
-createVirtualCode: (fileName, text) => ({
-	id: 'root',
-	languageId: 'my',
-	text,
-	mappings: [{
-		virtualStart: 0,
-		virtualEnd: text.length,
-		originalStart: 0,
-		originalEnd: text.length,
-		kind: SpanMapKind.Verbatim,
-	}],
-	embeddedCodes: [generateTypeScript(text)],
-}),
+- `document.uri` and `document.languageId` are those of the editor, without the language ID that a root code gave it:
 
-// service plugin
-provideDocumentFormattingEdits(document, range, options) {
-	if (document.languageId === 'my') {
-		return format(document, range, options);
-	}
-},
-```
+  ```ts
+  provideDocumentSymbols(document) {
+  	if (document.languageId === 'my') { // the language ID of the file in the editor
+  		return getSymbols(document);
+  	}
+  },
+  ```
 
-The plugin knows the file by `document.languageId`, without reading the URI or the ID of the code. With the generated
-TypeScript as the root there is no document of the file, and such a plugin has to answer the editor without Volar.js.
+  A plugin that answers whatever the language ID is answers for the file now, too: let it look at `document.languageId`.
+- `context.getEmbeddedDocument(document)` has an answer for the file, whose `code` is `undefined`:
+
+  ```ts
+  // before: there is nothing for a file without generated code, and the root code is the file
+  const isFile = !embedded || embedded.code.id === 'root';
+
+  // after
+  const isFile = !embedded?.code;
+  ```
+- A formatter gets no `embeddedCodeContext` for the file, and `resolveEmbeddedCodeFormattingOptions` is called for the codes in
+  it only.
+- A file without a language plugin takes the same way as one with generated code. What changes for it: the answer of a formatter
+  becomes small edits with the line break of the file, and for a selection white space is changed in the selected lines
+  only; the edits in `documentChanges` have the version `null`, since a `document.version` that a plugin puts there is
+  not the one that the editor counts; and a code action or a rename whose edit has nothing in it is left out.
 
 ## `createLanguageService`
 
@@ -519,7 +546,7 @@ TypeScript as the root there is no document of the file, and such a plugin has t
   | `script.id`, `script.languageId`, `script.snapshot` | `script.uri`, `script.document` |
   | `context.documents.get(uri, languageId, snapshot)` | the `document` and `source` of the results |
   | `context.decodeEmbeddedDocumentUri(URI.parse(document.uri))`, `script.generated.embeddedCodes.get(id)`, `context.language.maps.get(code)` | `context.getEmbeddedDocument(document)`, which has `script`, `code`, `source` and `map` |
-  | `script.generated.embeddedCodes` | `script.generated.embeddedDocuments` |
+  | `script.generated.embeddedCodes.get(id)` | `script.documents.get(id)?.code`; `script.documents` has the file itself too, by the ID `undefined` |
 
   Give `getEmbeddedDocument` the document that your plugin was asked about, not its URI: then the result belongs to the text of
   that document also if the user typed since. With a URI you get the version of now. For a `TextDocument` that you make yourself,
@@ -592,6 +619,7 @@ TypeScript as the root there is no document of the file, and such a plugin has t
 - `GetVirtualCodeRequest`, which Volar Labs sends, answers one list of `SpanMapSegment` objects, and `currentLabsVersion` moved with
   it. A Volar Labs built for Volar.js 2.4 lists an extension built on Volar.js 3 as incompatible, and the other way
   around: use the Volar Labs of the same major version.
+- `virtualCodeId` is left out in the requests of Volar Labs for the document that is the file itself.
 
 `vscode-languageclient` is no dependency of `@volar/vscode` any more. It works with 9 to 12, and the extension chooses: the version decides
 which VS Code it runs in. Add it to `package.json`, and remove an override of it:

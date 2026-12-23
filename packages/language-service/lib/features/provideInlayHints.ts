@@ -23,7 +23,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.inlayHintProvider,
 			uri,
-			() => range,
 			function*(docs) {
 				const mapped = findOverlapCodeRange(
 					docs.source.offsetAt(range.start),
@@ -61,9 +60,6 @@ export function register(context: LanguageServiceContext) {
 				return hints;
 			},
 			(inlayHints, docs) => {
-				if (!docs) {
-					return inlayHints;
-				}
 				return inlayHints
 					.map((_inlayHint): vscode.InlayHint | undefined => {
 						const position = getSourcePosition(docs, _inlayHint.position, SpanMapFeature.InlayHints);

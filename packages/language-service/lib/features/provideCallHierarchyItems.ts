@@ -10,7 +10,6 @@ export interface PluginCallHierarchyData {
 	uri: string;
 	original: Pick<vscode.CallHierarchyItem, 'data'>;
 	pluginIndex: number;
-	embeddedDocumentUri: string | undefined;
 }
 
 export function register(context: LanguageServiceContext) {
@@ -24,9 +23,8 @@ export function register(context: LanguageServiceContext) {
 				context,
 				capabilities => capabilities.callHierarchyProvider,
 				uri,
-				() => position,
 				docs => getGeneratedPositions(docs, position, SpanMapFeature.CallHierarchy),
-				async (plugin, document, position, map) => {
+				async (plugin, document, position) => {
 					if (token.isCancellationRequested) {
 						return;
 					}
@@ -38,19 +36,14 @@ export function register(context: LanguageServiceContext) {
 								data: item.data,
 							},
 							pluginIndex: context.plugins.indexOf(plugin),
-							embeddedDocumentUri: map?.document.uri,
 						} satisfies PluginCallHierarchyData;
 					});
 					return items;
 				},
-				(data, map) => {
-					if (!map) {
-						return data;
-					}
-					return data
+				data =>
+					data
 						.map(item => transformHierarchyItem(item, [])?.[0])
-						.filter(item => !!item);
-				},
+						.filter(item => !!item),
 				arr => dedupe.withLocations(arr.flat()),
 			);
 		},
@@ -64,9 +57,8 @@ export function register(context: LanguageServiceContext) {
 				context,
 				capabilities => capabilities.typeHierarchyProvider,
 				uri,
-				() => position,
 				docs => getGeneratedPositions(docs, position, SpanMapFeature.CallHierarchy),
-				async (plugin, document, position, map) => {
+				async (plugin, document, position) => {
 					if (token.isCancellationRequested) {
 						return;
 					}
@@ -78,19 +70,14 @@ export function register(context: LanguageServiceContext) {
 								data: item.data,
 							},
 							pluginIndex: context.plugins.indexOf(plugin),
-							embeddedDocumentUri: map?.document.uri,
 						} satisfies PluginCallHierarchyData;
 					});
 					return items;
 				},
-				(data, map) => {
-					if (!map) {
-						return data;
-					}
-					return data
+				data =>
+					data
 						.map(item => transformHierarchyItem(item, [])?.[0])
-						.filter(item => !!item);
-				},
+						.filter(item => !!item),
 				arr => dedupe.withLocations(arr.flat()),
 			);
 		},
@@ -108,41 +95,19 @@ export function register(context: LanguageServiceContext) {
 
 				Object.assign(item, data.original);
 
-				if (data.embeddedDocumentUri) {
-					const isEmbeddedContent = !!context.decodeEmbeddedDocumentUri(URI.parse(data.embeddedDocumentUri));
+				const _calls = await plugin[1].provideCallHierarchyIncomingCalls(item, token);
 
-					if (isEmbeddedContent) {
-						const _calls = await plugin[1].provideCallHierarchyIncomingCalls(item, token);
+				for (const _call of _calls) {
+					const calls = transformHierarchyItem(_call.from, _call.fromRanges);
 
-						for (const _call of _calls) {
-							const calls = transformHierarchyItem(_call.from, _call.fromRanges);
-
-							if (!calls) {
-								continue;
-							}
-
-							incomingItems.push({
-								from: calls[0],
-								fromRanges: calls[1],
-							});
-						}
+					if (!calls) {
+						continue;
 					}
-				}
-				else {
-					const _calls = await plugin[1].provideCallHierarchyIncomingCalls(item, token);
 
-					for (const _call of _calls) {
-						const calls = transformHierarchyItem(_call.from, _call.fromRanges);
-
-						if (!calls) {
-							continue;
-						}
-
-						incomingItems.push({
-							from: calls[0],
-							fromRanges: calls[1],
-						});
-					}
+					incomingItems.push({
+						from: calls[0],
+						fromRanges: calls[1],
+					});
 				}
 			}
 
@@ -162,41 +127,19 @@ export function register(context: LanguageServiceContext) {
 
 				Object.assign(item, data.original);
 
-				if (data.embeddedDocumentUri) {
-					const isEmbeddedContent = !!context.decodeEmbeddedDocumentUri(URI.parse(data.embeddedDocumentUri));
+				const _calls = await plugin[1].provideCallHierarchyOutgoingCalls(item, token);
 
-					if (isEmbeddedContent) {
-						const _calls = await plugin[1].provideCallHierarchyOutgoingCalls(item, token);
+				for (const call of _calls) {
+					const calls = transformHierarchyItem(call.to, call.fromRanges);
 
-						for (const call of _calls) {
-							const calls = transformHierarchyItem(call.to, call.fromRanges);
-
-							if (!calls) {
-								continue;
-							}
-
-							items.push({
-								to: calls[0],
-								fromRanges: calls[1],
-							});
-						}
+					if (!calls) {
+						continue;
 					}
-				}
-				else {
-					const _calls = await plugin[1].provideCallHierarchyOutgoingCalls(item, token);
 
-					for (const call of _calls) {
-						const calls = transformHierarchyItem(call.to, call.fromRanges);
-
-						if (!calls) {
-							continue;
-						}
-
-						items.push({
-							to: calls[0],
-							fromRanges: calls[1],
-						});
-					}
+					items.push({
+						to: calls[0],
+						fromRanges: calls[1],
+					});
 				}
 			}
 
@@ -215,24 +158,11 @@ export function register(context: LanguageServiceContext) {
 
 				Object.assign(item, data.original);
 
-				if (data.embeddedDocumentUri) {
-					const isEmbeddedContent = !!context.decodeEmbeddedDocumentUri(URI.parse(data.embeddedDocumentUri));
+				const items = await plugin[1].provideTypeHierarchySupertypes(item, token);
 
-					if (isEmbeddedContent) {
-						const items = await plugin[1].provideTypeHierarchySupertypes(item, token);
-
-						return items
-							.map(item => transformHierarchyItem(item, [])?.[0])
-							.filter(item => !!item);
-					}
-				}
-				else {
-					const items = await plugin[1].provideTypeHierarchySupertypes(item, token);
-
-					return items
-						.map(item => transformHierarchyItem(item, [])?.[0])
-						.filter(item => !!item);
-				}
+				return items
+					.map(item => transformHierarchyItem(item, [])?.[0])
+					.filter(item => !!item);
 			}
 		},
 
@@ -248,24 +178,11 @@ export function register(context: LanguageServiceContext) {
 
 				Object.assign(item, data.original);
 
-				if (data.embeddedDocumentUri) {
-					const isEmbeddedContent = !!context.decodeEmbeddedDocumentUri(URI.parse(data.embeddedDocumentUri));
+				const items = await plugin[1].provideTypeHierarchySubtypes(item, token);
 
-					if (isEmbeddedContent) {
-						const items = await plugin[1].provideTypeHierarchySubtypes(item, token);
-
-						return items
-							.map(item => transformHierarchyItem(item, [])?.[0])
-							.filter(item => !!item);
-					}
-				}
-				else {
-					const items = await plugin[1].provideTypeHierarchySubtypes(item, token);
-
-					return items
-						.map(item => transformHierarchyItem(item, [])?.[0])
-						.filter(item => !!item);
-				}
+				return items
+					.map(item => transformHierarchyItem(item, [])?.[0])
+					.filter(item => !!item);
 			}
 		},
 	};

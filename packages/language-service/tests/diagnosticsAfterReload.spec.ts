@@ -8,15 +8,17 @@ import { createHost } from './host';
 
 const languagePlugin: LanguagePlugin = {
 	createVirtualCode: (_fileName, text) => ({
-		id: 'root',
-		languageId: 'generated',
-		text,
-		mappings: [{
-			virtualStart: 0,
-			virtualEnd: text.length,
-			originalStart: 0,
-			originalEnd: text.length,
-			kind: SpanMapKind.Verbatim,
+		embeddedCodes: [{
+			id: 'code',
+			languageId: 'generated',
+			text,
+			mappings: [{
+				virtualStart: 0,
+				virtualEnd: text.length,
+				originalStart: 0,
+				originalEnd: text.length,
+				kind: SpanMapKind.Verbatim,
+			}],
 		}],
 	}),
 };

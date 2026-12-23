@@ -54,9 +54,8 @@ export function withoutRepeatedText<T>(items: T[], getRanges: (item: T) => [star
 /** `margins` are those of the code around this one: it has the same one where that starts or ends at the same place. */
 export function getEmbeddedCode(docs: EmbeddedDocument, margins: TextChange[]): EmbeddedCode | undefined {
 	const source = docs.source.getText();
-	const { embeddedDocuments } = docs.script.generated!;
-	const segments = [...forEachEmbeddedCode(docs.code)]
-		.flatMap(({ id }) => getFormattedSegments(embeddedDocuments.get(id)!))
+	const segments = [...forEachEmbeddedCode(docs.code!)]
+		.flatMap(({ id }) => getFormattedSegments(docs.script.documents.get(id)!))
 		.sort((a, b) => a.originalStart - b.originalStart);
 	if (segments.length) {
 		const start = segments[0].originalStart;
@@ -85,7 +84,7 @@ export function getEmbeddedCode(docs: EmbeddedDocument, margins: TextChange[]): 
  * An embedded code has a formatter of its own. Each line of it is a word without a meaning, as long as it is after its changes.
  */
 export function getOwnText(docs: EmbeddedDocument, margins: TextChange[], embeddedCodes: EmbeddedCode[]) {
-	const { code } = docs;
+	const generated = docs.document.getText();
 	const source = docs.source.getText();
 	const embeddedMargins = new Set(embeddedCodes.flatMap(({ margins }) => margins));
 	const blocks = [
@@ -121,7 +120,7 @@ export function getOwnText(docs: EmbeddedDocument, margins: TextChange[], embedd
 				addPart(offset, sourceEnd, source.slice(offset, sourceEnd));
 			}
 		};
-		text += code.text.slice(end, virtualStart);
+		text += generated.slice(end, virtualStart);
 		end = virtualEnd;
 		for (const { start, end, text: blockText, margin } of blocks) {
 			if (!margin && offset < end && start < originalEnd) {
@@ -134,7 +133,7 @@ export function getOwnText(docs: EmbeddedDocument, margins: TextChange[], embedd
 				// next to other white space, a line can be broken there anyway
 				const isInner = embeddedMargins.has(margin);
 				const isRaw = !isInner || !blockText || /[\r\n]/.test(blockText)
-					|| /\s/.test(code.text.charAt(start + shift - 1) + code.text.charAt(end + shift));
+					|| /\s/.test(generated.charAt(start + shift - 1) + generated.charAt(end + shift));
 				addPart(start, end, isRaw ? blockText : (blockText.length > 1 ? blockText : '') + blank, margin, isInner);
 				shownMargins.add(margin);
 				offset = end;
@@ -143,7 +142,7 @@ export function getOwnText(docs: EmbeddedDocument, margins: TextChange[], embedd
 		addSource(originalEnd);
 	}
 
-	return { text: text + code.text.slice(end), parts };
+	return { text: text + generated.slice(end), parts };
 
 	function addPart(source: number, sourceEnd: number, partText: string, margin?: TextChange, isInner?: boolean) {
 		const start = text.length;

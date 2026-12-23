@@ -19,9 +19,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideDocumentColors?.(document, token);
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return data
 					.map<vscode.ColorInformation | undefined>(color => {
 						const range = getSourceRange(docs, color.range, SpanMapFeature.DocumentSymbols);

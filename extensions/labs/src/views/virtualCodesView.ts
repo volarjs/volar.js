@@ -19,8 +19,6 @@ interface VirtualFileItem {
 	isRoot: boolean;
 }
 
-export const uriToVirtualCode = new Map<string, { fileUri: string; virtualCodeId: string }>();
-
 export function activate(context: vscode.ExtensionContext) {
 	let currentDocument: vscode.TextDocument | undefined;
 
@@ -95,7 +93,7 @@ export function activate(context: vscode.ExtensionContext) {
 				scheme: VOLAR_VIRTUAL_CODE_SCHEME,
 				// @ts-expect-error
 				authority: element.client._id.toLowerCase(),
-				path: '/' + element.generated.virtualCodeId + ext,
+				path: '/' + (element.generated.virtualCodeId ?? '') + ext,
 				fragment: encodeURIComponent(element.sourceDocumentUri),
 			});
 			virtualDocUriToSourceDocUri.set(uri.toString(), {
@@ -117,7 +115,8 @@ export function activate(context: vscode.ExtensionContext) {
 					? vscode.TreeItemCheckboxState.Unchecked
 					: vscode.TreeItemCheckboxState.Checked,
 				iconPath: new vscode.ThemeIcon('file'),
-				label: element.generated.virtualCodeId,
+				label: element.generated.virtualCodeId
+					?? element.sourceDocumentUri.slice(element.sourceDocumentUri.lastIndexOf('/') + 1),
 				description,
 				collapsibleState: element.generated.embeddedCodes.length
 					? vscode.TreeItemCollapsibleState.Expanded

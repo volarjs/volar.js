@@ -17,7 +17,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.referencesProvider,
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.References),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {

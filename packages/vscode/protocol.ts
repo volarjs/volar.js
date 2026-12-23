@@ -80,7 +80,8 @@ export namespace DocumentDrop_DataTransferItemFileDataRequest {
 export namespace UpdateVirtualCodeStateNotification {
 	export type ParamsType = {
 		fileUri: string;
-		virtualCodeId: string;
+		/** None for the file itself. */
+		virtualCodeId?: string;
 		disabled: boolean;
 	};
 	export const type = new protocol.NotificationType<ParamsType>('volar/client/labs/updateVirtualFileState');
@@ -113,7 +114,8 @@ export namespace GetServicePluginsRequest {
 export namespace GetVirtualFileRequest {
 	export type VirtualCodeInfo = {
 		fileUri: string;
-		virtualCodeId: string;
+		/** None for the file itself. */
+		virtualCodeId?: string;
 		languageId: string;
 		version: number;
 		disabled: boolean;
@@ -128,7 +130,8 @@ export namespace GetVirtualFileRequest {
 export namespace GetVirtualCodeRequest {
 	export type ParamsType = {
 		fileUri: string;
-		virtualCodeId: string;
+		/** None for the file itself. */
+		virtualCodeId?: string;
 	};
 	export type ResponseType = {
 		content: string;

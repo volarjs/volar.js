@@ -6,10 +6,12 @@ const languagePlugin = {
 	createVirtualCode(_fileName, text) {
 		const segment = { virtualStart: 0, virtualEnd: 2, originalStart: 0, originalEnd: 2, kind: SpanMapKind.Verbatim };
 		return {
-			id: 'root',
-			languageId: 'invalid',
-			text,
-			mappings: [segment, { ...segment, virtualStart: 1, virtualEnd: 3 }],
+			embeddedCodes: [{
+				id: 'code',
+				languageId: 'generated',
+				text,
+				mappings: [segment, { ...segment, virtualStart: 1, virtualEnd: 3 }],
+			}],
 		};
 	},
 };

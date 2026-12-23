@@ -11,7 +11,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.colorProvider,
 			uri,
-			() => range,
 			function*(docs) {
 				for (const mappedRange of getGeneratedRanges(docs, range, SpanMapFeature.DocumentSymbols)) {
 					yield mappedRange;
@@ -24,9 +23,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideColorPresentations?.(document, color, range, token);
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return data
 					.map(colorPresentation => {
 						if (colorPresentation.textEdit) {

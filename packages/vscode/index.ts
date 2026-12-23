@@ -111,7 +111,7 @@ export function parseServerCommand(command: vscode.Command) {
  * The version of the protocol between Volar Labs and a language client. Volar Labs refuses every other version, so
  * it changes, to the version of the release that carries the change, whenever a request or notification of Labs does.
  */
-export const currentLabsVersion = '3.0.0-alpha.2';
+export const currentLabsVersion = '3.0.0-alpha.3';
 
 export function createLabsInfo(_?: typeof import('@volar/language-server/protocol')) {
 	const onDidAddLanguageClientEmitter = new vscode.EventEmitter<BaseLanguageClient>();

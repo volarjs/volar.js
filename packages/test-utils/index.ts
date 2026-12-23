@@ -454,7 +454,7 @@ export function startLanguageServer(serverModule: string, cwd?: string | URL) {
 export function* printSnapshots(sourceScript: _.SourceScript) {
 	if (sourceScript.generated) {
 		let lastId = 0;
-		for (const file of forEachEmbeddedCode(sourceScript.generated.root)) {
+		for (const file of sourceScript.generated.root.embeddedCodes.flatMap(code => [...forEachEmbeddedCode(code)])) {
 			const id = lastId++;
 			yield `#${id}`;
 			for (const line of printSnapshot(sourceScript, file)) {

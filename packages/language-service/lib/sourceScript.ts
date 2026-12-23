@@ -1,7 +1,14 @@
-import { createMapper, type LanguagePlugin, type Mapper, type VirtualCode } from '@volar/language-core';
+import {
+	createMapper,
+	type LanguagePlugin,
+	type Mapper,
+	SpanMap,
+	SpanMapKind,
+	type VirtualCode,
+} from '@volar/language-core';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type { EmbeddedDocument, SourceScript } from './types';
+import type { EmbeddedDocument, MappedDocument, SourceScript } from './types';
 import { encodeEmbeddedDocumentUri } from './utils/embeddedDocumentUri';
 import { getFileName } from './utils/fileName';
 
@@ -31,20 +38,47 @@ export function createSourceScript(
 	if (old?.document === document && old.generated?.languagePlugin === languagePlugin) {
 		return old;
 	}
-	if (!languagePlugin) {
-		return { uri, document };
+	const oldVersion = old?.generated?.languagePlugin === languagePlugin ? old : undefined;
+	const documents = new Map<string | undefined, EmbeddedDocument>();
+	const script: SourceScript = {
+		uri,
+		document,
+		generated: languagePlugin && {
+			languagePlugin,
+			root: languagePlugin.createVirtualCode(getFileName(uri), text, oldVersion?.generated?.root),
+		},
+		documents,
+	};
+	if (script.generated) {
+		const { root } = script.generated;
+		if ('languageId' in root || 'mappings' in root) {
+			throw new Error(
+				`createVirtualCode returned an object with "languageId" or "mappings" for ${document.uri}. It is not a virtual code: the file `
+					+ 'is a document without it. Leave them out if they are those of the file, else put the code into "embeddedCodes".',
+			);
+		}
+		addEmbeddedDocuments(script, root.embeddedCodes, documents, oldVersion?.documents);
 	}
-	const oldCodes = old?.generated?.languagePlugin === languagePlugin ? old.generated : undefined;
-	const root = languagePlugin.createVirtualCode(getFileName(uri), text, oldCodes?.root);
-	const embeddedDocuments = new Map<string, EmbeddedDocument>();
-	const script: SourceScript = { uri, document, generated: { languagePlugin, root, embeddedDocuments } };
-	addEmbeddedDocuments(script, root, embeddedDocuments, oldCodes?.embeddedDocuments);
+	addDocument(documents, { script, code: undefined, ...mapToItself(document) });
 	return script;
+}
+
+/** A document that is its own source. */
+export function mapToItself(document: TextDocument): MappedDocument {
+	const end = document.getText().length;
+	const map = new SpanMap([{
+		virtualStart: 0,
+		virtualEnd: end,
+		originalStart: 0,
+		originalEnd: end,
+		kind: SpanMapKind.Verbatim,
+	}]);
+	return { source: document, document, map };
 }
 
 /** The document of a code with another text, which a request makes of it. It leads to the same code and script. */
 export function toDocumentWithText(embedded: EmbeddedDocument, text: string): TextDocument {
-	if (text === embedded.code.text) {
+	if (text === embedded.document.getText()) {
 		return embedded.document;
 	}
 	const document = createDocument(embedded.document.uri, embedded.document.languageId, text);
@@ -54,34 +88,37 @@ export function toDocumentWithText(embedded: EmbeddedDocument, text: string): Te
 
 function addEmbeddedDocuments(
 	script: SourceScript,
-	code: VirtualCode,
-	documents: Map<string, EmbeddedDocument>,
-	oldDocuments: ReadonlyMap<string, EmbeddedDocument> | undefined,
+	codes: readonly VirtualCode[],
+	documents: Map<string | undefined, EmbeddedDocument>,
+	oldDocuments: SourceScript['documents'] | undefined,
 ) {
-	for (const embeddedCode of code.embeddedCodes ?? []) {
-		addEmbeddedDocuments(script, embeddedCode, documents, oldDocuments);
+	for (const code of codes) {
+		addEmbeddedDocuments(script, code.embeddedCodes ?? [], documents, oldDocuments);
+		if (documents.has(code.id)) {
+			throw new Error(`Two virtual codes of ${script.document.uri} have the ID "${code.id}".`);
+		}
+		const oldDocument = oldDocuments?.get(code.id)?.document;
+		const document = keepDocument(oldDocument, code.languageId, code.text) ?? createDocument(
+			oldDocument?.uri ?? encodeEmbeddedDocumentUri(script.uri, code.id).toString(),
+			code.languageId,
+			code.text,
+		);
+		let map: Mapper | undefined;
+		addDocument(documents, {
+			script,
+			code,
+			source: script.document,
+			document,
+			get map() {
+				return map ??= createMapper(code, script.document.getText(), script.document.uri);
+			},
+		});
 	}
-	if (documents.has(code.id)) {
-		throw new Error(`Two virtual codes of ${script.document.uri} have the ID "${code.id}".`);
-	}
-	const oldDocument = oldDocuments?.get(code.id)?.document;
-	const document = keepDocument(oldDocument, code.languageId, code.text) ?? createDocument(
-		oldDocument?.uri ?? encodeEmbeddedDocumentUri(script.uri, code.id).toString(),
-		code.languageId,
-		code.text,
-	);
-	let map: Mapper | undefined;
-	const embeddedDocument: EmbeddedDocument = {
-		script,
-		code,
-		source: script.document,
-		document,
-		get map() {
-			return map ??= createMapper(code, script.document.getText(), script.document.uri);
-		},
-	};
-	documents.set(code.id, embeddedDocument);
-	embeddedDocuments.set(document, embeddedDocument);
+}
+
+function addDocument(documents: Map<string | undefined, EmbeddedDocument>, embedded: EmbeddedDocument) {
+	documents.set(embedded.code?.id, embedded);
+	embeddedDocuments.set(embedded.document, embedded);
 }
 
 function keepDocument(old: TextDocument | undefined, languageId: string, text: string) {

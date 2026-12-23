@@ -11,7 +11,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.renameProvider?.prepareProvider,
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.Rename),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
@@ -20,9 +19,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideRenameRange?.(document, position, token);
 			},
 			(item, docs) => {
-				if (!docs) {
-					return item;
-				}
 				if ('start' in item && 'end' in item) {
 					return getSourceEditRange(docs, item);
 				}

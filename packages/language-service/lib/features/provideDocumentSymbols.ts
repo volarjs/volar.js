@@ -21,9 +21,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideDocumentSymbols?.(document, token);
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return data
 					.map(symbol =>
 						transformDocumentSymbol(
