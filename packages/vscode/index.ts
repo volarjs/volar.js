@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { addContributedCustomData } from './lib/customData';
 import * as protocol from './protocol.js';
 
 export { activate as activateAutoInsertion } from './lib/features/autoInsertion';
@@ -49,6 +50,14 @@ export const middleware: Middleware = {
 			codeLens.command = parseServerCommand(codeLens.command);
 		}
 		return codeLens;
+	},
+	workspace: {
+		async configuration(params, token, next) {
+			const values = await next(params, token);
+			return Array.isArray(values)
+				? values.map((value, i) => addContributedCustomData(params.items[i].section, value, vscode))
+				: values;
+		},
 	},
 };
 
