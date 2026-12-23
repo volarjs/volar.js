@@ -1,5 +1,6 @@
 import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
+import { getPluginExtensions } from './common';
 
 export function createResolveModuleName(
 	ts: typeof import('typescript'),
@@ -12,6 +13,10 @@ export function createResolveModuleName(
 		sourceFileName: string;
 		extension: string;
 	}>();
+	const plugins = languagePlugins.map(plugin => ({
+		extensions: getPluginExtensions([plugin]),
+		resolveHiddenExtensions: plugin.typescript?.resolveHiddenExtensions,
+	}));
 	const moduleResolutionHost: ts.ModuleResolutionHost = {
 		readFile: host.readFile.bind(host),
 		directoryExists: host.directoryExists?.bind(host),
@@ -23,12 +28,9 @@ export function createResolveModuleName(
 			: host.useCaseSensitiveFileNames,
 		fileExists(fileName) {
 			const result = host.fileExists(fileName);
-			for (const { typescript } of languagePlugins) {
-				if (!typescript) {
-					continue;
-				}
+			for (const { extensions, resolveHiddenExtensions } of plugins) {
 				if (!result) {
-					for (const extension of typescript.extraFileExtensions) {
+					for (const extension of extensions) {
 						if (!fileName.endsWith(`.d${extension}.ts`)) {
 							continue;
 						}
@@ -51,8 +53,8 @@ export function createResolveModuleName(
 						}
 					}
 				}
-				if (typescript.resolveHiddenExtensions && fileName.endsWith(`.d.ts`)) {
-					for (const extension of typescript.extraFileExtensions) {
+				if (resolveHiddenExtensions && fileName.endsWith(`.d.ts`)) {
+					for (const extension of extensions) {
 						const sourceFileName = fileName.slice(0, -`.d.ts`.length) + extension;
 						if (host.fileExists(sourceFileName)) {
 							const extension = getServiceExtension(sourceFileName);
@@ -150,7 +152,7 @@ function addPluginFilesToFailedLookupLocations(
 				+ 'updating imports of moved plugin files needs a new way to report the paths it looks at.',
 		);
 	}
-	const extensions = languagePlugins.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
+	const extensions = getPluginExtensions(languagePlugins);
 	for (const location of [...failedLookupLocations]) {
 		for (const extension of extensions) {
 			if (location.endsWith(`.d${extension}.ts`)) {

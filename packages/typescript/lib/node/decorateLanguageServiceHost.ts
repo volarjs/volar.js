@@ -1,5 +1,6 @@
 import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
+import { getPluginExtensions } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import type { TargetScript } from './serviceScripts';
 import { createTextSnapshot, fixupImpliedNodeFormatForFile, getTextVersion } from './utils';
@@ -207,8 +208,7 @@ export function createDecoratedHost(
 		languagePlugins: LanguagePlugin[],
 		getTargetScript: (fileName: string) => TargetScript | undefined,
 	) {
-		const pluginExtensions = languagePlugins
-			.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
+		const pluginExtensions = getPluginExtensions(languagePlugins);
 		return {
 			getTargetScript,
 			pluginExtensions,
