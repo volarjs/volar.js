@@ -133,4 +133,20 @@ it('keeps all that the plugin generated for the open files only', { timeout: 60_
 			references();
 		}),
 	).toMatchObject({ kept: 1 });
+
+	// only looked at: nothing changes in the project
+	expect(
+		await step(() => {
+			for (const i of [1, 2, 4]) {
+				open(i);
+				expect(getErrors(file(i))).toEqual([]);
+			}
+		}),
+	).toMatchObject({ kept: 4 });
+	expect(
+		await step(() => {
+			[1, 2, 4].forEach(i => request('close', { file: file(i) }));
+			expect(getErrors(file(3))).toEqual([]);
+		}),
+	).toEqual({ generated: [], kept: 1 });
 });

@@ -38,7 +38,6 @@ function isTextWithheld({ serverHost }: ts.server.PluginCreateInfo, fileName: st
  */
 export function createProjectHost(ts: typeof import('typescript'), info: ts.server.PluginCreateInfo) {
 	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
-	const getProjectVersion = info.languageServiceHost.getProjectVersion?.bind(info.languageServiceHost);
 	let decoratedHost: ReturnType<typeof createDecoratedHost> | undefined;
 	let releaseClosedFiles: (() => void) | undefined;
 
@@ -48,12 +47,17 @@ export function createProjectHost(ts: typeof import('typescript'), info: ts.serv
 	const getOwner = (fileName: string) =>
 		earlierPlugins.find(({ scripts }) => scripts?.getServiceScript(fileName)[0])?.scripts;
 
-	if (getProjectVersion) {
-		// The first thing that the language service does for each request.
-		info.languageServiceHost.getProjectVersion = () => {
-			releaseClosedFiles?.();
-			return getProjectVersion();
-		};
+	// The first of them that there is, is what the language service calls first for each request: a project that updates
+	// itself is asked for its version only when something in it changed.
+	const host: ts.LanguageServiceHost & { updateFromProject?(): void } = info.languageServiceHost;
+	for (const name of ['updateFromProject', 'getProjectVersion'] as const) {
+		const method: (() => any) | undefined = host[name]?.bind(host);
+		if (method) {
+			host[name] = () => {
+				releaseClosedFiles?.();
+				return method();
+			};
+		}
 	}
 
 	return {
