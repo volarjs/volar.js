@@ -23,7 +23,7 @@ const languagePlugin: LanguagePlugin = {
 			return {
 				id: 'main',
 				languageId: 'typescript',
-				snapshot: ts.ScriptSnapshot.fromString(text + templateText),
+				text: text + templateText,
 				mappings: createMappings(0, text.length),
 				associatedScriptMappings: new Map([[template.fileName, createMappings(text.length, templateText.length)]]),
 			};

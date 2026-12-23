@@ -23,7 +23,7 @@ const languagePlugin: LanguagePlugin = {
 		const code = (id: string, languageId: string, text: string) => ({
 			id,
 			languageId,
-			snapshot: getSnapshot(text),
+			text,
 			mappings: [],
 		});
 		return {
@@ -37,7 +37,7 @@ const languagePlugin: LanguagePlugin = {
 	},
 };
 
-// As a plugin that keeps the code whose text did not change.
+// As a host that keeps the snapshot of a file whose text did not change.
 const snapshots = new Map<string, ts.IScriptSnapshot>();
 function getSnapshot(text: string) {
 	let snapshot = snapshots.get(text);
@@ -67,6 +67,7 @@ function createProject(
 	fileNames: string[],
 	projectReferences?: ts.ProjectReference[],
 	extraMethods?: { useSourceOfProjectReferenceRedirect(): boolean },
+	hostTs = ts,
 ) {
 	let projectVersion = 0;
 	const getScript = createScriptReader<string>(
@@ -78,7 +79,7 @@ function createProject(
 		fileName => fileName,
 		new FileMap<SourceScript<string>>(ts.sys.useCaseSensitiveFileNames),
 	);
-	const { languageServiceHost } = createLanguageServiceHost(ts, ts.sys, [languagePlugin], getScript, {
+	const { languageServiceHost } = createLanguageServiceHost(hostTs, ts.sys, [languagePlugin], getScript, {
 		getCurrentDirectory: () => root,
 		getCompilationSettings: () => ({
 			noLib: true,
@@ -98,6 +99,7 @@ function createProject(
 			}
 			projectVersion++;
 		},
+		languageServiceHost,
 		getProgram: () => languageService.getProgram()!,
 		getErrors: (fileName: string) =>
 			languageService.getSemanticDiagnostics(`${root}/${fileName}`)
@@ -123,6 +125,30 @@ describe('the version of a project', () => {
 		expect(getProgram() === program).toBe(true);
 		update({ 'comp.vfile': 'export default 1;\nb {}' });
 		expect(getProgram() === program).toBe(false);
+	});
+});
+
+describe('the code of a file', () => {
+	it('is given to TypeScript with what changed since the version before', () => {
+		write('comp.vfile', 'const a = 1;\na {}');
+		const { update, languageServiceHost } = createProject(['comp.vfile']);
+		const getSnapshot = () => languageServiceHost.getScriptSnapshot(`${root}/comp.vfile`)!;
+		const old = getSnapshot();
+		expect(getSnapshot()).toBe(old);
+		update({ 'comp.vfile': 'const abc = 1;\na {}' });
+		expect(getSnapshot().getChangeRange(old)).toEqual({ span: { start: 7, length: 0 }, newLength: 2 });
+	});
+
+	it('is there also if it is empty and TypeScript has no hash, as in a browser', () => {
+		write('comp.vfile', '\na {}');
+		const { languageServiceHost } = createProject(['comp.vfile'], undefined, undefined, {
+			...ts,
+			sys: { ...ts.sys, createHash: undefined },
+		});
+		fs.rmSync(`${root}/comp.vfile`);
+		expect(languageServiceHost.fileExists(`${root}/comp.vfile`)).toBe(false);
+		write('comp.vfile', '\na {}');
+		expect(languageServiceHost.fileExists(`${root}/comp.vfile`)).toBe(true);
 	});
 });
 

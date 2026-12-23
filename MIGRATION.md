@@ -29,6 +29,8 @@ keeps. A script, and the code generated from it, never changes.
 | --- | --- |
 | `updateVirtualCode(id, code, snapshot, ctx)` | `createVirtualCode(id, languageId, snapshot, ctx, old)` |
 | `disposeVirtualCode(id, code)` | removed |
+| `snapshot` of a virtual code | `text: string`, see [The text of a code](#the-text-of-a-code) |
+| `mappings` of a code that is the text of the file, with all features | can be left out |
 | `language.mapperFactory = mappings => mapper` | `createMapper: mappings => mapper` on the plugin |
 | `getLanguageId(id)` returns `'foo'` for `*.foo` | `languages: { foo: ['.foo'] }` |
 | `extensions` | the lists in `languages` |
@@ -123,10 +125,41 @@ What `createVirtualCode` returns:
 - It is never changed afterwards, and neither is `old`: a request may still read it.
 - It is the same with and without `old`. `old` only saves time, and is often missing.
 - It does not refer to `old`, or every version of the file stays in memory.
-- It may use parts of `old` that did not change as they are. When the text of an embedded code did not change, return the
-  same `snapshot` object: what was computed for it is then kept.
+- It may use parts of `old` that did not change as they are. For a text that did not change you need not do anything: what was
+  computed for it is kept.
 - It is the same each time for the same snapshots. In an editor, TypeScript's side keeps the whole code of open files
   only, and generates that of another file again when something reads it.
+
+### The text of a code
+
+A virtual code has its text as a string. A plugin makes no snapshot of it, and what TypeScript needs to know about an edit is
+worked out from the two texts. The `snapshot` that `createVirtualCode` is given is as before.
+
+```ts
+// 2.4
+return {
+	id: 'root',
+	languageId: 'foo',
+	snapshot: {
+		getText: (start, end) => text.slice(start, end),
+		getLength: () => text.length,
+		getChangeRange: () => undefined,
+	},
+	mappings: [{
+		sourceOffsets: [0],
+		generatedOffsets: [0],
+		lengths: [text.length],
+		data: { verification: true, completion: true, semantic: true, navigation: true, structure: true, format: true },
+	}],
+	embeddedCodes,
+};
+
+// 2.5
+return { id: 'root', languageId: 'foo', text, embeddedCodes };
+```
+
+Without `mappings`, each position is the same in the file and in the code, for every feature. That is only for a code with the
+text of the file: for another text without `mappings` there is an error. A code that has nothing to do with the text of the file has `mappings: []`, as before.
 
 ### What a plugin keeps
 
@@ -163,7 +196,7 @@ version. Keep only what you read again: it stays in memory for every file of the
 
 When `createVirtualCode` returns nothing, the file is what it is without the plugin: a `.ts` file is read by TypeScript as usual. An
 import of a file with an extension of your own is not found (TS2307), and if a tsconfig includes the file, TypeScript reads its
-text as TypeScript. Return a code with an empty snapshot for a file that you cannot parse.
+text as TypeScript. Return a code with `text: ''` and `mappings: []` for a file that you cannot parse.
 
 ### A name with quotes in the generated code
 
@@ -239,6 +272,9 @@ projects with the same options one plugin object instead of keeping codes in the
 | `language.scripts.set(id, snapshot, languageId)` | `read` returns the new `{ id, fileName, snapshot, languageId }` |
 | `language.scripts.delete(id)` | `read` returns `undefined` |
 | `language.scripts.fromVirtualCode(code)` | the script the code was read from |
+| `code.snapshot` | `code.text` |
+| `code.mappings` | `getMappings(code)`, as a plugin can leave them out |
+| `context.documents.get(uri, code.languageId, code.snapshot)` | `context.getEmbeddedDocument(uri)?.document`, or for a `code` of an earlier version, `TextDocument.create(uri.toString(), code.languageId, 0, code.text)`, with the `TextDocument` of `@volar/language-service` |
 | `language.maps.get(code, sourceScript)` | `getMapper(sourceScript, code)` |
 | `language.maps.forEach(code)` | `getMappers(sourceScript, code)`, which gives the file name of each source instead of the script |
 | `language.linkedCodeMaps.get(code)` | `getLinkedCodeMap(code)` |
@@ -455,7 +491,7 @@ Workarounds that we found in published code, and that 2.5 does not need:
 
 ## Known plugins
 
-What we found in their published code. Those with `languages` in their row replace `getLanguageId` with it, and also change `extraFileExtensions` if they have file extensions of their own.
+What we found in their published code. All of them return `text` instead of the `snapshot` of a code. Those with `languages` in their row replace `getLanguageId` with it, and also change `extraFileExtensions` if they have file extensions of their own.
 
 | | To change |
 | --- | --- |

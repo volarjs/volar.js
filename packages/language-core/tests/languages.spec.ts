@@ -15,12 +15,14 @@ function createSnapshot(text = ''): IScriptSnapshot {
 	};
 }
 
+const textOf = (snapshot: IScriptSnapshot) => snapshot.getText(0, snapshot.getLength());
+
 /** Its code names the plugin and the ID it was given. */
 function createPlugin(name: string, languages: LanguagePlugin['languages'], takes = true): LanguagePlugin {
 	return {
 		languages,
 		createVirtualCode: (_id, languageId, snapshot) =>
-			takes ? { id: `${name} ${languageId}`, languageId, snapshot, mappings: [] } : undefined,
+			takes ? { id: `${name} ${languageId}`, languageId, text: textOf(snapshot), mappings: [] } : undefined,
 	};
 }
 
@@ -176,7 +178,7 @@ describe('LanguagePlugin.languages', () => {
 			languages: { vue: ['.vue'] },
 			createVirtualCode: (fileName, languageId, snapshot) => {
 				names.push(fileName);
-				return { id: 'root', languageId, snapshot, mappings: [] };
+				return { id: 'root', languageId, text: textOf(snapshot), mappings: [] };
 			},
 		};
 		const old = createSourceScript([plugin], { id: 1, fileName: '/App.vue', snapshot: createSnapshot() });
@@ -202,17 +204,17 @@ describe('LanguagePlugin.languages', () => {
 			createVirtualCode: (_id, languageId, _snapshot, { getAssociatedScript }) => ({
 				id: 'root',
 				languageId,
-				snapshot: getAssociatedScript('/a.tpl')!.snapshot,
+				text: textOf(getAssociatedScript('/a.tpl')!.snapshot),
 				mappings: [],
 			}),
 		};
 		const script = createSourceScript([plugin], read('/a.ts')!, read);
-		expect(script.generated?.root.snapshot).toBe(files.get('/a.tpl'));
+		expect(script.generated?.root.text).toBe('1');
 		expect(createSourceScript([plugin], read('/a.ts')!, read, script)).toBe(script);
 
 		files.set('/a.tpl', createSnapshot('2'));
 		const changed = createSourceScript([plugin], read('/a.ts')!, read, script);
-		expect(changed.generated?.root.snapshot).toBe(files.get('/a.tpl'));
+		expect(changed.generated?.root.text).toBe('2');
 	});
 
 	it('tells a host that a plugin has none, as one that is written for Volar 2.4', () => {

@@ -1,8 +1,8 @@
-import { FileMap, type LanguagePlugin, type SourceScript } from '@volar/language-core';
+import { FileMap, type LanguagePlugin, type SourceScript, type VirtualCode } from '@volar/language-core';
 import * as path from 'path-browserify';
 import type * as ts from 'typescript';
 import type { TypeScriptExtraServiceScript } from '../..';
-import { fixupImpliedNodeFormatForFile } from '../node/utils';
+import { createTextSnapshot, fixupImpliedNodeFormatForFile, getTextVersion } from '../node/utils';
 import { createResolveModuleName } from '../resolveModuleName';
 import type { createSys } from './createSys';
 
@@ -30,6 +30,8 @@ declare module 'typescript' {
 // The version of a snapshot, for all projects: TypeScript shares a source file between them while its version is the same.
 const snapshotVersions = new WeakMap<ts.IScriptSnapshot, string>();
 let lastSnapshotVersion = 0;
+// A code is never changed. One with the same text, as after an edit elsewhere in the file, has another snapshot of the same version.
+const codeSnapshots = new WeakMap<VirtualCode, ts.IScriptSnapshot>();
 
 export function createLanguageServiceHost(
 	ts: typeof import('typescript'),
@@ -322,7 +324,7 @@ export function createLanguageServiceHost(
 		sync();
 
 		if (extraScriptRegistry.has(fileName)) {
-			return extraScriptRegistry.get(fileName)!.code.snapshot;
+			return getCodeSnapshot(extraScriptRegistry.get(fileName)!.code);
 		}
 
 		const sourceScript = getScript(fileName);
@@ -330,12 +332,21 @@ export function createLanguageServiceHost(
 		if (sourceScript?.generated) {
 			const serviceScript = getServiceScript(sourceScript);
 			if (serviceScript) {
-				return serviceScript.code.snapshot;
+				return getCodeSnapshot(serviceScript.code);
 			}
 		}
 		else if (sourceScript) {
 			return sourceScript.snapshot;
 		}
+	}
+
+	function getCodeSnapshot(code: VirtualCode) {
+		let snapshot = codeSnapshots.get(code);
+		if (!snapshot) {
+			codeSnapshots.set(code, snapshot = createTextSnapshot(code.text));
+			snapshotVersions.set(snapshot, getTextVersion(ts, code.text));
+		}
+		return snapshot;
 	}
 
 	function getScriptVersion(fileName: string): string {

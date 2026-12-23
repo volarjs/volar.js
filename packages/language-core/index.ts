@@ -119,15 +119,35 @@ export function createSourceScript<T>(
 				: undefined,
 		);
 		if (root) {
+			const embeddedCodes = getEmbeddedCodes(root);
+			assertCodes(embeddedCodes.values(), fileName, snapshot);
 			return {
 				...script,
 				languageId: listedId,
 				associatedScripts,
-				generated: { root, languagePlugin, embeddedCodes: getEmbeddedCodes(root) },
+				generated: { root, languagePlugin, embeddedCodes },
 			};
 		}
 	}
 	return { ...script, associatedScripts };
+}
+
+/** Throws for what the types refuse too, and for `mappings` that were forgotten: each answer would be at a wrong place. */
+function assertCodes(codes: Iterable<VirtualCode>, fileName: string, snapshot: ScriptInput['snapshot']) {
+	let sourceText: string | undefined;
+	for (const code of codes) {
+		if (!('text' in code)) {
+			throw new Error(
+				`The code "${
+					(code as VirtualCode).id
+				}" of ${fileName} has no "text", which replaces the "snapshot" of Volar 2.4, see `
+					+ `https://github.com/volarjs/volar.js/blob/master/MIGRATION.md#language-plugins`,
+			);
+		}
+		if (!code.mappings && code.text !== (sourceText ??= snapshot.getText(0, snapshot.getLength()))) {
+			throw new Error(`The code "${code.id}" of ${fileName} has no "mappings", and its text is not that of the file.`);
+		}
+	}
 }
 
 /**

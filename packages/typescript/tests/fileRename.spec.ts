@@ -18,7 +18,7 @@ const createLanguagePlugin = (ts: typeof import('typescript')): LanguagePlugin =
 			? {
 				id: 'main',
 				languageId: 'typescript',
-				snapshot,
+				text: snapshot.getText(0, snapshot.getLength()),
 				mappings: [{
 					sourceOffsets: [0],
 					generatedOffsets: [0],

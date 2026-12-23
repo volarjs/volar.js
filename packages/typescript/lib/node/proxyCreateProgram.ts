@@ -141,7 +141,7 @@ export function proxyCreateProgram(
 					if (targetScript.generated?.languagePlugin.typescript) {
 						const { serviceScript } = targetScript.generated;
 						if (serviceScript) {
-							const code = serviceScript.code.snapshot.getText(0, serviceScript.code.snapshot.getLength());
+							const code = serviceScript.code.text;
 							// Unless the plugin prevents it, the code is preceded by blank text as long as the source file.
 							const leadingLength = serviceScript.preventLeadingOffset ? 0 : originalSourceFile.text.length;
 							// The source file parsed for an earlier state is used again if the code is the same. Only the code

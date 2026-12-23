@@ -2,9 +2,11 @@ import { setFlagsFromString } from 'v8';
 import { describe, expect, it } from 'vitest';
 import { runInNewContext } from 'vm';
 import {
+	type CodeMapping,
 	createScriptReader,
 	getMapper,
 	getMappers,
+	getMappings,
 	type IScriptSnapshot,
 	type LanguagePlugin,
 	type ScriptInput,
@@ -19,7 +21,7 @@ function createSnapshot(text: string): IScriptSnapshot {
 	};
 }
 
-const getText = ({ snapshot }: VirtualCode) => snapshot.getText(0, snapshot.getLength());
+const textOf = (snapshot: IScriptSnapshot) => snapshot.getText(0, snapshot.getLength());
 
 // A host that keeps the files itself, and gets the version of a script that it has.
 function createHost(plugin: LanguagePlugin) {
@@ -45,8 +47,8 @@ function setup(getAssociatedIds: (id: string) => string[] = () => []) {
 		languages: { a: [''], b: [] },
 		createVirtualCode(id, languageId, snapshot, ctx, old) {
 			getAssociatedIds(id).forEach(ctx.getAssociatedScript);
-			const root: VirtualCode = Object.freeze({ id: 'root', languageId, snapshot, mappings: [] });
-			calls.push({ text: getText(root), old, root });
+			const root: VirtualCode = Object.freeze({ id: 'root', languageId, text: textOf(snapshot), mappings: [] });
+			calls.push({ text: root.text, old, root });
 			return root;
 		},
 	};
@@ -62,7 +64,7 @@ describe('createScriptReader', () => {
 		host.set('a', createSnapshot('2'));
 		const { root } = host.set('a', createSnapshot('3'))!.generated!;
 
-		expect(calls.map(({ text, old }) => [text, old && getText(old)])).toEqual([
+		expect(calls.map(({ text, old }) => [text, old?.text])).toEqual([
 			['1', undefined],
 			['other', undefined],
 			['2', '1'],
@@ -89,7 +91,7 @@ describe('createScriptReader', () => {
 		host.set('b', createSnapshot('2'));
 		host.get('a');
 
-		expect(calls.map(({ text, old }) => [text, old && getText(old)])).toEqual([
+		expect(calls.map(({ text, old }) => [text, old?.text])).toEqual([
 			['1', undefined],
 			['text', undefined],
 			['2', '1'],
@@ -110,7 +112,7 @@ describe('createScriptReader', () => {
 		runInNewContext('gc')();
 
 		expect(roots.map(root => !!root.deref())).toEqual([false, true]);
-		expect(getText(host.set('a', snapshot1)!.generated!.root)).toBe('1');
+		expect(host.set('a', snapshot1)!.generated!.root.text).toBe('1');
 	});
 
 	it('returns another script for each version, and leaves the ones it returned before as they are', () => {
@@ -145,7 +147,7 @@ describe('createScriptReader', () => {
 			createVirtualCode(fileName, languageId, snapshot, { getAssociatedScript }) {
 				const template = getAssociatedScript('template');
 				if (template || fileName === 'a') {
-					return { id: template ? 'with' : 'without', languageId, snapshot, mappings: [] };
+					return { id: template ? 'with' : 'without', languageId, text: textOf(snapshot), mappings: [] };
 				}
 			},
 		};
@@ -175,7 +177,7 @@ describe('createScriptReader', () => {
 		await new Promise(resolve => setTimeout(resolve));
 		runInNewContext('gc')();
 
-		expect(roots.map(root => root.deref()).filter(root => root).map(root => getText(root!)).sort()).toEqual([
+		expect(roots.map(root => root.deref()).filter(root => root).map(root => root!.text).sort()).toEqual([
 			'a4',
 			'b4',
 		]);
@@ -184,13 +186,13 @@ describe('createScriptReader', () => {
 
 describe('getMapper', () => {
 	const snapshot = createSnapshot('text');
-	const createMappings = (generatedOffset: number): VirtualCode['mappings'] => [
+	const createMappings = (generatedOffset: number): CodeMapping[] => [
 		{ sourceOffsets: [0], generatedOffsets: [generatedOffset], lengths: [4], data: {} },
 	];
 	const createCode = (generatedOffset: number): VirtualCode => ({
 		id: 'root',
 		languageId: 'a',
-		snapshot,
+		text: 'text',
 		mappings: createMappings(generatedOffset),
 	});
 
@@ -211,6 +213,47 @@ describe('getMapper', () => {
 			['b', 3],
 		]);
 		expect([...getMapper(script, code, 'c').toGeneratedLocation(0)]).toEqual([]);
+	});
+
+	it('maps each position to the same one, for every feature, if the plugin left out the mappings', () => {
+		const createPlugin = (text: string, mappings?: CodeMapping[]): LanguagePlugin => ({
+			languages: { a: [''], b: [] },
+			createVirtualCode: () => ({
+				id: 'root',
+				languageId: 'a',
+				text: 'other',
+				mappings: [],
+				embeddedCodes: [{ id: 'copy', languageId: 'a', text, mappings }],
+			}),
+		});
+		const script = createHost(createPlugin('text')).set('a', snapshot)!;
+		const copy = script.generated!.embeddedCodes.get('copy')!;
+		const [[offset, mapping], ...rest] = getMapper(script, copy).toSourceLocation(4);
+
+		expect([offset, rest]).toEqual([4, []]);
+		expect(mapping.data).toEqual({
+			verification: true,
+			completion: true,
+			semantic: true,
+			navigation: true,
+			structure: true,
+			format: true,
+		});
+		expect(getMappings(copy)).toBe(getMappings(copy));
+		expect(getMappings(script.generated!.root)).toEqual([]);
+
+		expect(() => createHost(createPlugin('texts')).set('a', snapshot)).toThrow(
+			'The code "copy" of a has no "mappings", and its text is not that of the file.',
+		);
+		expect(createHost(createPlugin('texts', [])).set('a', snapshot)!.generated).toBeDefined();
+	});
+
+	it('tells a plugin that returns the snapshot of Volar 2.4', () => {
+		const plugin = {
+			languages: { a: [''] },
+			createVirtualCode: () => ({ id: 'root', languageId: 'a', snapshot, mappings: [] }),
+		} as unknown as LanguagePlugin;
+		expect(() => createHost(plugin).set('a', snapshot)).toThrow(/"root" of a has no "text".*MIGRATION\.md/);
 	});
 
 	it('uses the mapper of the plugin that generated the code', () => {

@@ -12,7 +12,6 @@ import {
 	type VirtualCode,
 } from '@volar/language-core';
 import type { TypeScriptServiceScript } from '../..';
-import { createTextSnapshot } from './utils';
 
 /**
  * A file as TypeScript has it. Of the code generated from it, that is the service script and the errors, copied from what the
@@ -329,13 +328,13 @@ function copyServiceScript(serviceScript: TypeScriptServiceScript | undefined): 
 	if (!serviceScript) {
 		return;
 	}
-	const { id, languageId, snapshot, mappings, associatedScriptMappings, linkedCodeMappings } = serviceScript.code;
+	const { id, languageId, text, mappings, associatedScriptMappings, linkedCodeMappings } = serviceScript.code;
 	return {
 		...serviceScript,
 		code: {
 			id,
 			languageId,
-			snapshot: createTextSnapshot(snapshot.getText(0, snapshot.getLength())),
+			text,
 			mappings,
 			associatedScriptMappings,
 			linkedCodeMappings,

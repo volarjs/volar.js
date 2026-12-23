@@ -15,7 +15,7 @@ function createLanguagePlugin(header: string, preventLeadingOffset: boolean): La
 		createVirtualCode: (_fileName, languageId, snapshot) => ({
 			id: 'root',
 			languageId,
-			snapshot: ts.ScriptSnapshot.fromString(header + snapshot.getText(0, snapshot.getLength())),
+			text: header + snapshot.getText(0, snapshot.getLength()),
 			mappings: [{
 				sourceOffsets: [0],
 				generatedOffsets: [header.length],

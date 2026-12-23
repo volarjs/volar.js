@@ -2,7 +2,7 @@ import type { LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
 import { createResolveModuleName } from '../resolveModuleName';
 import type { TargetScript } from './serviceScripts';
-import { fixupImpliedNodeFormatForFile } from './utils';
+import { createTextSnapshot, fixupImpliedNodeFormatForFile, getTextVersion } from './utils';
 
 /**
  * Makes the language service host serve the code that `languagePlugins` generated, as `getTargetScript`
@@ -272,27 +272,25 @@ export function createDecoratedHost(
 		if (!serviceScript) {
 			return;
 		}
-		let snapshot = serviceScript.code.snapshot;
-		let virtualContents = snapshot.getText(0, snapshot.getLength());
-		if (!serviceScript.preventLeadingOffset) {
-			const sourceContents = sourceSnapshot.getText(0, sourceSnapshot.getLength());
-			virtualContents = sourceContents.split('\n').map(line => ' '.repeat(line.length)).join('\n')
-				+ virtualContents;
-			snapshot = ts.ScriptSnapshot.fromString(virtualContents);
+		let { text } = serviceScript.code;
+		let snapshot: ts.IScriptSnapshot;
+		if (serviceScript.preventLeadingOffset) {
+			snapshot = createTextSnapshot(text);
+		}
+		else {
+			const sourceText = sourceSnapshot.getText(0, sourceSnapshot.getLength());
+			text = sourceText.split('\n').map(line => ' '.repeat(line.length)).join('\n') + text;
+			// Without a change range: `fillSourceFileText` changes the text of the source file that it would be for.
+			snapshot = ts.ScriptSnapshot.fromString(text);
 		}
 		return {
 			associatedScripts,
 			extension: serviceScript.extension,
 			scriptKind: serviceScript.scriptKind,
 			snapshot,
-			version: getTextVersion(ts, virtualContents),
+			version: getTextVersion(ts, text),
 		};
 	}
-}
-
-function getTextVersion(ts: typeof import('typescript'), text: string) {
-	// `createHash` is optional in a system: without it, the text itself is the version.
-	return ts.sys?.createHash?.(text) ?? text;
 }
 
 function hasPluginExtension(pluginExtensions: string[], moduleName: string) {

@@ -8,7 +8,7 @@ import type { UriMap } from './utils/uriMap';
 
 export type * from 'vscode-languageserver-protocol';
 // the protocol has a deprecated type of this name, without the methods that were added since
-export type { TextDocument } from 'vscode-languageserver-textdocument';
+export { TextDocument } from 'vscode-languageserver-textdocument';
 
 export interface LanguageServiceEnvironment {
 	workspaceFolders: URI[];
@@ -69,7 +69,7 @@ export interface LanguageServiceContext {
 	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
 	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
 	 *
-	 * Two versions of a script share the document of a code whose snapshot did not change: it leads to the one that was asked
+	 * Two versions of a script share the document of a code whose text did not change: it leads to the one that was asked
 	 * about last. Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI
 	 * of one that it was given.
 	 */

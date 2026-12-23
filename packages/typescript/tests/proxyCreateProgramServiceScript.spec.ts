@@ -22,11 +22,16 @@ class VfileCode implements VirtualCode {
 	id = 'root';
 	mappings = [];
 
-	constructor(public languageId: string, public snapshot: IScriptSnapshot, public embeddedCodes: VirtualCode[]) {}
+	constructor(
+		public languageId: string,
+		public parsed: Parsed,
+		public text: string,
+		public embeddedCodes: VirtualCode[],
+	) {}
 }
 
-// Generates the service script as an embedded code, beside one that only an editor reads. The root, and the snapshot of
-// the service script, refer to what the plugin parsed. A class, as `createVirtualCode` may use `this`.
+// Generates the service script as an embedded code, beside one that only an editor reads. The root refers to what
+// the plugin parsed. A class, as `createVirtualCode` may use `this`.
 class VfilePlugin implements LanguagePlugin {
 	generated = 0;
 	typescript = {
@@ -45,20 +50,16 @@ class VfilePlugin implements LanguagePlugin {
 		}
 		const parsed = new Parsed(snapshot.getText(0, snapshot.getLength()));
 		this.generated++;
-		const script: IScriptSnapshot = {
-			getText: (start, end) => parsed.text.slice(start, end),
-			getLength: () => parsed.text.length,
-			getChangeRange: () => undefined,
-		};
+		const { text } = parsed;
 		const mappings = [{
 			sourceOffsets: [0],
 			generatedOffsets: [0],
-			lengths: [parsed.text.length],
+			lengths: [text.length],
 			data: { verification: true },
 		}];
-		return new VfileCode(languageId, snapshot, [
-			{ id: 'style', languageId: 'css', snapshot: script, mappings },
-			{ id: 'script', languageId: 'typescript', snapshot: script, mappings },
+		return new VfileCode(languageId, parsed, text, [
+			{ id: 'style', languageId: 'css', text, mappings },
+			{ id: 'script', languageId: 'typescript', text, mappings },
 		]);
 	}
 }

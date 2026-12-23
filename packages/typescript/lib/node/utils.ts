@@ -42,6 +42,12 @@ export function createTextSnapshot(text: string): ts.IScriptSnapshot {
 	};
 }
 
+/** The same for the same text. It is not empty: that is the version of a file which does not exist. */
+export function getTextVersion(ts: typeof import('typescript'), text: string) {
+	// `createHash` is optional in a system, and a browser has none: the text itself is the version then.
+	return ts.sys?.createHash?.(text) ?? `text:${text}`;
+}
+
 function getChangeRange(oldText: string, newText: string): ts.TextChangeRange {
 	const length = Math.min(oldText.length, newText.length);
 	let start = 0;

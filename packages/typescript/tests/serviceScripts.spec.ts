@@ -2,11 +2,12 @@ import type { IScriptSnapshot, LanguagePlugin, ScriptInput, VirtualCode } from '
 import * as ts from 'typescript';
 import { queryObjects } from 'v8';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { decorateLanguageServiceHost } from '../lib/node/decorateLanguageServiceHost';
 import { createServiceScripts } from '../lib/node/serviceScripts';
 
 const getText = ({ snapshot }: { snapshot: IScriptSnapshot }) => snapshot.getText(0, snapshot.getLength());
 
-// What a plugin generated. It refers to what it was generated from, as the snapshot of its service script does.
+// What a plugin generated. It refers to what it was generated from.
 class Root implements VirtualCode {
 	id = 'root';
 	languageId = 'typescript';
@@ -19,11 +20,7 @@ class Root implements VirtualCode {
 			languageId: 'typescript',
 			mappings: [],
 			associatedScriptMappings: new Map(associatedIds.map(id => [id, []])),
-			snapshot: {
-				getText: (start, end) => this.text.slice(start, end),
-				getLength: () => this.text.length,
-				getChangeRange: () => undefined,
-			},
+			text,
 		}];
 	}
 }
@@ -111,7 +108,7 @@ describe('createServiceScripts', () => {
 		const { getScript, getServiceScript, calls, write } = setup();
 		write('a.ts', '1');
 		const script = getScript('a.ts')!;
-		expect(getText(getServiceScript('a.ts')[0]!.code)).toBe('1');
+		expect(getServiceScript('a.ts')[0]!.code.text).toBe('1');
 		expect(getScript('a.ts')).toBe(script);
 		expect(calls.length).toBe(1);
 
@@ -180,7 +177,7 @@ describe('createServiceScripts', () => {
 		releaseClosedFiles();
 		await nextJob();
 		expect(countRoots()).toBe(0);
-		expect(getText(getServiceScript('1.ts')[0]!.code)).toBe('1.ts');
+		expect(getServiceScript('1.ts')[0]!.code.text).toBe('1.ts');
 	});
 
 	it('does not pile up the code of the files that are loaded in one job', () => {
@@ -213,7 +210,7 @@ describe('createServiceScripts', () => {
 		a.files.set('a.ts', snapshot);
 		b.files.set('a.ts', snapshot);
 		b.write('b', 'text');
-		const getCodes = () => [a, b].map(({ getServiceScript }) => getText(getServiceScript('a.ts')[0]!.code));
+		const getCodes = () => [a, b].map(({ getServiceScript }) => getServiceScript('a.ts')[0]!.code.text);
 		expect(getCodes()).toEqual(['// b;undefined', '// b;text']);
 
 		a.write('b', 'new');
@@ -230,7 +227,7 @@ describe('createServiceScripts', () => {
 			project.files.set(id, snapshot);
 			project.files.set('plain.ts', ts.ScriptSnapshot.fromString(''));
 		});
-		expect(projects.map(({ getServiceScript }, i) => getText(getServiceScript(i === 3 ? 'other.ts' : 'a.ts')[0]!.code)))
+		expect(projects.map(({ getServiceScript }, i) => getServiceScript(i === 3 ? 'other.ts' : 'a.ts')[0]!.code.text))
 			.toEqual(['// b;0', '// b;1', '// b;2', '// b;3']);
 
 		const plain = ts.ScriptSnapshot.fromString('');
@@ -244,12 +241,23 @@ describe('createServiceScripts', () => {
 	});
 
 	it('gives TypeScript the change between two versions of a service script', () => {
-		const { getServiceScript, write } = setup();
+		const plugin = createPlugin();
+		const { getServiceScript } = plugin.plugin.typescript!;
+		plugin.plugin.typescript!.getServiceScript = root => ({ ...getServiceScript(root)!, preventLeadingOffset: true });
+		const { getTargetScript, write } = setup(plugin);
+		let version = 0;
+		const host = {
+			getScriptVersion: () => String(version),
+			getScriptSnapshot: () => undefined,
+			getCompilationSettings: () => ({}),
+		} as unknown as ts.LanguageServiceHost;
+		decorateLanguageServiceHost(ts, [plugin.plugin], getTargetScript, host);
 		const read = (text: string) => {
 			write('a.ts', text);
-			return getServiceScript('a.ts')[0]!.code.snapshot;
+			version++;
+			return host.getScriptSnapshot('a.ts')!;
 		};
-		const change = (a: string, b: string) => read(b).getChangeRange(read(a) as never);
+		const change = (a: string, b: string) => read(b).getChangeRange(read(a));
 		expect(change('const a = 1;', 'const abc = 1;')).toEqual({ span: { start: 7, length: 0 }, newLength: 2 });
 		expect(change('aaaa', 'aa')).toEqual({ span: { start: 2, length: 2 }, newLength: 0 });
 		expect(change('same', 'same')).toEqual({ span: { start: 4, length: 0 }, newLength: 0 });

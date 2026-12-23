@@ -38,7 +38,7 @@ const languagePlugin: LanguagePlugin = {
 			? {
 				id: 'main',
 				languageId: 'typescript',
-				snapshot: ts.ScriptSnapshot.fromString(serviceText),
+				text: serviceText,
 				mappings,
 			}
 			: undefined,

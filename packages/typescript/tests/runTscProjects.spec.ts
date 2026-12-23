@@ -29,7 +29,7 @@ const plugin = {
 		? {
 			id: 'main',
 			languageId: 'typescript',
-			snapshot,
+			text: snapshot.getText(0, snapshot.getLength()),
 			mappings: [{
 				sourceOffsets: [0],
 				generatedOffsets: [0],
@@ -81,7 +81,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 			return {
 				id: 'main',
 				languageId: 'typescript',
-				snapshot,
+				text: snapshot.getText(0, snapshot.getLength()),
 				mappings: [{
 					sourceOffsets: [0],
 					generatedOffsets: [0],

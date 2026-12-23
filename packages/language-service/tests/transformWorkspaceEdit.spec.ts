@@ -29,12 +29,12 @@ function createVirtualCode(text: string): VirtualCode {
 	return {
 		id: 'root',
 		languageId: 'test',
-		snapshot: snapshotOf(text),
+		text,
 		mappings,
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
-			snapshot: snapshotOf(text + '\ngenerated'),
+			text: text + '\ngenerated',
 			mappings,
 		}],
 	};

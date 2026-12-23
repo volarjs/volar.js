@@ -29,7 +29,7 @@ const languagePlugin: LanguagePlugin = {
 			generated += word + ' ';
 			return mapping;
 		});
-		return { id: 'root', languageId: 'reversed', snapshot: snapshotOf(generated), mappings };
+		return { id: 'root', languageId: 'reversed', text: generated, mappings };
 	},
 };
 

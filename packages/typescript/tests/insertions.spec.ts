@@ -27,7 +27,7 @@ const languagePlugin: LanguagePlugin = {
 			return {
 				id: 'main',
 				languageId: 'typescriptreact',
-				snapshot: ts.ScriptSnapshot.fromString(header + text),
+				text: header + text,
 				mappings: [{
 					sourceOffsets: [0],
 					generatedOffsets: [header.length],
