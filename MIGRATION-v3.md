@@ -569,6 +569,16 @@ TypeScript as the root there is no document of the file, and such a plugin has t
   it. A Volar Labs built for Volar.js 2.4 lists an extension built on Volar.js 3 as incompatible, and the other way
   around: use the Volar Labs of the same major version.
 
+`vscode-languageclient` is no dependency of `@volar/vscode` any more. It works with 9 to 12, and the extension chooses: the version decides
+which VS Code it runs in. Add it to `package.json`, and remove an override of it:
+
+| `vscode-languageclient` | VS Code | `moduleResolution` in `tsconfig.json` |
+|---|---|---|
+| `^9.0.1` | 1.82 | any |
+| `^12.0.0` | 1.91 | `node16`, `nodenext` or `bundler` |
+
+Without an entry, npm and pnpm keep the version that the lock file has, and install the newest where there is none; Yarn installs none.
+
 ## `@volar/monaco`
 
 - `createTypeScriptWorkerLanguageService` is removed; `createSimpleWorkerLanguageService` stays, without its option `setup`.
