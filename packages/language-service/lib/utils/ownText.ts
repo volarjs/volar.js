@@ -94,9 +94,7 @@ export function getOwnText(code: VirtualCode, source: string, margins: TextChang
 		),
 	].sort((a, b) => a.start - b.start || a.end - b.end);
 	const mappings = withoutRepeatedText(
-		getFormattedMappings(code)
-			.filter(({ source, sourceEnd, generated, generatedEnd }) => sourceEnd - source === generatedEnd - generated)
-			.sort((a, b) => a.generated - b.generated),
+		getFormattedMappings(code).filter(isSameLength),
 		({ source, sourceEnd }) => [[source, sourceEnd]],
 	);
 
@@ -157,8 +155,21 @@ export function getOwnText(code: VirtualCode, source: string, margins: TextChang
 	}
 }
 
+interface FormattedMapping {
+	source: number;
+	sourceEnd: number;
+	generated: number;
+	generatedEnd: number;
+}
+
+function isSameLength({ source, sourceEnd, generated, generatedEnd }: FormattedMapping) {
+	return sourceEnd - source === generatedEnd - generated;
+}
+
+/** In the order of the text of `code`. Those that follow each other there and in the source are one: they differ in other features only. */
 function getFormattedMappings(code: VirtualCode) {
-	return getMappings(code)
+	const mappings: FormattedMapping[] = [];
+	const pieces = getMappings(code)
 		.filter(({ data }) => isFormattingEnabled(data))
 		.flatMap(({ sourceOffsets, generatedOffsets, lengths, generatedLengths = lengths }) =>
 			sourceOffsets.map((source, i) => ({
@@ -167,7 +178,22 @@ function getFormattedMappings(code: VirtualCode) {
 				generated: generatedOffsets[i],
 				generatedEnd: generatedOffsets[i] + generatedLengths[i],
 			}))
-		);
+		)
+		.sort((a, b) => a.generated - b.generated || a.generatedEnd - b.generatedEnd);
+	for (const piece of pieces) {
+		const previous = mappings[mappings.length - 1];
+		if (
+			previous && previous.generatedEnd === piece.generated && previous.sourceEnd === piece.source
+			&& isSameLength(previous) && isSameLength(piece)
+		) {
+			previous.sourceEnd = piece.sourceEnd;
+			previous.generatedEnd = piece.generatedEnd;
+		}
+		else {
+			mappings.push(piece);
+		}
+	}
+	return mappings;
 }
 
 /** What `changes` of `text`, which is what the formatter got, change in the source. What is not in `parts` is left out. */
