@@ -197,6 +197,16 @@ export interface EmbeddedCodeFormattingOptions {
 	initialIndentLevel: number;
 }
 
+/**
+ * Whether `error` is what a plugin throws that cannot answer about `document` any more, because the file was edited since the request:
+ * an error with the `code` that LSP has for `ContentModified`. The request ends with it. An empty answer would say that there is
+ * nothing to report.
+ */
+export function isContentModified(error: unknown) {
+	return (error as { code?: unknown } | undefined)?.code
+		=== -32801 satisfies typeof vscode.LSPErrorCodes.ContentModified;
+}
+
 export interface LanguageServicePluginInstance<P = any> {
 	provide?: P;
 	isAdditionalCompletion?: boolean; // volar specific

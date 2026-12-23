@@ -1,6 +1,7 @@
 import {
 	type DataTransferItem,
 	decodeEmbeddedDocumentUri,
+	isContentModified,
 	type LanguageService,
 	mergeWorkspaceEdits,
 } from '@volar/language-service';
@@ -185,10 +186,10 @@ export function register(
 				}) ?? [];
 			});
 			server.connection.languages.callHierarchy.onIncomingCalls(async (params, token) => {
-				return await lastCallHierarchyLs?.getCallHierarchyIncomingCalls(params.item, token) ?? [];
+				return await answer(() => lastCallHierarchyLs?.getCallHierarchyIncomingCalls(params.item, token)) ?? [];
 			});
 			server.connection.languages.callHierarchy.onOutgoingCalls(async (params, token) => {
-				return await lastCallHierarchyLs?.getCallHierarchyOutgoingCalls(params.item, token) ?? [];
+				return await answer(() => lastCallHierarchyLs?.getCallHierarchyOutgoingCalls(params.item, token)) ?? [];
 			});
 		}
 
@@ -202,10 +203,10 @@ export function register(
 				}) ?? [];
 			});
 			server.connection.languages.typeHierarchy.onSupertypes(async (params, token) => {
-				return await lastTypeHierarchyLs?.getTypeHierarchySupertypes(params.item, token) ?? [];
+				return await answer(() => lastTypeHierarchyLs?.getTypeHierarchySupertypes(params.item, token)) ?? [];
 			});
 			server.connection.languages.typeHierarchy.onSubtypes(async (params, token) => {
-				return await lastTypeHierarchyLs?.getTypeHierarchySubtypes(params.item, token) ?? [];
+				return await answer(() => lastTypeHierarchyLs?.getTypeHierarchySubtypes(params.item, token)) ?? [];
 			});
 		}
 
@@ -310,7 +311,7 @@ export function register(
 			if (languageServicePlugins.some(({ capabilities }) => capabilities.documentLinkProvider?.resolveProvider)) {
 				serverCapabilities.documentLinkProvider.resolveProvider = true;
 				server.connection.onDocumentLinkResolve(async (link, token) => {
-					return await lastDocumentLinkLs?.resolveDocumentLink(link, token);
+					return await answer(() => lastDocumentLinkLs?.resolveDocumentLink(link, token));
 				});
 			}
 		}
@@ -327,7 +328,7 @@ export function register(
 			if (languageServicePlugins.some(({ capabilities }) => capabilities.codeLensProvider?.resolveProvider)) {
 				serverCapabilities.codeLensProvider.resolveProvider = true;
 				server.connection.onCodeLensResolve(async (codeLens, token) => {
-					return await lastCodeLensLs?.resolveCodeLens(codeLens, token) ?? codeLens;
+					return await answer(() => lastCodeLensLs?.resolveCodeLens(codeLens, token)) ?? codeLens;
 				});
 			}
 		}
@@ -344,7 +345,7 @@ export function register(
 			if (languageServicePlugins.some(({ capabilities }) => capabilities.inlayHintProvider?.resolveProvider)) {
 				serverCapabilities.inlayHintProvider.resolveProvider = true;
 				server.connection.languages.inlayHint.resolve(async (hint, token) => {
-					return await lastInlayHintLs?.resolveInlayHint(hint, token) ?? hint;
+					return await answer(() => lastInlayHintLs?.resolveInlayHint(hint, token)) ?? hint;
 				});
 			}
 
@@ -410,8 +411,9 @@ export function register(
 			if (languageServicePlugins.some(({ capabilities }) => capabilities.completionProvider?.resolveProvider)) {
 				serverCapabilities.completionProvider.resolveProvider = true;
 				server.connection.onCompletionResolve(async (item, token) => {
-					if (lastCompleteUri && lastCompleteLs) {
-						item = await lastCompleteLs.resolveCompletionItem(item, token);
+					const languageService = lastCompleteLs;
+					if (lastCompleteUri && languageService) {
+						item = await answer(() => languageService.resolveCompletionItem(item, token));
 						item = handleCompletionItem(initializeParams, item);
 					}
 					return item;
@@ -506,7 +508,7 @@ export function register(
 			if (languageServicePlugins.some(({ capabilities }) => capabilities.codeActionProvider?.resolveProvider)) {
 				serverCapabilities.codeActionProvider.resolveProvider = true;
 				server.connection.onCodeActionResolve(async (codeAction, token) => {
-					return await lastCodeActionLs?.resolveCodeAction(codeAction, token) ?? codeAction;
+					return await answer(() => lastCodeActionLs?.resolveCodeAction(codeAction, token)) ?? codeAction;
 				});
 			}
 		}
@@ -784,7 +786,7 @@ export function register(
 							},
 							token,
 						);
-					});
+					}).catch(askForDiagnosticsAgain);
 					return {
 						kind: vscode.DocumentDiagnosticReportKind.Full,
 						items: result ?? [],
@@ -807,7 +809,7 @@ export function register(
 					if (token.isCancellationRequested) {
 						break;
 					}
-					const result = await languageService.getWorkspaceDiagnostics(token);
+					const result = await languageService.getWorkspaceDiagnostics(token).catch(askForDiagnosticsAgain);
 					items.push(...result);
 				}
 				return { items };
@@ -863,11 +865,13 @@ export function register(
 			}
 			catch (error) {
 				// nobody awaits the batch, and an unhandled rejection would end the server
-				server.connection.console.error(
-					`Failed to update the diagnostics of ${uri}: ${
-						error instanceof Error ? error.stack ?? error.message : String(error)
-					}`,
-				);
+				if (!isContentModified(error)) {
+					server.connection.console.error(
+						`Failed to update the diagnostics of ${uri}: ${
+							error instanceof Error ? error.stack ?? error.message : String(error)
+						}`,
+					);
+				}
 			}
 			if (token.isCancellationRequested) {
 				break;
@@ -910,11 +914,32 @@ export function register(
 		if (!languageService) {
 			return;
 		}
-		const result = await cb(languageService);
+		const result = await answer(() => cb(languageService));
 		if (token.isCancellationRequested) {
 			return;
 		}
 		return result;
+	}
+
+	/** The result of `cb`. A plugin that cannot answer any more because of an edit ends the request, as LSP has it for that. */
+	async function answer<T>(cb: () => T) {
+		try {
+			return await cb();
+		}
+		catch (error) {
+			throw isContentModified(error)
+				? new vscode.ResponseError(vscode.LSPErrorCodes.ContentModified, String((error as Error).message))
+				: error;
+		}
+	}
+
+	/** To a request for diagnostics, a client takes `ContentModified` for none. With this error it keeps those it has, and asks again. */
+	function askForDiagnosticsAgain(error: unknown): never {
+		throw isContentModified(error)
+			? new vscode.ResponseError(vscode.LSPErrorCodes.ServerCancelled, String((error as Error).message), {
+				retriggerRequest: true,
+			})
+			: error;
 	}
 
 	function handleCompletionItem(initializeParams: vscode.InitializeParams, item: vscode.CompletionItem) {
