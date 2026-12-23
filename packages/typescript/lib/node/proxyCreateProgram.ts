@@ -197,7 +197,6 @@ export function proxyCreateProgram(
 
 				const resolveModuleName = createResolveModuleName(
 					ts,
-					ts.sys.getFileSize,
 					originalHost,
 					languagePlugins,
 					fileName => getTargetScript(fileName)?.generated?.serviceScript?.extension,

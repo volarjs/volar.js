@@ -215,7 +215,6 @@ export function createDecoratedHost(
 			resolveModuleName: pluginExtensions.length
 				? createResolveModuleName(
 					ts,
-					ts.sys.getFileSize,
 					languageServiceHost,
 					languagePlugins,
 					fileName => getTargetScript(fileName)?.generated?.serviceScript?.extension,

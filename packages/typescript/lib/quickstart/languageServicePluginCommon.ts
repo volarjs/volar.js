@@ -12,21 +12,19 @@ interface ProjectPlugin {
 const projectPlugins = new WeakMap<ts.server.Project, ProjectPlugin[]>();
 
 /**
- * Wrap `getScriptInfo` to handle large files that may crash the language service.
+ * Whether tsserver keeps the text of a file from its projects, which it does with all but those of TypeScript when they are
+ * larger than 4 MB: it gives an empty one, and throws when it is asked before a project has the file.
  *
- * Introduced to fix issues with converting `relatedInformation` (in Diagnostics)
- * when working with large files.
- *
- * https://github.com/volarjs/volar.js/commit/e242709a91e9d2919dc4fa59278dd266fd11e7a3
+ * https://github.com/vuejs/language-tools/issues/3332
  */
-function makeGetScriptInfoWithLargeFileFailsafe(info: ts.server.PluginCreateInfo) {
-	return (fileName: string) => {
-		// getSnapshot could be crashed if the file is too large
-		try {
-			return info.project.getScriptInfo(fileName);
-		}
-		catch {}
-	};
+function isTextWithheld({ serverHost }: ts.server.PluginCreateInfo, fileName: string) {
+	if (/\.(?:[cm]?ts|tsx)$/.test(fileName) || !serverHost.fileExists(fileName)) {
+		return false;
+	}
+	const size = serverHost.getFileSize
+		? serverHost.getFileSize(fileName)
+		: serverHost.readFile(fileName)?.length ?? 0;
+	return size > 4 * 1024 * 1024;
 }
 
 /**
@@ -40,7 +38,6 @@ function makeGetScriptInfoWithLargeFileFailsafe(info: ts.server.PluginCreateInfo
  */
 export function createProjectHost(ts: typeof import('typescript'), info: ts.server.PluginCreateInfo) {
 	const getScriptVersion = info.languageServiceHost.getScriptVersion.bind(info.languageServiceHost);
-	const getScriptInfo = makeGetScriptInfoWithLargeFileFailsafe(info);
 	const getProjectVersion = info.languageServiceHost.getProjectVersion?.bind(info.languageServiceHost);
 	let decoratedHost: ReturnType<typeof createDecoratedHost> | undefined;
 	let releaseClosedFiles: (() => void) | undefined;
@@ -81,16 +78,21 @@ export function createProjectHost(ts: typeof import('typescript'), info: ts.serv
 			const scripts = createServiceScripts(
 				languagePlugins,
 				fileName => {
-					let snapshot = getScriptInfo(fileName)?.getSnapshot();
-					if (!snapshot) {
+					let scriptInfo = info.project.getScriptInfo(fileName);
+					// Without a text, there is no file: what a plugin generates from an empty one is wrong.
+					const hasText = scriptInfo?.containingProjects.length && scriptInfo.getSnapshot().getLength();
+					if (!hasText && isTextWithheld(info, fileName)) {
+						return;
+					}
+					if (!scriptInfo) {
 						// trigger projectService.getOrCreateScriptInfoNotOpenedByClient
 						getScriptVersion(fileName);
-						snapshot = getScriptInfo(fileName)?.getSnapshot();
+						scriptInfo = info.project.getScriptInfo(fileName);
 					}
-					return snapshot;
+					return scriptInfo?.getSnapshot();
 				},
 				ts.sys.useCaseSensitiveFileNames,
-				fileName => !!getScriptInfo(fileName)?.isScriptOpen(),
+				fileName => !!info.project.getScriptInfo(fileName)?.isScriptOpen(),
 			);
 			return {
 				...scripts,

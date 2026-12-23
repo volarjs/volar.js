@@ -3,7 +3,6 @@ import type * as ts from 'typescript';
 
 export function createResolveModuleName(
 	ts: typeof import('typescript'),
-	getFileSize: ((fileName: string) => number) | undefined,
 	host: ts.ModuleResolutionHost,
 	languagePlugins: LanguagePlugin[],
 	/** The extension of the code generated from a file, if TypeScript has any. */
@@ -34,11 +33,11 @@ export function createResolveModuleName(
 							continue;
 						}
 						const sourceFileName = fileName.slice(0, -`.d${extension}.ts`.length) + extension;
-						if (fileExists(sourceFileName)) {
+						if (host.fileExists(sourceFileName)) {
 							const extension = getServiceExtension(sourceFileName);
 							if (extension) {
 								const dtsPath = sourceFileName + '.d.ts';
-								if ((extension === '.js' || extension === '.jsx') && fileExists(dtsPath)) {
+								if ((extension === '.js' || extension === '.jsx') && host.fileExists(dtsPath)) {
 									toSourceFileInfo.set(fileName, {
 										sourceFileName: dtsPath,
 										extension: '.ts',
@@ -55,7 +54,7 @@ export function createResolveModuleName(
 				if (typescript.resolveHiddenExtensions && fileName.endsWith(`.d.ts`)) {
 					for (const extension of typescript.extraFileExtensions) {
 						const sourceFileName = fileName.slice(0, -`.d.ts`.length) + extension;
-						if (fileExists(sourceFileName)) {
+						if (host.fileExists(sourceFileName)) {
 							const extension = getServiceExtension(sourceFileName);
 							if (extension) {
 								toSourceFileInfo.set(fileName, { sourceFileName, extension });
@@ -118,15 +117,6 @@ export function createResolveModuleName(
 			? host.useCaseSensitiveFileNames()
 			: host.useCaseSensitiveFileNames;
 		return useCaseSensitiveFileNames ? a === b : a.toLowerCase() === b.toLowerCase();
-	}
-
-	// fix https://github.com/vuejs/language-tools/issues/3332
-	function fileExists(fileName: string) {
-		if (host.fileExists(fileName)) {
-			const fileSize = getFileSize?.(fileName) ?? host.readFile(fileName)?.length ?? 0;
-			return fileSize < 4 * 1024 * 1024;
-		}
-		return false;
 	}
 }
 
