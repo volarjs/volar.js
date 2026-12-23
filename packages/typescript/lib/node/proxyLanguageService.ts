@@ -1502,7 +1502,13 @@ function findReferences(
 				return {
 					definition,
 					references: symbol.references
-						.map(r => transformDocumentSpan(getServiceScript, r, true, isReferencesEnabled))
+						.map(generated => {
+							const reference = transformDocumentSpan(getServiceScript, generated, true, isReferencesEnabled);
+							if (reference) {
+								generatedReferences.set(reference, generated);
+							}
+							return reference;
+						})
 						.filter(r => !!r),
 				};
 			});
@@ -1645,23 +1651,44 @@ function getReferencesAtPosition(
 		return dedupeDocumentSpans(resolved);
 	};
 }
+/** The entries that TypeScript gave, by those that were made from them with the place in the source file. */
+const generatedReferences = new WeakMap<ts.ReferencedSymbolEntry, ts.ReferencedSymbolEntry>();
+type UpdateIsDefinition = (
+	referencedSymbols: readonly ts.ReferencedSymbol[],
+	knownSymbolSpans: { has(span: ts.DocumentSpan): boolean; add(span: ts.DocumentSpan): unknown },
+) => boolean;
 /**
- * Says for the references that several projects found which of them are definitions. It looks at the place that a reference
- * has: one in a file with generated code, which has the place in the source file by now, stays as its own project gave it.
+ * Says for the references that each of several projects found which of them are definitions: `knownSymbolSpans` has the
+ * definitions that are known from the other projects. TypeScript looks at the nodes at the places of the references, so it
+ * gets them as it gave them, and `knownSymbolSpans` stays with the places in the source files, which all projects share.
  */
-type UpdateIsDefinition = (referencedSymbols: readonly ts.ReferencedSymbol[], knownSymbolSpans: unknown) => boolean;
 function updateIsDefinitionOfReferencedSymbols(
 	getServiceScript: ServiceScriptReader,
 	updateIsDefinition: UpdateIsDefinition,
 ): UpdateIsDefinition {
-	return (referencedSymbols, knownSymbolSpans) =>
-		updateIsDefinition(
-			referencedSymbols.map(symbol => ({
-				...symbol,
-				references: symbol.references.filter(({ fileName }) => !getServiceScript(fileName)[1]),
-			})),
-			knownSymbolSpans,
-		);
+	return (referencedSymbols, knownSymbolSpans) => {
+		const sourceReferences = new Map<ts.DocumentSpan, ts.ReferencedSymbolEntry>();
+		const generatedSymbols = referencedSymbols.map(symbol => ({
+			...symbol,
+			references: symbol.references.flatMap(reference => {
+				const generated = generatedReferences.get(reference);
+				if (generated) {
+					sourceReferences.set(generated, reference);
+					return generated;
+				}
+				// Another plugin made this one. TypeScript would look at a wrong place in a file with generated code.
+				return getServiceScript(reference.fileName)[1] ? [] : reference;
+			}),
+		}));
+		const updated = updateIsDefinition(generatedSymbols, {
+			has: span => knownSymbolSpans.has(sourceReferences.get(span) ?? span),
+			add: span => knownSymbolSpans.add(sourceReferences.get(span) ?? span),
+		});
+		for (const [generated, reference] of sourceReferences) {
+			reference.isDefinition = (generated as ts.ReferencedSymbolEntry).isDefinition;
+		}
+		return updated;
+	};
 }
 function getCompletionsAtPosition(
 	getServiceScript: ServiceScriptReader,

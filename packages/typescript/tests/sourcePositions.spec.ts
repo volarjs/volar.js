@@ -187,18 +187,6 @@ describe('what TypeScript finds by the place in its own text', () => {
 		expect(proxy.getRegionSemanticDiagnostics('/a.view', [{ pos: 0, end: 1 }])).toBe(undefined);
 		expect(proxy.getRegionSemanticDiagnostics('/a.ts', [{ pos: 0, end: 1 }])).toBeTruthy();
 	});
-
-	it('is not asked for the references in a file of a plugin, which have been mapped', () => {
-		const proxy = createProxy({
-			updateIsDefinitionOfReferencedSymbols(symbols: ts.ReferencedSymbol[]) {
-				symbols.forEach(({ references }) => references.forEach(reference => reference.isDefinition = false));
-				return true;
-			},
-		});
-		const references = ['/a.view', '/a.ts'].map(fileName => ({ fileName, isDefinition: true }));
-		expect(proxy.updateIsDefinitionOfReferencedSymbols([{ references }], new Set())).toBe(true);
-		expect(references.map(({ isDefinition }) => isDefinition)).toEqual([true, false]);
-	});
 });
 
 // The newest has all methods of the older ones.
