@@ -85,10 +85,11 @@ export class SnapshotDocument implements TextDocument {
 		this.clearUnreferencedVersions();
 
 		const lastChange = this.snapshots[this.snapshots.length - 1];
-		if (!lastChange.ref) {
+		let snapshot = lastChange.ref?.deref();
+		if (!snapshot) {
 			const text = this.document.getText();
 			const changeRangeCache = new WeakMap<ts.IScriptSnapshot, ts.TextChangeRange | undefined>();
-			const snapshot: ts.IScriptSnapshot = {
+			snapshot = {
 				getText: (start, end) => text.substring(start, end),
 				getLength: () => text.length,
 				getChangeRange: oldSnapshot => {
@@ -113,7 +114,7 @@ export class SnapshotDocument implements TextDocument {
 			lastChange.ref = new WeakRef(snapshot);
 		}
 
-		return lastChange.ref.deref()!;
+		return snapshot;
 	}
 
 	private resetChanges() {
