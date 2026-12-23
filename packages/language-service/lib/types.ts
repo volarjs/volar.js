@@ -213,7 +213,6 @@ export function isContentModified(error: unknown) {
 
 export interface LanguageServicePluginInstance<P = any> {
 	provide?: P;
-	isAdditionalCompletion?: boolean; // volar specific
 	executeCommand?(command: string, args: any[], token: vscode.CancellationToken): ProviderResult<any>;
 	provideHover?(
 		document: TextDocument,
