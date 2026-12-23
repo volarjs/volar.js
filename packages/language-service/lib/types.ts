@@ -370,7 +370,7 @@ export interface LanguageServicePluginInstance<P = any> {
 	): NullableProviderResult<vscode.Diagnostic[]>;
 	provideWorkspaceDiagnostics?(
 		token: vscode.CancellationToken,
-	): NullableProviderResult<vscode.WorkspaceDocumentDiagnosticReport[]>;
+	): NullableProviderResult<vscode.WorkspaceFullDocumentDiagnosticReport[]>;
 	provideMoniker?(
 		document: TextDocument,
 		position: vscode.Position,
