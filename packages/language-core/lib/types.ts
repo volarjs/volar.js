@@ -182,8 +182,9 @@ export interface LanguagePlugin<K extends RootVirtualCode = RootVirtualCode> {
 	 * The result is never changed after it is returned: another version of the script is another result.
 	 *
 	 * `old` is a result of this plugin for an earlier version of the same script, passed by a host that kept it. It only
-	 * saves time: the result equals the one without it. The plugin leaves `old` as it is, since a request may still
-	 * read it, and does not refer to it from the result. Parts that did not change may be the same objects.
+	 * saves time: the result equals the one without it. What others can read of `old` stays as it is, since a request may still
+	 * read it. State that only the plugin reads may move from `old` to the result; the same `old` can be passed again after that.
+	 * The result does not refer to `old`, but parts that did not change may be the same objects.
 	 */
 	createVirtualCode?(
 		fileName: string,

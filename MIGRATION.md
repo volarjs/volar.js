@@ -122,7 +122,8 @@ const plugin = {
 
 What `createVirtualCode` returns:
 
-- It is never changed afterwards, and neither is `old`: a request may still read it.
+- It is never changed afterwards, and neither is what others can read of `old`: a request may still read it. State that only
+  your plugin reads may move from `old` to the new result.
 - It is the same with and without `old`. `old` only saves time, and is often missing.
 - It does not refer to `old`, or every version of the file stays in memory.
 - It may use parts of `old` that did not change as they are. For a text that did not change you need not do anything: what was
@@ -290,7 +291,7 @@ projects with the same options one plugin object instead of keeping codes in the
 
 | 2.4 | 2.5 |
 | --- | --- |
-| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`, or `createSourceScript(plugins, input)` for a single version |
+| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`. For a single version `createSourceScript(plugins, input)`, and for the one after it `updateSourceScript(plugins, old, input)` |
 | `createLanguageService(language, …)` | `createLanguageService(getScript, …)` |
 | `context.language.scripts.get(uri)`, `language.scripts.get(id)` | `context.getScript(uri)`, `getScript(id)` |
 | `context.decodeEmbeddedDocumentUri(URI.parse(document.uri))`, and the lookups after it | `context.getEmbeddedDocument(document)`, see [The code behind a document](#the-code-behind-a-document) |
