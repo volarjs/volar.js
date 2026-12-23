@@ -1,20 +1,24 @@
-import type * as vscode from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
+/** Puts `newText` in the place of what is between two offsets in a text. */
+export interface TextChange {
+	start: number;
+	end: number;
+	newText: string;
+}
 
 /** So many characters that are alike, white space apart, are taken for the same place in two texts. */
 const anchorLength = 8;
 
 /**
- * The edits that make `newText` of the text of `document`, in order: one for what is different between two characters that both have.
+ * The changes that make `newText` of `oldText`, in order: one for what is different between two characters that both have, and one
+ * for the indentation behind it.
  *
  * White space is no such character, a formatter may change all of it. Where the other characters differ, the texts are together
- * again at the nearest anchor.
+ * again at the nearest anchor. `offset` is where `oldText` starts.
  */
-export function getTextChanges(document: TextDocument, newText: string): vscode.TextEdit[] {
-	const oldText = document.getText();
+export function getTextChanges(oldText: string, newText: string, offset = 0): TextChange[] {
 	const [oldCharacters, oldOffsets] = getCharacters(oldText);
 	const [newCharacters, newOffsets] = getCharacters(newText);
-	const edits: vscode.TextEdit[] = [];
+	const changes: TextChange[] = [];
 
 	// the next characters, and in the texts the ends of the last ones that both have
 	let oldIndex = 0;
@@ -25,9 +29,23 @@ export function getTextChanges(document: TextDocument, newText: string): vscode.
 	const passCharacter = () => {
 		const oldOffset = oldOffsets[oldIndex++];
 		const newOffset = newOffsets[newIndex++];
-		addChange(oldOffset, newOffset);
+		addChanges(oldOffset, newOffset);
 		oldStart = oldOffset + 1;
 		newStart = newOffset + 1;
+	};
+	const addChanges = (oldEnd: number, newEnd: number) => {
+		if (oldStart === oldEnd && newStart === newEnd) {
+			return;
+		}
+		// the line break in front of the indentation is on another line
+		const oldLine = oldText.slice(oldStart, oldEnd).lastIndexOf('\n') + 1;
+		const newLine = newText.slice(newStart, newEnd).lastIndexOf('\n') + 1;
+		if (oldLine && newLine) {
+			addChange(oldStart + oldLine, newStart + newLine);
+			oldStart += oldLine;
+			newStart += newLine;
+		}
+		addChange(oldEnd, newEnd);
 	};
 	const addChange = (oldEnd: number, newEnd: number) => {
 		const length = Math.min(oldEnd - oldStart, newEnd - newStart);
@@ -48,8 +66,9 @@ export function getTextChanges(document: TextDocument, newText: string): vscode.
 		if (isInsidePair(oldText, oldEnd - end) || isInsidePair(newText, newEnd - end)) {
 			end--;
 		}
-		edits.push({
-			range: { start: document.positionAt(oldStart + start), end: document.positionAt(oldEnd - end) },
+		changes.push({
+			start: offset + oldStart + start,
+			end: offset + oldEnd - end,
 			newText: newText.slice(newStart + start, newEnd - end),
 		});
 	};
@@ -80,9 +99,17 @@ export function getTextChanges(document: TextDocument, newText: string): vscode.
 	while (oldIndex < oldCharacters.length) {
 		passCharacter();
 	}
-	addChange(oldText.length, newText.length);
+	addChanges(oldText.length, newText.length);
 
-	return edits;
+	return changes;
+}
+
+/** `changes` are in order, `offset` is where `text` starts. */
+export function applyChanges(text: string, changes: TextChange[], offset = 0) {
+	return changes.reduceRight(
+		(text, { start, end, newText }) => text.slice(0, start - offset) + newText + text.slice(end - offset),
+		text,
+	);
 }
 
 /** Where the anchor is that is the nearest to the starts of both texts. The time that it takes grows with the distance only. */

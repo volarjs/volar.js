@@ -393,6 +393,29 @@ const wrapped: LanguageServicePlugin = {
 
 `capabilities` is what the server tells the editor, and the function is what answers: a feature that is off is in neither.
 
+### Formatting
+
+A formatter changes the text of its own code only. Each character of a file belongs to the innermost virtual code that maps it with
+`format: true`, and what a formatter changes anywhere else is left out. Text that is mapped twice is formatted in the first place only.
+
+White space at the ends of an inner code is changed by both formatters, one after the other: the outer one has the last word if the
+code and its ends are on one line, the inner one if there is a line break.
+
+- Where another code is in its text, `provideDocumentFormattingEdits` gets words of the letter `\ua78f` instead: one for each line, as
+  wide as the line will be, with the line breaks and the indentation of the file. A formatter need not be told any more to keep away
+  from `{{ }}` or the like. A blank at an end of such a code is a `\v`: `\s` finds it, and no line is broken there.
+- An inner code with `format: true` that no formatter takes stays as it is, without a warning: the user sees that nothing is formatted
+  there. If yours formats the languages in its text by itself, as Prettier does with a `<script>`, take `format` from the mappings of
+  those codes.
+- A formatter that leaves out the white space around its text takes no line break away from the ends of its code. One that writes
+  white space there needs it in the mapping of the code, or it writes more at each run.
+- It may answer with one edit for the whole text, also for a selection: what changes no more than white space is applied in the
+  selected lines only. If your formatter changes more than that, let it keep to `range`: such an answer is applied as a whole.
+- `\n` in an edit becomes the line break that the file has.
+
+All codes are formatted in the file as it is. `createVirtualCode` is not called for copies of it any more, and
+`context.getEmbeddedDocument(document)` gives the code and the script of the file.
+
 ### Commands of the editor
 
 After "Extract to function", `volar-service-typescript` asks the editor to rename the new function, with a command that VS Code

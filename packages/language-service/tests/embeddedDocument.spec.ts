@@ -174,7 +174,7 @@ describe('getEmbeddedDocument', () => {
 		expect(context.getEmbeddedDocument(TextDocument.create(document.uri, 'line', 0, 'a'))).toBeUndefined();
 	});
 
-	it('has the code of a copy that is formatted, whose text the file does not have', async () => {
+	it('has the code of a document that is formatted, in which the codes in its text are words', async () => {
 		const found: unknown[] = [];
 		const nested: LanguagePlugin = {
 			languages: { nested: ['.nested'] },
@@ -218,8 +218,8 @@ describe('getEmbeddedDocument', () => {
 
 		expect(TextDocument.applyEdits(TextDocument.create(uri.toString(), 'nested', 0, 'a b'), edits!)).toBe(' a  b');
 		expect(found).toEqual([
+			{ code: 'b', script: 'a b', source: 'a b', sourceAtStart: 'b' },
 			{ code: 'a b', script: 'a b', source: 'a b', sourceAtStart: 'a b' },
-			{ code: 'b', script: ' a b', source: ' a b', sourceAtStart: 'b' },
 		]);
 		expect(describeEmbedded(service.context, document).source).toBe('a b');
 	});
