@@ -12,6 +12,7 @@ import { withText } from '../sourceScript';
 import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext, SourceScript } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { getPlugins, getSourceRange } from '../utils/featureWorkers';
+import { getTextChanges } from '../utils/textChanges';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -132,13 +133,7 @@ export function register(context: LanguageServiceContext) {
 			return;
 		}
 
-		return [{
-			range: {
-				start: document.positionAt(0),
-				end: document.positionAt(document.getText().length),
-			},
-			newText,
-		}];
+		return getTextChanges(document, newText);
 
 		async function tryFormat(
 			document: TextDocument,
