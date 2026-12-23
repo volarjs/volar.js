@@ -13,8 +13,8 @@ keeps. A script, and the code generated from it, never changes.
 
 - **Your published range.** `^2.4.x` takes 2.5.0 too, and what is written for 2.4 does not work with it. Publish a version with
   `~2.4.x` first.
-- **`volar-service-*`.** All of them need a version after 0.0.72. Those of `typescript`, `markdown` and `pug` then need 2.5, the
-  others take 2.4 as well.
+- **`volar-service-*`.** All of them need a version after 0.0.72. Those of `typescript`, `html`, `css`, `markdown` and `pug` then
+  need 2.5, the others take 2.4 as well.
 - **One version for the host and its language plugins.** If they are installed apart, as a TypeScript plugin that comes with an
   extension for VS Code and loads the language plugin of the user's project, neither works with one of the other version. A
   plugin of 2.4 stops a host of 2.5 with an error, which tsserver and a language server only write to their log. A plugin of 2.5 fails in a host of 2.4 without
