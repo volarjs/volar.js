@@ -1,8 +1,10 @@
 import {
 	type CodegenContext,
+	type CodeMapping,
 	findOverlapCodeRange,
 	forEachEmbeddedCode,
 	getEmbeddedCodes,
+	getMappings,
 	isFormattingEnabled,
 	type SourceScript,
 	type VirtualCode,
@@ -13,7 +15,7 @@ import { URI } from 'vscode-uri';
 import type { EmbeddedCodeFormattingOptions, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { stringToSnapshot } from '../utils/common';
-import { toEmbeddedDocument } from '../utils/embeddedDocument';
+import { createEmbeddedDocument } from '../utils/embeddedDocument';
 import { type DocumentsAndMap, getSourceRange, hasEmbeddedDocument } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
@@ -90,7 +92,7 @@ export function register(context: LanguageServiceContext) {
 					continue;
 				}
 
-				const embedded = toEmbeddedDocument(context, tempScript, code);
+				const embedded = createEmbeddedDocument(context, tempScript, code);
 				const docs: DocumentsAndMap = [embedded.source, embedded.document, embedded.map];
 				const [, embeddedDocument, map] = docs;
 
@@ -196,8 +198,8 @@ export function register(context: LanguageServiceContext) {
 					level: embeddedLevel,
 					initialIndentLevel: 0,
 				};
-				if (virtualCode.mappings.length) {
-					const firstMapping = virtualCode.mappings[0];
+				const firstMapping: CodeMapping | undefined = getMappings(virtualCode)[0];
+				if (firstMapping) {
 					const startOffset = firstMapping.sourceOffsets[0];
 					const startPosition = sourceDocument.positionAt(startOffset);
 					codeOptions.initialIndentLevel = computeInitialIndent(
@@ -367,8 +369,8 @@ function getRangeAfterEdits(document: TextDocument, start: number, end: number, 
  * The parts of the source between `start` and `end` that the formatter of a code sees, in the order of the source. One without
  * text counts only if there is no text in the range or in that part of the code: a range does not ask a code that it touches.
  */
-function getFormattedRanges({ mappings }: VirtualCode, start: number, end: number) {
-	return mappings
+function getFormattedRanges(code: VirtualCode, start: number, end: number) {
+	return getMappings(code)
 		.filter(({ data }) => isFormattingEnabled(data))
 		.flatMap(({ sourceOffsets, lengths }) =>
 			sourceOffsets.map((offset, i): [number, number] => [offset, offset + lengths[i]])

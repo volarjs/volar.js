@@ -133,7 +133,7 @@ const dir = ${JSON.stringify(`${root}/own-files`)};
 const createProgram = proxyCreateProgram(ts, ts.createProgram, () => [{
 	languages: { vfile: ['.vfile'] },
 	createVirtualCode: (_fileName, languageId, snapshot) => languageId === 'vfile'
-		? { id: 'main', languageId: 'typescript', snapshot, mappings: [] }
+		? { id: 'main', languageId: 'typescript', text: snapshot.getText(0, snapshot.getLength()), mappings: [] }
 		: undefined,
 	typescript: {
 		extraFileExtensions: ['.vfile'],

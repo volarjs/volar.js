@@ -22,7 +22,6 @@ function snapshotOf(text: string): ts.IScriptSnapshot {
 }
 
 function createVirtualCode(text: string): VirtualCode {
-	const snapshot = snapshotOf(text);
 	const mappings: CodeMapping[] = [{
 		sourceOffsets: [0],
 		generatedOffsets: [0],
@@ -32,12 +31,12 @@ function createVirtualCode(text: string): VirtualCode {
 	return {
 		id: 'root',
 		languageId: 'test',
-		snapshot,
+		text,
 		mappings,
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
-			snapshot,
+			text,
 			mappings,
 		}],
 	};

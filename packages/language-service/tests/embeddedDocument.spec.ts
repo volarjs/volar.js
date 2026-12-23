@@ -1,6 +1,5 @@
 import { createScriptReader, type IScriptSnapshot, type LanguagePlugin, type VirtualCode } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
-import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import {
 	createLanguageService,
@@ -8,24 +7,24 @@ import {
 	type LanguageServiceContext,
 	type LanguageServicePlugin,
 	type LanguageServicePluginInstance,
-	type TextDocument as ProtocolTextDocument,
+	TextDocument,
 } from '../index';
 import { stringToSnapshot } from '../lib/utils/common';
 
 const uri = URI.parse('file:///a.lines');
 const textOf = (snapshot: IScriptSnapshot) => snapshot.getText(0, snapshot.getLength());
 
-// A code for each line of the file. That of a line that did not change keeps its snapshot.
+// A code for each line of the file.
 const languagePlugin: LanguagePlugin = {
 	languages: { lines: ['.lines'] },
-	createVirtualCode(_fileName, _languageId, snapshot, _ctx, old) {
+	createVirtualCode(_fileName, _languageId, snapshot) {
 		let offset = 0;
-		const embeddedCodes = textOf(snapshot).split('\n').map((line, i): VirtualCode => {
-			const oldSnapshot = old?.embeddedCodes?.[i]?.snapshot;
+		const text = textOf(snapshot);
+		const embeddedCodes = text.split('\n').map((line, i): VirtualCode => {
 			const code: VirtualCode = {
 				id: `Line${i}`,
 				languageId: 'line',
-				snapshot: oldSnapshot && textOf(oldSnapshot) === line ? oldSnapshot : stringToSnapshot(line),
+				text: line,
 				mappings: [{
 					sourceOffsets: [offset],
 					generatedOffsets: [0],
@@ -36,7 +35,7 @@ const languagePlugin: LanguagePlugin = {
 			offset += line.length + 1;
 			return code;
 		});
-		return { id: 'root', languageId: 'root', snapshot, mappings: [], embeddedCodes };
+		return { id: 'root', languageId: 'root', text, mappings: [], embeddedCodes };
 	},
 };
 
@@ -66,13 +65,13 @@ function setup(
 }
 
 /** What a plugin finds for `document`, all of it as texts. */
-function describeEmbedded(context: LanguageServiceContext, document: ProtocolTextDocument) {
+function describeEmbedded(context: LanguageServiceContext, document: TextDocument) {
 	const { script, code, source, map, ...embedded } = context.getEmbeddedDocument(document)!;
 	expect(embedded.document).toBe(document);
 	expect(script.generated!.embeddedCodes.get(code.id)).toBe(code);
 	const [sourceOffset] = [...map.toSourceLocation(0)][0];
 	return {
-		code: textOf(code.snapshot),
+		code: code.text,
 		script: textOf(script.snapshot),
 		source: source.getText(),
 		sourceAtStart: source.getText().slice(sourceOffset),
@@ -141,10 +140,26 @@ describe('getEmbeddedDocument', () => {
 		});
 	});
 
+	// the diagnostics that an editor still has from before a project is reloaded are told from others by it
+	it('has the same version in the next language service of a file that did not change', () => {
+		const versions = [0, 1].map(() => {
+			const { service, edit } = setup('a\nb');
+			const getVersions = () =>
+				['Line0', 'Line1'].map(id =>
+					service.context.getEmbeddedDocument(service.context.encodeEmbeddedDocumentUri(uri, id))!.document.version
+				);
+			const before = getVersions();
+			edit('a\nc');
+			return [before, getVersions()];
+		});
+		expect(versions[0]).toEqual([[0, 0], [0, 1]]);
+		expect(versions[1]).toEqual(versions[0]);
+	});
+
 	it('takes the URI of a document, for the version that the file has now', () => {
 		const { service: { context }, edit } = setup('a\nb');
 		const embeddedUri = context.encodeEmbeddedDocumentUri(uri, 'Line1');
-		expect(textOf(context.getEmbeddedDocument(embeddedUri)!.code.snapshot)).toBe('b');
+		expect(context.getEmbeddedDocument(embeddedUri)!.code.text).toBe('b');
 		edit('a\nc');
 		expect(context.getEmbeddedDocument(embeddedUri)!.document.getText()).toBe('c');
 		edit('a');
@@ -167,7 +182,7 @@ describe('getEmbeddedDocument', () => {
 				const createCode = (id: string, start: number): VirtualCode => ({
 					id,
 					languageId: id,
-					snapshot: stringToSnapshot(textOf(snapshot).slice(start)),
+					text: textOf(snapshot).slice(start),
 					mappings: [{
 						sourceOffsets: [start],
 						generatedOffsets: [0],

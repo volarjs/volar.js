@@ -1,7 +1,20 @@
 import { getMapper, type SourceScript, type VirtualCode } from '@volar/language-core';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
 import type { EmbeddedDocument, LanguageServiceContext } from '../types';
+import { createUriMap, type UriMap } from './uriMap';
 
+interface ContextDocuments {
+	/** Of each version of a script, by its codes. */
+	scripts: WeakMap<SourceScript<URI>, Map<VirtualCode, EmbeddedDocument>>;
+	/** The document that was made last for a code, by its URI, as long as something has it. */
+	last: UriMap<WeakRef<TextDocument>>;
+	/** The version of the next document, by its URI. */
+	versions: UriMap<number>;
+}
+
+/** By `context.documents`, which the contexts of all requests to a language service have in common. */
+const contextDocuments = new WeakMap<LanguageServiceContext['documents'], ContextDocuments>();
 /** By the document that a service plugin is given. */
 const embeddedDocuments = new WeakMap<object, EmbeddedDocument>();
 
@@ -9,25 +22,73 @@ export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
 }
 
-/** The document of `code`, which was generated from `script`. */
+/**
+ * The document of `code`, which was generated from `script`. A text that did not change since an earlier version of the script
+ * keeps its document, by which the service plugins find what they made of it.
+ */
 export function toEmbeddedDocument(
-	{ documents, encodeEmbeddedDocumentUri }: LanguageServiceContext,
+	context: LanguageServiceContext,
 	script: SourceScript<URI>,
 	code: VirtualCode,
 ): EmbeddedDocument {
-	const document = documents.get(encodeEmbeddedDocumentUri(script.id, code.id), code.languageId, code.snapshot);
-	let embedded = embeddedDocuments.get(document);
-	if (embedded?.script !== script || embedded.code !== code) {
-		embedded = {
+	const documents = getContextDocuments(context);
+	let codes = documents.scripts.get(script);
+	if (!codes) {
+		documents.scripts.set(script, codes = new Map());
+	}
+	let embedded = codes.get(code);
+	if (!embedded) {
+		const uri = context.encodeEmbeddedDocumentUri(script.id, code.id);
+		const last = documents.last.get(uri)?.deref();
+		embedded = createEmbeddedDocument(
+			context,
 			script,
 			code,
-			source: documents.get(script.id, script.languageId, script.snapshot),
-			document,
-			get map() {
-				return getMapper(script, code);
-			},
-		};
-		embeddedDocuments.set(document, embedded);
+			last?.languageId === code.languageId && last.getText() === code.text ? last : undefined,
+		);
+		codes.set(code, embedded);
+		documents.last.set(uri, new WeakRef(embedded.document));
 	}
+	embeddedDocuments.set(embedded.document, embedded);
 	return embedded;
+}
+
+/**
+ * With a document of its own, unless `document` is one with the same text: for a script that the host does not have, as one that a
+ * request tries out. The documents of the script that the host has still lead to that one then.
+ */
+export function createEmbeddedDocument(
+	context: LanguageServiceContext,
+	script: SourceScript<URI>,
+	code: VirtualCode,
+	document = createDocument(context, script, code),
+): EmbeddedDocument {
+	const embedded: EmbeddedDocument = {
+		script,
+		code,
+		source: context.documents.get(script.id, script.languageId, script.snapshot),
+		document,
+		get map() {
+			return getMapper(script, code);
+		},
+	};
+	embeddedDocuments.set(document, embedded);
+	return embedded;
+}
+
+function createDocument(context: LanguageServiceContext, script: SourceScript<URI>, code: VirtualCode) {
+	const uri = context.encodeEmbeddedDocumentUri(script.id, code.id);
+	const { versions } = getContextDocuments(context);
+	const version = versions.get(uri) ?? 0;
+	versions.set(uri, version + 1);
+	return TextDocument.create(uri.toString(), code.languageId, version, code.text);
+}
+
+function getContextDocuments(context: LanguageServiceContext) {
+	let documents = contextDocuments.get(context.documents);
+	if (!documents) {
+		documents = { scripts: new WeakMap(), last: createUriMap(), versions: createUriMap() };
+		contextDocuments.set(context.documents, documents);
+	}
+	return documents;
 }

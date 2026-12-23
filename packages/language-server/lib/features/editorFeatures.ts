@@ -1,7 +1,6 @@
 import type { CodeMapping, VirtualCode } from '@volar/language-core';
 import { createUriMap } from '@volar/language-service';
 import { forEachMappedScript } from '@volar/language-service/lib/utils/featureWorkers';
-import type * as ts from 'typescript';
 import { URI } from 'vscode-uri';
 import {
 	GetMatchTsConfigRequest,
@@ -18,7 +17,7 @@ export function register(server: LanguageServerState) {
 	server.onInitialize(() => {
 		const { project } = server;
 		const scriptVersions = createUriMap<number>();
-		const scriptVersionSnapshots = new WeakSet<ts.IScriptSnapshot>();
+		const knownCodes = new WeakSet<VirtualCode>();
 
 		server.connection.onRequest(GetMatchTsConfigRequest.type, async params => {
 			const uri = URI.parse(params.uri);
@@ -47,10 +46,10 @@ export function register(server: LanguageServerState) {
 			function prune(virtualCode: VirtualCode): GetVirtualFileRequest.VirtualCodeInfo {
 				const uri = languageService!.context.encodeEmbeddedDocumentUri(sourceScript!.id, virtualCode.id);
 				let version = scriptVersions.get(uri) ?? 0;
-				if (!scriptVersionSnapshots.has(virtualCode.snapshot)) {
+				if (!knownCodes.has(virtualCode)) {
 					version++;
 					scriptVersions.set(uri, version);
-					scriptVersionSnapshots.add(virtualCode.snapshot);
+					knownCodes.add(virtualCode);
 				}
 				return {
 					fileUri: sourceScript!.id.toString(),

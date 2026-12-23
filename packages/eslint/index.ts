@@ -4,6 +4,7 @@ import {
 	FileMap,
 	forEachEmbeddedCode,
 	getMapper,
+	getMappings,
 	isDiagnosticsEnabled,
 	type LanguagePlugin,
 	type SourceScript,
@@ -68,14 +69,14 @@ export function createProcessor(
 				const codes = [];
 				const embeddedDocuments = [];
 				for (const code of forEachEmbeddedCode(sourceScript.generated.root)) {
-					if (code.mappings.some(mapping => isDiagnosticsEnabled(mapping.data))) {
+					if (getMappings(code).some(mapping => isDiagnosticsEnabled(mapping.data))) {
 						const ext = extensionsMap[code.languageId];
 						if (!ext) {
 							continue;
 						}
 						files.push({
 							filename: filename + ext,
-							text: code.snapshot.getText(0, code.snapshot.getLength()),
+							text: code.text,
 						});
 						codes.push(code);
 						embeddedDocuments.push(
@@ -83,7 +84,7 @@ export function createProcessor(
 								filename + ext,
 								code.languageId,
 								0,
-								code.snapshot.getText(0, code.snapshot.getLength()),
+								code.text,
 							),
 						);
 					}

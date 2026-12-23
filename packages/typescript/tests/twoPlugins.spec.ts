@@ -113,7 +113,7 @@ function createResult(name: string, extension: string): createPluginCallbackRetu
 				return {
 					id: 'main',
 					languageId: 'typescript',
-					snapshot: ts.ScriptSnapshot.fromString(header + text),
+					text: header + text,
 					mappings: [{
 						sourceOffsets: [0],
 						generatedOffsets: [header.length],

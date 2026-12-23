@@ -6,8 +6,7 @@ class Code {
 	constructor(snapshot) {
 		this.id = 'main';
 		this.languageId = 'text';
-		this.snapshot = snapshot;
-		this.mappings = [];
+		this.text = snapshot.getText(0, snapshot.getLength());
 	}
 }
 

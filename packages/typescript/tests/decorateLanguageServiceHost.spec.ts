@@ -20,7 +20,7 @@ function createLanguagePlugin(resolveHiddenExtensions: boolean): LanguagePlugin 
 				? {
 					id: 'main',
 					languageId: 'typescript',
-					snapshot,
+					text: snapshot.getText(0, snapshot.getLength()),
 					mappings: [],
 				}
 				: undefined,

@@ -33,16 +33,17 @@ async function getErrors(text: string, ids: string[]) {
 	const languagePlugin: LanguagePlugin = {
 		languages: { test: ['.test'] },
 		createVirtualCode(_fileName, _languageId, snapshot): VirtualCode {
-			const lines = snapshot.getText(0, snapshot.getLength()).split('\n');
+			const text = snapshot.getText(0, snapshot.getLength());
+			const lines = text.split('\n');
 			return {
 				id: 'root',
 				languageId: 'test',
-				snapshot,
+				text,
 				mappings: [],
 				embeddedCodes: ids.map((id, i) => ({
 					id,
 					languageId: 'line',
-					snapshot: snapshotOf(lines[i]),
+					text: lines[i],
 					mappings: [{
 						sourceOffsets: [lines.slice(0, i).join('\n').length + (i ? 1 : 0)],
 						generatedOffsets: [0],

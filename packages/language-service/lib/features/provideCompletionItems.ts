@@ -57,8 +57,9 @@ export function register(context: LanguageServiceContext, state = createState())
 		};
 		const embedded = context.getEmbeddedDocument(uri);
 		const sourceScript = embedded ? undefined : context.getScript(uri);
-		const langaugeIdAndSnapshot = embedded?.code ?? sourceScript;
-		if (!langaugeIdAndSnapshot) {
+		const requestedDocument = embedded?.document
+			?? (sourceScript && context.documents.get(uri, sourceScript.languageId, sourceScript.snapshot));
+		if (!requestedDocument) {
 			return {
 				isIncomplete: false,
 				items: [],
@@ -138,8 +139,12 @@ export function register(context: LanguageServiceContext, state = createState())
 						continue;
 					}
 
-					const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
-					cacheData.list = await cacheData.plugin.provideCompletionItems(document, position, completionContext, token);
+					cacheData.list = await cacheData.plugin.provideCompletionItems(
+						requestedDocument,
+						position,
+						completionContext,
+						token,
+					);
 
 					if (!cacheData.list) {
 						continue;
@@ -282,9 +287,7 @@ export function register(context: LanguageServiceContext, state = createState())
 				}
 			}
 			else {
-				const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
-
-				await worker(document, position);
+				await worker(requestedDocument, position);
 			}
 		}
 

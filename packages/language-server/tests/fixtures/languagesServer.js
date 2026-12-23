@@ -16,13 +16,7 @@ const languagePlugins = [
 		createVirtualCode: (fileName, _languageId, snapshot, { getAssociatedScript }) => ({
 			id: 'root',
 			languageId: fileName + (getAssociatedScript(`${fileName}.more`) ? '+' : ''),
-			snapshot,
-			mappings: [{
-				sourceOffsets: [0],
-				generatedOffsets: [0],
-				lengths: [snapshot.getLength()],
-				data: { semantic: true },
-			}],
+			text: snapshot.getText(0, snapshot.getLength()),
 		}),
 	},
 ];

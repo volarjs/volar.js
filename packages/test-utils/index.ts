@@ -1,4 +1,4 @@
-import { defaultMapperFactory, forEachEmbeddedCode } from '@volar/language-core';
+import { defaultMapperFactory, forEachEmbeddedCode, getMappings } from '@volar/language-core';
 import * as _ from '@volar/language-server/node';
 import * as assert from 'assert';
 import * as cp from 'child_process';
@@ -472,8 +472,7 @@ export function* printSnapshot(
 ) {
 	const sourceCode = sourceScript.snapshot.getText(0, sourceScript.snapshot.getLength());
 	const sourceFileDocument = TextDocument.create('', '', 0, sourceCode);
-	const virtualCode = file.snapshot.getText(0, file.snapshot.getLength());
-	const virtualCodeLines = virtualCode.split('\n');
+	const virtualCodeLines = file.text.split('\n');
 
 	for (let i = 0; i < virtualCodeLines.length - 2; i++) {
 		virtualCodeLines[i] += '\n';
@@ -481,7 +480,7 @@ export function* printSnapshot(
 
 	let lineOffset = 0;
 
-	const map = defaultMapperFactory(file.mappings);
+	const map = defaultMapperFactory(getMappings(file));
 
 	for (let i = 0; i < virtualCodeLines.length; i++) {
 		const line = virtualCodeLines[i];

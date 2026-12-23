@@ -32,7 +32,7 @@ const plugin: LanguagePlugin = {
 			? {
 				id: 'main',
 				languageId: 'typescript',
-				snapshot: ts.ScriptSnapshot.fromString(generatedCode),
+				text: generatedCode,
 				mappings: [],
 			}
 			: undefined,
@@ -161,9 +161,7 @@ describe('proxyCreateProgram in watch mode', () => {
 					? {
 						id: 'main',
 						languageId: 'typescript',
-						snapshot: ts.ScriptSnapshot.fromString(
-							`export const source = ${JSON.stringify(snapshot.getText(0, snapshot.getLength()))};\n`,
-						),
+						text: `export const source = ${JSON.stringify(snapshot.getText(0, snapshot.getLength()))};\n`,
 						mappings: [],
 					}
 					: undefined,
@@ -192,9 +190,7 @@ describe('proxyCreateProgram in watch mode', () => {
 			const flavor = code && ctx.getAssociatedScript(path.posix.join(path.posix.dirname(fileName), name))?.snapshot;
 			return code && {
 				...code,
-				snapshot: ts.ScriptSnapshot.fromString(
-					`export const flavor = '${flavor?.getText(0, flavor.getLength()) ?? 'none'}' as const;\n`,
-				),
+				text: `export const flavor = '${flavor?.getText(0, flavor.getLength()) ?? 'none'}' as const;\n`,
 			};
 		},
 	};
@@ -349,7 +345,7 @@ describe('proxyCreateProgram in watch mode', () => {
 						? {
 							id: 'main',
 							languageId: 'typescript',
-							snapshot: ts.ScriptSnapshot.fromString(`export const flavor = '${flavor}' as const;\n`),
+							text: `export const flavor = '${flavor}' as const;\n`,
 							mappings: [],
 						}
 						: undefined,
@@ -400,7 +396,7 @@ describe('proxyCreateProgram in watch mode', () => {
 						? {
 							id: 'main',
 							languageId: 'typescript',
-							snapshot,
+							text: snapshot.getText(0, snapshot.getLength()),
 							mappings: [{
 								sourceOffsets: [0],
 								generatedOffsets: [0],

@@ -16,11 +16,7 @@ const languagePlugin: LanguagePlugin = {
 		return {
 			id: 'root',
 			languageId,
-			snapshot: {
-				getText: (start, end) => text.replace(/!/g, ' ').slice(start, end),
-				getLength: () => text.length,
-				getChangeRange: () => undefined,
-			},
+			text: text.replace(/!/g, ' '),
 			mappings: [{
 				sourceOffsets: [0],
 				generatedOffsets: [0],

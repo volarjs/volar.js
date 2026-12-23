@@ -34,7 +34,7 @@ const languagePlugin: LanguagePlugin = {
 		return {
 			id: 'root',
 			languageId: 'page',
-			snapshot: snapshotOf(text + templateText),
+			text: text + templateText,
 			mappings: createMappings(0, text.length),
 			associatedScriptMappings: new Map([[template.fileName, createMappings(text.length, templateText.length)]]),
 		};

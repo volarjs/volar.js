@@ -37,13 +37,13 @@ function readOptions(ts: typeof import('typescript'), info: ts.server.PluginCrea
 
 // The generated code of a `.vfile` depends on the project: it exports one constant, named by
 // `vfileOptions.exportName` in the project's tsconfig.json, followed by the text of the file.
-function createVfileCode(ts: typeof import('typescript'), exportName: string, snapshot: ts.IScriptSnapshot) {
+function createVfileCode(exportName: string, snapshot: ts.IScriptSnapshot) {
 	const header = `export const ${exportName} = 1;\n`;
 	const text = snapshot.getText(0, snapshot.getLength());
 	return {
 		id: 'main',
 		languageId: 'typescript',
-		snapshot: ts.ScriptSnapshot.fromString(header + text),
+		text: header + text,
 		mappings: [{
 			sourceOffsets: [0],
 			generatedOffsets: [header.length],
@@ -83,7 +83,7 @@ function createPluginResult(
 			createVirtualCode: (_fileName, languageId, snapshot) => {
 				if (languageId === 'vfile') {
 					generations++;
-					return createVfileCode(ts, exportName, snapshot);
+					return createVfileCode(exportName, snapshot);
 				}
 			},
 		})],
@@ -122,7 +122,7 @@ function createReleasingPluginResult(
 	const { exportName, throwIn } = readOptions(ts, info);
 	const languagePlugin = createVfileLanguagePlugin(ts, {
 		createVirtualCode: (_fileName, languageId, snapshot) =>
-			languageId === 'vfile' ? createVfileCode(ts, exportName, snapshot) : undefined,
+			languageId === 'vfile' ? createVfileCode(exportName, snapshot) : undefined,
 	});
 	releasingPlugins.push(new WeakRef(languagePlugin));
 	return {
@@ -183,7 +183,7 @@ const plugins: Record<string, ts.server.PluginModuleFactory> = {
 					return {
 						id: 'main',
 						languageId: 'typescript',
-						snapshot: ts.ScriptSnapshot.fromString(text + templateText),
+						text: text + templateText,
 						mappings: createMappings(0, text.length),
 						associatedScriptMappings: new Map([[template.fileName, createMappings(text.length, templateText.length)]]),
 					};

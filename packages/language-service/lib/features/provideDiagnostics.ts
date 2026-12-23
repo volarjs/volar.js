@@ -75,12 +75,14 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		token = NoneCancellationToken,
 	) => {
 		const embedded = context.getEmbeddedDocument(uri);
-		const langaugeIdAndSnapshot = embedded?.code ?? context.getScript(uri);
-		if (!langaugeIdAndSnapshot) {
+		const script = embedded ? undefined : context.getScript(uri);
+		const requestedDocument = embedded?.document
+			?? (script && context.documents.get(uri, script.languageId, script.snapshot));
+		if (!requestedDocument) {
 			return [];
 		}
 
-		const document = context.documents.get(uri, langaugeIdAndSnapshot.languageId, langaugeIdAndSnapshot.snapshot);
+		const document = requestedDocument;
 		const lastResponse = lastResponses.get(uri) ?? lastResponses.set(uri, {
 			semantic: { errors: [] },
 			syntactic: { errors: [] },
@@ -93,9 +95,9 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		for (const cache of Object.values(lastResponse)) {
 			const oldSnapshot = cache.snapshot;
 			const oldDocument = cache.document;
-			const change = oldSnapshot ? langaugeIdAndSnapshot.snapshot.getChangeRange(oldSnapshot) : undefined;
+			const change = oldSnapshot && script?.snapshot.getChangeRange(oldSnapshot);
 
-			cache.snapshot = langaugeIdAndSnapshot.snapshot;
+			cache.snapshot = script?.snapshot;
 			cache.document = document;
 
 			if (!updateCacheRangeFailed && oldDocument && change) {
@@ -222,7 +224,7 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 			);
 			if (result) {
 				cache.errors = result;
-				cache.snapshot = langaugeIdAndSnapshot?.snapshot;
+				cache.snapshot = script?.snapshot;
 			}
 		}
 	};

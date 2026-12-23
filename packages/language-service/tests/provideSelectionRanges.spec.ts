@@ -23,7 +23,7 @@ async function select(
 		createVirtualCode: () => ({
 			id: 'root',
 			languageId: 'generated',
-			snapshot: stringToSnapshot(generated),
+			text: generated,
 			mappings: segments.map(([generatedOffset, sourceOffset, generatedLength, sourceLength]): CodeMapping => ({
 				sourceOffsets: [sourceOffset],
 				generatedOffsets: [generatedOffset],

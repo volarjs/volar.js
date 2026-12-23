@@ -24,12 +24,12 @@ function createCode(snapshot: IScriptSnapshot): VirtualCode {
 	return {
 		id: 'root',
 		languageId: 'vfile',
-		snapshot,
+		text,
 		mappings: createMappings(text.length),
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
-			snapshot: snapshotOf(text.slice(0, -1)),
+			text: text.slice(0, -1),
 			mappings: createMappings(text.length - 1),
 		}],
 	};
@@ -41,12 +41,11 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		const text = 'let   a   =  1;';
 
 		const generated: { fileName: string; text: string; old: string | undefined }[] = [];
-		const getText = ({ snapshot }: VirtualCode) => snapshot.getText(0, snapshot.getLength());
 		const languagePlugin: LanguagePlugin = {
 			languages: { vfile: ['.vfile'] },
 			createVirtualCode(fileName, _languageId, snapshot, _ctx, old) {
 				const code = createCode(snapshot);
-				generated.push({ fileName, text: getText(code), old: old && getText(old) });
+				generated.push({ fileName, text: code.text, old: old?.text });
 				return code;
 			},
 		};
@@ -102,12 +101,12 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			createVirtualCode: () => ({
 				id: 'root',
 				languageId: 'vfile',
-				snapshot: snapshotOf(text),
+				text,
 				mappings: [],
 				embeddedCodes: [{
 					id: 'inner',
 					languageId: 'inner',
-					snapshot: snapshotOf(generated),
+					text: generated,
 					mappings: [{
 						sourceOffsets: mappings.map(([sourceOffset]) => sourceOffset),
 						generatedOffsets: mappings.map(([, generatedOffset]) => generatedOffset),
@@ -168,7 +167,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			const copy = (id: string, start: number, end: number, embeddedCodes?: VirtualCode[]): VirtualCode => ({
 				id,
 				languageId: id,
-				snapshot: snapshotOf(text.slice(start, end).padStart(end).padEnd(text.length)),
+				text: text.slice(start, end).padStart(end).padEnd(text.length),
 				mappings: [{
 					sourceOffsets: [start],
 					generatedOffsets: [start],
@@ -237,7 +236,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				return {
 					id,
 					languageId: id,
-					snapshot: snapshotOf(`{${content}}`),
+					text: `{${content}}`,
 					mappings: id === 'x'
 						? [createMapping(0, 1, { format: true }), createMapping(1, content.length, { semantic: true })]
 						: [createMapping(0, content.length, { format: true })],
@@ -257,7 +256,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 					return {
 						id: 'root',
 						languageId: 'root',
-						snapshot,
+						text,
 						mappings: [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [text.length], data: { format: true } }],
 						embeddedCodes: createCodes(text, 0, text.length),
 					};

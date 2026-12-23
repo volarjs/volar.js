@@ -31,7 +31,7 @@ const languagePlugin: LanguagePlugin = {
 	createVirtualCode: () => ({
 		id: 'main',
 		languageId: 'typescript',
-		snapshot: ts.ScriptSnapshot.fromString(generated),
+		text: generated,
 		mappings,
 	}),
 	typescript: {

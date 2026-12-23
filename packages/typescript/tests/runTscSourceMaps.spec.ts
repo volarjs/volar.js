@@ -37,7 +37,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 		? {
 			id: 'main',
 			languageId: 'typescript',
-			snapshot: ts.ScriptSnapshot.fromString(generatedCode),
+			text: generatedCode,
 			mappings: [{
 				sourceOffsets: [source.indexOf(mappedCode)],
 				generatedOffsets: [generatedCode.indexOf(mappedCode)],

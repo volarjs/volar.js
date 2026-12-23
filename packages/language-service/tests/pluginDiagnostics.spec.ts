@@ -9,7 +9,7 @@ const languagePlugin: LanguagePlugin = {
 	createVirtualCode: (_fileName, languageId, snapshot) => ({
 		id: 'root',
 		languageId,
-		snapshot,
+		text: snapshot.getText(0, snapshot.getLength()),
 		mappings: [],
 		diagnostics: [...snapshot.getText(0, snapshot.getLength()).matchAll(/!/g)].map(({ index }) => ({
 			messageText: 'Unexpected !',

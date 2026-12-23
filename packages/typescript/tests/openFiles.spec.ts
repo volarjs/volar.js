@@ -11,13 +11,15 @@ import { startSession } from './startSession';
 class Root implements VirtualCode {
 	id = 'root';
 	languageId = 'typescript';
+	text: string;
 	mappings: VirtualCode['mappings'];
 
-	constructor(public snapshot: IScriptSnapshot) {
+	constructor(snapshot: IScriptSnapshot) {
+		this.text = snapshot.getText(0, snapshot.getLength());
 		this.mappings = [{
 			sourceOffsets: [0],
 			generatedOffsets: [0],
-			lengths: [snapshot.getLength()],
+			lengths: [this.text.length],
 			data: { verification: true, navigation: true, semantic: true },
 		}];
 	}

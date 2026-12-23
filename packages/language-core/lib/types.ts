@@ -80,8 +80,9 @@ export interface VirtualCode {
 	 */
 	id: string;
 	languageId: string;
-	snapshot: IScriptSnapshot;
-	mappings: CodeMapping[];
+	text: string;
+	/** Left out for a code that has the text of the script itself: each position is then the same in both, for every feature. */
+	mappings?: CodeMapping[];
 	/** By the `fileName` that `getAssociatedScript` returned. */
 	associatedScriptMappings?: Map<string, CodeMapping[]>;
 	embeddedCodes?: VirtualCode[];
@@ -182,8 +183,7 @@ export interface LanguagePlugin<K extends RootVirtualCode = RootVirtualCode> {
 	 *
 	 * `old` is a result of this plugin for an earlier version of the same script, passed by a host that kept it. It only
 	 * saves time: the result equals the one without it. The plugin leaves `old` as it is, since a request may still
-	 * read it, and does not refer to it from the result. Parts that did not change may be the same objects; a host sees
-	 * by a `snapshot` that is the same object that the text of a code did not change.
+	 * read it, and does not refer to it from the result. Parts that did not change may be the same objects.
 	 */
 	createVirtualCode?(
 		fileName: string,

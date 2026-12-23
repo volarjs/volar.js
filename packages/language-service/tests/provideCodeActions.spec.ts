@@ -29,7 +29,7 @@ function createLanguagePlugin(regions: [id: string, start: number, end: number][
 			return {
 				id: 'root',
 				languageId: 'test',
-				snapshot,
+				text,
 				mappings: [],
 				embeddedCodes: regions.map(([id, start, end]) => {
 					const mappings: CodeMapping[] = [{
@@ -38,7 +38,7 @@ function createLanguagePlugin(regions: [id: string, start: number, end: number][
 						lengths: [end - start],
 						data: features,
 					}];
-					return { id, languageId: 'inner', snapshot: snapshotOf(text.slice(start, end)), mappings };
+					return { id, languageId: 'inner', text: text.slice(start, end), mappings };
 				}),
 			};
 		},
