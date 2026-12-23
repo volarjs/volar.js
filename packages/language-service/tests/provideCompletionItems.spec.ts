@@ -1,5 +1,5 @@
-import { SpanMapKind } from '@volar/language-core';
-import { describe, expect, it } from 'vitest';
+import { SpanMapKind, type SpanMapSegment } from '@volar/language-core';
+import { describe, expect, it, vi } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import { createLanguageService, type LanguageServicePluginInstance } from '../index';
@@ -7,15 +7,33 @@ import { createHost } from './host';
 
 const uri = URI.parse('file:///a.ts');
 
-/** The completion requests of a service for one plain document. */
-function register(instances: LanguageServicePluginInstance[]) {
+/** A service for one plain document. */
+function createService(instances: LanguageServicePluginInstance[]) {
 	const host = createHost();
 	host.set(uri, 'const a = 1;');
 	return createLanguageService(
 		host,
-		instances.map(instance => ({ capabilities: { completionProvider: {} }, create: () => instance })),
+		instances.map(instance => ({
+			capabilities: { completionProvider: { resolveProvider: !!instance.resolveCompletionItem } },
+			create: () => instance,
+		})),
 		{ workspaceFolders: [] },
-	).getCompletionItems;
+	);
+}
+
+/** The completion requests of a service for one plain document. */
+function register(instances: LanguageServicePluginInstance[]) {
+	return createService(instances).getCompletionItems;
+}
+
+function segment(virtualStart: number, originalStart: number, length: number): SpanMapSegment {
+	return {
+		virtualStart,
+		virtualEnd: virtualStart + length,
+		originalStart,
+		originalEnd: originalStart + length,
+		kind: SpanMapKind.Verbatim,
+	};
 }
 
 function listOf(...labels: string[]): vscode.CompletionList {
@@ -71,17 +89,15 @@ describe(`provideCompletionItems`, () => {
 	});
 
 	it(`keeps overlapping incomplete refreshes apart`, async () => {
-		// A main plugin and an additional plugin, both with incomplete lists, so
-		// each refresh asks both again: first the main one, then the additional one.
+		// Two plugins with incomplete lists, so each refresh asks both again.
 		const gates = new Map<string, Promise<void>>();
 		const releases = new Map<string, () => void>();
-		for (const key of ['main:first', 'additional:second']) {
+		for (const key of ['first:first', 'second:second']) {
 			gates.set(key, new Promise(resolve => releases.set(key, resolve)));
 		}
 		let refresh = 0;
 		const refreshOf = new WeakMap<object, number>();
 		const plugin = (name: string): LanguageServicePluginInstance => ({
-			isAdditionalCompletion: name === 'additional',
 			async provideCompletionItems(_document, _position, context) {
 				if (context.triggerKind !== 3) {
 					return { isIncomplete: true, items: [{ label: `${name}:invoked` }] };
@@ -91,7 +107,7 @@ describe(`provideCompletionItems`, () => {
 				return { isIncomplete: true, items: [{ label: `${name}:${which}` }] };
 			},
 		});
-		const getCompletionItems = register([plugin('main'), plugin('additional')]);
+		const getCompletionItems = register([plugin('first'), plugin('second')]);
 		const refreshContext = () => {
 			const context = { triggerKind: 3 as const };
 			refreshOf.set(context, ++refresh);
@@ -99,22 +115,22 @@ describe(`provideCompletionItems`, () => {
 		};
 
 		await getCompletionItems(uri, position);
-		// The first refresh waits on the main plugin; the second gets the main
-		// list at once and then waits on the additional plugin.
+		// The first refresh waits on the first plugin; the second gets the first
+		// list at once and then waits on the second plugin.
 		const first = getCompletionItems(uri, position, refreshContext());
 		const second = getCompletionItems(uri, position, refreshContext());
 		await new Promise(resolve => setTimeout(resolve));
-		releases.get('main:first')!();
+		releases.get('first:first')!();
 		const firstList = await first;
-		releases.get('additional:second')!();
+		releases.get('second:second')!();
 		const secondList = await second;
 
-		expect(firstList.items.map(item => item.label)).toEqual(['main:first', 'additional:first']);
-		expect(secondList.items.map(item => item.label)).toEqual(['main:second', 'additional:second']);
+		expect(firstList.items.map(item => item.label)).toEqual(['first:first', 'second:first']);
+		expect(secondList.items.map(item => item.label)).toEqual(['first:second', 'second:second']);
 	});
 
 	it(`does not cache the result of a cancelled request`, async () => {
-		// The main plugin runs first and gives a complete list; the additional
+		// The first plugin runs first and gives a complete list; the second
 		// plugin gives an incomplete one.
 		let invoked = 0;
 		let releaseCancelled!: () => void;
@@ -126,30 +142,29 @@ describe(`provideCompletionItems`, () => {
 				async provideCompletionItems(_document, _position, context) {
 					if (context.triggerKind === 1 && ++invoked === 2) {
 						await cancelledGate;
-						return listOf('main:cancelled');
+						return listOf('first:cancelled');
 					}
-					return listOf('main:done');
+					return listOf('first:done');
 				},
 			},
 			{
-				isAdditionalCompletion: true,
 				async provideCompletionItems(_document, _position, context) {
-					return { isIncomplete: true, items: [{ label: `additional:kind-${context.triggerKind}` }] };
+					return { isIncomplete: true, items: [{ label: `second:kind-${context.triggerKind}` }] };
 				},
 			},
 		]);
 		const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
 
 		await getCompletionItems(uri, position);
-		// The second request is cancelled while the main plugin runs, so it never
-		// asks the additional plugin; its partial list must not become the cache.
+		// The second request is cancelled while the first plugin runs, so it never
+		// asks the second plugin; its partial list must not become the cache.
 		const cancelled = getCompletionItems(uri, position, { triggerKind: 1 }, token);
 		token.isCancellationRequested = true;
 		releaseCancelled();
 		await cancelled;
 		const refreshed = await getCompletionItems(uri, position, { triggerKind: 3 });
 
-		expect(refreshed.items.map(item => item.label)).toEqual(['main:done', 'additional:kind-3']);
+		expect(refreshed.items.map(item => item.label)).toEqual(['first:done', 'second:kind-3']);
 	});
 
 	it(`caches the most recently started request whatever order requests finish in`, async () => {
@@ -182,46 +197,136 @@ describe(`provideCompletionItems`, () => {
 	});
 });
 
-describe(`an additional plugin beside an embedded document`, () => {
-	/** The labels at a place in `<a b>`, where TypeScript has `typescript` and the file has `div` and the additional `app-badge`. */
+describe(`the plugins of an embedded document and of the file around it`, () => {
+	/** The labels at a place in `<a b>`, where TypeScript has `typescript` and the file has `div` and `app-badge`. */
 	async function complete(typescript: string[]) {
-		const pluginOf = (languageId: string, labels: string[], isAdditionalCompletion = false) => ({
+		const pluginOf = (languageId: string, labels: string[]) => ({
 			capabilities: { completionProvider: {} },
 			create: (): LanguageServicePluginInstance => ({
-				isAdditionalCompletion,
 				provideCompletionItems: document => document.languageId === languageId ? listOf(...labels) : undefined,
 			}),
 		});
 		const host = createHost({
 			createVirtualCode: (_fileName, text) => ({
-				embeddedCodes: [{
-					id: 'typescript',
-					languageId: 'typescript',
-					text,
-					mappings: [{
-						virtualStart: 0,
-						virtualEnd: text.length,
-						originalStart: 0,
-						originalEnd: text.length,
-						kind: SpanMapKind.Verbatim,
-					}],
-				}],
+				embeddedCodes: [{ id: 'typescript', languageId: 'typescript', text, mappings: [segment(0, 0, text.length)] }],
 			}),
 		});
 		host.set(uri, '<a b>');
 		const { items } = await createLanguageService(
 			host,
-			[pluginOf('typescript', typescript), pluginOf('test', ['div']), pluginOf('test', ['app-badge'], true)],
+			[pluginOf('test', ['div']), pluginOf('typescript', typescript), pluginOf('test', ['app-badge'])],
 			{ workspaceFolders: [] },
 		).getCompletionItems(uri, { line: 0, character: 4 });
 		return items.map(item => item.label);
 	}
 
-	it(`adds to the answer of the document around it`, async () => {
+	it(`have the items of the file if the embedded document has none`, async () => {
 		expect(await complete([])).toEqual(['div', 'app-badge']);
 	});
 
-	it(`does not add to the answer of the embedded document`, async () => {
+	it(`have the items of the embedded document only if it has some`, async () => {
 		expect(await complete(['b'])).toEqual(['b']);
+	});
+});
+
+describe(`the lists of several plugins for one document`, () => {
+	const position = { line: 0, character: 5 };
+
+	it(`are one, whatever the order of the plugins`, async () => {
+		const getCompletionItems = register(
+			['a', 'b', 'c'].map(label => ({ provideCompletionItems: () => listOf(label) })),
+		);
+		const { items } = await getCompletionItems(uri, position);
+		expect(items.map(item => item.label)).toEqual(['a', 'b', 'c']);
+	});
+
+	it(`are kept if another plugin fails`, async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const getCompletionItems = register([
+			{ provideCompletionItems: () => listOf('a') },
+			{
+				provideCompletionItems() {
+					throw new Error('no completion');
+				},
+			},
+		]);
+		const { items } = await getCompletionItems(uri, position);
+		expect(items.map(item => item.label)).toEqual(['a']);
+		expect(warn).toHaveBeenCalledOnce();
+		warn.mockRestore();
+	});
+
+	it(`keep their defaults for their own items`, async () => {
+		const rangeOf = (start: number) => ({ start: { line: 0, character: start }, end: position });
+		const resolved: unknown[] = [];
+		const service = createService([
+			{
+				provideCompletionItems: () => ({
+					isIncomplete: false,
+					itemDefaults: { editRange: rangeOf(2), commitCharacters: ['.'], insertTextFormat: 2, data: 'first' },
+					items: [{ label: 'a' }, { label: 'b', textEditText: 'b()', commitCharacters: [], data: 'own' }],
+				}),
+				resolveCompletionItem(item) {
+					resolved.push([item.label, item.data, item.textEdit]);
+					return item;
+				},
+			},
+			{
+				provideCompletionItems: () => ({
+					isIncomplete: false,
+					itemDefaults: { editRange: { insert: rangeOf(3), replace: rangeOf(1) } },
+					items: [{ label: 'c' }, { label: 'd', textEdit: { range: rangeOf(4), newText: 'd' } }],
+				}),
+			},
+			{ provideCompletionItems: () => listOf('e') },
+		]);
+		const list = await service.getCompletionItems(uri, position);
+		expect(list.itemDefaults).toBeUndefined();
+		expect(
+			list.items.map(({ label, commitCharacters, insertTextFormat, textEdit }) => [
+				label,
+				commitCharacters,
+				insertTextFormat,
+				textEdit,
+			]),
+		).toEqual([
+			['a', ['.'], 2, { range: rangeOf(2), newText: 'a' }],
+			['b', [], 2, { range: rangeOf(2), newText: 'b()' }],
+			['c', undefined, undefined, { insert: rangeOf(3), replace: rangeOf(1), newText: 'c' }],
+			['d', undefined, undefined, { range: rangeOf(4), newText: 'd' }],
+			['e', undefined, undefined, undefined],
+		]);
+		await service.resolveCompletionItem(list.items[0]);
+		await service.resolveCompletionItem(list.items[1]);
+		expect(resolved).toEqual([
+			['a', 'first', { range: rangeOf(2), newText: 'a' }],
+			['b', 'own', { range: rangeOf(2), newText: 'b()' }],
+		]);
+	});
+
+	it(`have an item without its edit where the default range has no place in the source`, async () => {
+		const host = createHost({
+			createVirtualCode: (_fileName, text) => ({
+				embeddedCodes: [{
+					id: 'code',
+					languageId: 'generated',
+					text: `(${text})`,
+					mappings: [segment(1, 0, text.length)],
+				}],
+			}),
+		});
+		host.set(uri, 'text');
+		const service = createLanguageService(host, [{
+			capabilities: { completionProvider: {} },
+			create: () => ({
+				provideCompletionItems: (_document, position) => ({
+					isIncomplete: false,
+					itemDefaults: { editRange: { start: { line: 0, character: 0 }, end: position } },
+					items: [{ label: 'a' }],
+				}),
+			}),
+		}], { workspaceFolders: [] });
+		const { items } = await service.getCompletionItems(uri, { line: 0, character: 2 });
+		expect(items).toEqual([{ label: 'a' }]);
 	});
 });

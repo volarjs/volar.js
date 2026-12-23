@@ -214,8 +214,6 @@ async function getAsked(name: FeatureFunction, plugins: Record<string, Capabilit
 			name: plugin,
 			capabilities,
 			create: () => ({
-				// the completion of another plugin does not keep this one from being asked
-				isAdditionalCompletion: true,
 				...Object.fromEntries(
 					Object.keys(features).map(key => [key, (item: unknown) => {
 						if (key === name) {

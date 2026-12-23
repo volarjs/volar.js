@@ -8,7 +8,7 @@ import type {
 	MappedDocument,
 } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getDocuments, getGeneratedPositions, getPlugins, getSourceEditRange } from '../utils/featureWorkers';
+import { getDocuments, getGeneratedPositions, getPlugins, getSourceEditRange, safeCall } from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
@@ -28,7 +28,7 @@ interface State {
 		results: {
 			embeddedDocumentUri: string;
 			plugin: [LanguageServicePlugin, LanguageServicePluginInstance];
-			list: vscode.CompletionList | undefined | null;
+			list: vscode.CompletionList | undefined;
 		}[];
 	};
 	started: number;
@@ -47,7 +47,7 @@ export function register(context: LanguageServiceContext, state: State) {
 			triggerKind: 1 satisfies typeof vscode.CompletionTriggerKind.Invoked,
 		},
 		token = NoneCancellationToken,
-	) => {
+	): Promise<vscode.CompletionList> => {
 		const currentResult: NonNullable<State['lastResult']> = {
 			uri,
 			order: ++state.started,
@@ -80,68 +80,31 @@ export function register(context: LanguageServiceContext, state: State) {
 				}
 
 				for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
-					const list = await cacheData.plugin[1].provideCompletionItems?.(
-						docs.document,
-						mapped,
-						completionContext,
-						token,
-					);
-					cacheData.list = list && toSourceList(list, cacheData.plugin, docs);
+					cacheData.list = await getSourceList(cacheData.plugin, docs, mapped);
 				}
 			}
 		}
 		else {
-			let mainCompletionUri: string | undefined;
-
-			const sortedPlugins = getPlugins(context, ({ completionProvider }) =>
+			const plugins = getPlugins(context, ({ completionProvider }) =>
 				completionContext?.triggerCharacter
 					? completionProvider?.triggerCharacters?.includes(completionContext.triggerCharacter)
-					: completionProvider)
-				.sort((a, b) => sortServices(a[1], b[1]));
+					: completionProvider);
 
-			const worker = async (docs: MappedDocument, position: vscode.Position) => {
-				const { document } = docs;
-				for (const plugin of sortedPlugins) {
-					if (token.isCancellationRequested) {
+			// The items of all plugins at one place: the first that has any, from the innermost document on.
+			for (const docs of documents) {
+				for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
+					if (currentResult.results.length) {
 						break;
 					}
-
-					if (!plugin[1].provideCompletionItems) {
-						continue;
+					for (const plugin of plugins) {
+						if (token.isCancellationRequested) {
+							break;
+						}
+						const list = await getSourceList(plugin, docs, mapped);
+						if (list?.items.length) {
+							currentResult.results.push({ embeddedDocumentUri: docs.document.uri, plugin, list });
+						}
 					}
-
-					const isAdditional = plugin[1].isAdditionalCompletion;
-
-					if (mainCompletionUri && (!isAdditional || mainCompletionUri !== document.uri)) {
-						continue;
-					}
-
-					// avoid duplicate items with .vue and .vue.html
-					if (plugin[1].isAdditionalCompletion && currentResult.results.some(data => data.plugin === plugin)) {
-						continue;
-					}
-
-					const completionList = await plugin[1].provideCompletionItems(document, position, completionContext, token);
-
-					if (!completionList || !completionList.items.length) {
-						continue;
-					}
-
-					if (!isAdditional) {
-						mainCompletionUri = document.uri;
-					}
-
-					currentResult.results.push({
-						embeddedDocumentUri: document.uri,
-						plugin,
-						list: toSourceList(completionList, plugin, docs),
-					});
-				}
-			};
-
-			for (const docs of documents) {
-				for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
-					await worker(docs, mappedPosition);
 				}
 			}
 		}
@@ -150,15 +113,32 @@ export function register(context: LanguageServiceContext, state: State) {
 			state.lastResult = currentResult;
 		}
 
-		return combineCompletionList(currentResult.results.map(cacheData => cacheData.list));
+		const lists = currentResult.results.map(({ list }) => list);
+		return {
+			isIncomplete: lists.some(list => list?.isIncomplete),
+			items: lists.flatMap(list => list?.items ?? []),
+		};
 
-		/** The items of `plugin` for the source of `docs`, with what it takes to resolve them. */
-		function toSourceList(
-			list: vscode.CompletionList,
+		/** The items of `plugin` at a place of `docs`, for the source, with what it takes to resolve them. */
+		async function getSourceList(
 			plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 			docs: MappedDocument,
+			position: vscode.Position,
 		) {
-			for (const item of list.items) {
+			const { document } = docs;
+			const pluginIndex = context.plugins.indexOf(plugin);
+			const list = await safeCall(
+				() => plugin[1].provideCompletionItems?.(document, position, completionContext, token),
+				`Language service plugin "${
+					plugin[0].name
+				}" (${pluginIndex}) failed to provide completion for ${document.uri}.`,
+			);
+			if (!list) {
+				return;
+			}
+			const getOtherRange = (range: vscode.Range) => getSourceEditRange(docs, range);
+			const items = getItemsWithDefaults(list, getOtherRange);
+			for (const item of items) {
 				if (plugin[0].capabilities.completionProvider?.resolveProvider) {
 					item.data = {
 						uri: uri.toString(),
@@ -167,27 +147,41 @@ export function register(context: LanguageServiceContext, state: State) {
 							textEdit: item.textEdit,
 							data: item.data,
 						},
-						pluginIndex: context.plugins.indexOf(plugin),
-						embeddedDocumentUri: docs.document.uri,
+						pluginIndex,
+						embeddedDocumentUri: document.uri,
 					} satisfies ServiceCompletionData;
 				}
 				else {
 					delete item.data;
 				}
 			}
-			return transformCompletionList(list, range => getSourceEditRange(docs, range), docs.document, context);
-		}
-
-		function sortServices(a: LanguageServicePluginInstance, b: LanguageServicePluginInstance) {
-			return (b.isAdditionalCompletion ? -1 : 1) - (a.isAdditionalCompletion ? -1 : 1);
-		}
-
-		function combineCompletionList(lists: (vscode.CompletionList | undefined | null)[]): vscode.CompletionList {
-			return {
-				isIncomplete: lists.some(list => list?.isIncomplete),
-				itemDefaults: lists.find(list => list?.itemDefaults)?.itemDefaults,
-				items: lists.map(list => list?.items ?? []).flat(),
-			};
+			return transformCompletionList({ isIncomplete: list.isIncomplete, items }, getOtherRange, document, context);
 		}
 	};
+}
+
+/**
+ * The items with the `itemDefaults` of their list, which are not for those of another plugin in the same answer. A default range
+ * without a place in the source is left out.
+ */
+function getItemsWithDefaults(
+	{ items, itemDefaults }: vscode.CompletionList,
+	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
+): vscode.CompletionItem[] {
+	if (!itemDefaults) {
+		return items;
+	}
+	const { commitCharacters, insertTextFormat, insertTextMode, data } = itemDefaults;
+	const editRange = itemDefaults.editRange && ('insert' in itemDefaults.editRange
+		? itemDefaults.editRange
+		: { range: itemDefaults.editRange });
+	const hasPlace = editRange && Object.values(editRange).every(getOtherRange);
+	return items.map(item => ({
+		...item,
+		commitCharacters: item.commitCharacters ?? commitCharacters,
+		insertTextFormat: item.insertTextFormat ?? insertTextFormat,
+		insertTextMode: item.insertTextMode ?? insertTextMode,
+		data: item.data ?? data,
+		textEdit: item.textEdit ?? (hasPlace ? { ...editRange, newText: item.textEditText ?? item.label } : undefined),
+	}));
 }

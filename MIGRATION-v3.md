@@ -420,13 +420,37 @@ what is unchanged. Volar.js makes one report for a file from those of all plugin
 
 ### Completion of several plugins
 
-The answer is that of the first plugin that has items; plugins with `isAdditionalCompletion` add theirs to it.
+The answer has the items of all plugins for one document: the innermost one at the cursor for which a plugin has items. It is the rule
+of VS Code for extensions that complete the same language. `isAdditionalCompletion` is removed:
 
-- **An additional plugin is asked in every document at the cursor**, from the innermost one to the one with the answer, and adds its
-  items once. It was asked at the first place of the cursor only: where an embedded document is at the
-  cursor and has no items, the additional plugins of the document around it, such as one for tag names, were
-  left out. A plugin that gives its items without a look at `document.languageId` may now give them in more places.
-- **An empty list is not an answer**, now as before: the next plugin is asked. To keep a place from the completion of HTML, for example
+```ts
+// before: without the flag, only one of `html` and `tags` had an answer, whichever came first
+const tags: LanguageServicePlugin = {
+	capabilities: { completionProvider: {} },
+	create: () => ({
+		isAdditionalCompletion: true,
+		provideCompletionItems: document => document.languageId === 'html' ? getTags() : undefined,
+	}),
+};
+
+// after
+const tags: LanguageServicePlugin = {
+	capabilities: { completionProvider: {} },
+	create: () => ({
+		provideCompletionItems: document => document.languageId === 'html' ? getTags() : undefined,
+	}),
+};
+```
+
+- **A plugin does not keep the ones behind it from being asked any more.** If yours was in front of another one to replace its list,
+  the user sees both lists now. Take the place away from the other plugin, see below.
+- **A plugin with the flag is asked in the documents around the innermost one too**, until one has items. It was asked
+  at the first place of the cursor only: where an embedded document is at the cursor and has no items, a plugin for tag names,
+  for example, was left out.
+- **The `itemDefaults` of a list are written into its items**, and the answer has none. Those of the first list were used for the
+  items of all.
+- A plugin that throws has no items, and the other ones are asked. The whole request failed before.
+- **An empty list is not an answer**, now as before: the document around this one is asked. To keep a place from the completion of HTML, for example
   because it is an expression of your language, wrap that plugin:
 
   ```ts
