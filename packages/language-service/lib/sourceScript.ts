@@ -42,21 +42,6 @@ export function createSourceScript(
 	return script;
 }
 
-/**
- * What `script` would be with another text, which the host does not have: a request tries it out. Its documents are its own, also
- * if their text did not change, so that those of `script` still lead to `script`.
- */
-export function withText(script: SourceScript, text: string): SourceScript {
-	if (!script.generated || text === script.document.getText()) {
-		return script;
-	}
-	const { languagePlugin, root } = script.generated;
-	return createSourceScript(script.uri, script.document.languageId, text, languagePlugin, {
-		...script,
-		generated: { languagePlugin, root, embeddedDocuments: new Map() },
-	});
-}
-
 /** The document of a code with another text, which a request makes of it. It leads to the same code and script. */
 export function toDocumentWithText(embedded: EmbeddedDocument, text: string): TextDocument {
 	if (text === embedded.code.text) {
