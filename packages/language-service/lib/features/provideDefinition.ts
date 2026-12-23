@@ -17,7 +17,6 @@ export function register(
 			context,
 			capabilities => capabilities[capability],
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, feature),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
@@ -25,10 +24,10 @@ export function register(
 				}
 				return plugin[1][apiName]?.(document, position, token);
 			},
-			(data, map) =>
+			(data, docs) =>
 				data.map(link => {
-					if (link.originSelectionRange && map) {
-						const originSelectionRange = getSourceRange(map, link.originSelectionRange);
+					if (link.originSelectionRange) {
+						const originSelectionRange = getSourceRange(docs, link.originSelectionRange);
 						if (!originSelectionRange) {
 							return;
 						}

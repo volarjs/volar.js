@@ -31,7 +31,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.semanticTokensProvider,
 			uri,
-			() => range,
 			function*(docs) {
 				const mapped = findOverlapCodeRange(
 					docs.source.offsetAt(range.start),
@@ -59,9 +58,6 @@ export function register(context: LanguageServiceContext) {
 				);
 			},
 			(tokens, docs) => {
-				if (!docs) {
-					return tokens;
-				}
 				return tokens
 					.map<SemanticToken | undefined>(_token => {
 						const range = getSourceRange(docs, {

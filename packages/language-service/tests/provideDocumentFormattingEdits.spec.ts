@@ -28,27 +28,12 @@ function createSegment(
 	};
 }
 
+/** A service for a file of the language `root`. */
 function createService(uri: URI, text: string, languagePlugin: LanguagePlugin, servicePlugin: LanguageServicePlugin) {
-	const host = createHost(languagePlugin);
+	const host = createHost(languagePlugin, 'root');
 	const service = createLanguageService(host, [servicePlugin], { workspaceFolders: [] });
 	host.set(uri, text);
 	return service;
-}
-
-// Its embedded code is the text without the last character.
-function createCode(text: string): VirtualCode {
-	return {
-		id: 'root',
-		languageId: 'vfile',
-		text,
-		mappings: [createSegment(0, 0, text.length)],
-		embeddedCodes: [{
-			id: 'inner',
-			languageId: 'inner',
-			text: text.slice(0, -1),
-			mappings: [createSegment(0, 0, text.length - 1)],
-		}],
-	};
 }
 
 describe(`Test provideDocumentFormattingEdits()`, () => {
@@ -60,7 +45,15 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		const languagePlugin: LanguagePlugin = {
 			createVirtualCode(_fileName, text) {
 				generated++;
-				return createCode(text);
+				// the text without the last character
+				return {
+					embeddedCodes: [{
+						id: 'inner',
+						languageId: 'inner',
+						text: text.slice(0, -1),
+						mappings: [createSegment(0, 0, text.length - 1)],
+					}],
+				};
 			},
 		};
 		const servicePlugin: LanguageServicePlugin = {
@@ -102,10 +95,6 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		const uri = URI.parse('file:///a.vfile');
 		const languagePlugin: LanguagePlugin = {
 			createVirtualCode: () => ({
-				id: 'root',
-				languageId: 'vfile',
-				text,
-				mappings: [],
 				embeddedCodes: [{
 					id: 'inner',
 					languageId: 'inner',
@@ -118,7 +107,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			capabilities: { documentFormattingProvider: true },
 			create: () => ({
 				provideDocumentFormattingEdits: document =>
-					edits.map(([start, end, newText]) => ({
+					document.languageId === 'root' ? undefined : edits.map(([start, end, newText]) => ({
 						range: { start: document.positionAt(start), end: document.positionAt(end) },
 						newText,
 					})),
@@ -161,15 +150,15 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		// what each formatter is asked for in `text`, in which `{ b }` is a code with the text of the file
 		const getFormatted = async (start: number, end: number) => {
 			const uri = URI.parse('file:///a.vfile');
-			const copy = (id: string, start: number, end: number, embeddedCodes?: VirtualCode[]): VirtualCode => ({
-				id,
-				languageId: id,
-				text: text.slice(start, end).padStart(end).padEnd(text.length),
-				mappings: [createSegment(start, start, end - start)],
-				embeddedCodes,
-			});
 			const languagePlugin: LanguagePlugin = {
-				createVirtualCode: () => copy('html', 0, text.length, [copy('expression', 4, 7)]),
+				createVirtualCode: () => ({
+					embeddedCodes: [{
+						id: 'expression',
+						languageId: 'expression',
+						text: text.slice(4, 7).padStart(7).padEnd(text.length),
+						mappings: [createSegment(4, 4, 3)],
+					}],
+				}),
 			};
 			const formatted: string[] = [];
 			const service = createService(uri, text, languagePlugin, {
@@ -192,11 +181,11 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		};
 
 		it.each<[title: string, start: number, end: number, formatted: string[]]>([
-			['the file', 0, text.length, ['expression', 'html']],
-			['the braces', 3, 8, ['expression', 'html']],
+			['the file', 0, text.length, ['expression', 'root']],
+			['the braces', 3, 8, ['expression', 'root']],
 			['the expression', 4, 7, ['expression']],
 			['the name in it', 5, 6, ['expression']],
-			['a tag', 0, 3, ['html']],
+			['a tag', 0, 3, ['root']],
 		])(
 			'is formatted with the code around it where that has text of its own: %s',
 			async (_title, start, end, formatted) => {
@@ -206,7 +195,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 	});
 
 	describe('codes in codes, `<a>{ code }</a>`', () => {
-		// each `<a>` holds a code `a`, which is generated between braces; of a code `x`, only the first character is formatted
+		// each `<a>` holds a code `a`, which is generated between braces; of a code `x`, only the first character is formatted, and each one of a code `s` is mapped on its own
 		const createCodes = (text: string, start: number, end: number): VirtualCode[] =>
 			[...text.slice(start, end).matchAll(/<(\w)>(.*?)(?:<\/\1>|$)/gs)].map(({ index, 1: id, 2: content }) => {
 				const originalStart = start + index + `<${id}>`.length;
@@ -219,26 +208,19 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 							createSegment(originalStart, 1, 1),
 							createSegment(originalStart + 1, 2, content.length - 1, SpanMapFeature.Hover),
 						]
+						: id === 's'
+						? [...content].map((_, i) => createSegment(originalStart + i, i + 1, 1))
 						: [createSegment(originalStart, 1, content.length)],
 					embeddedCodes: createCodes(text, originalStart, originalStart + content.length),
 				};
 			});
 
 		// `[` and `]` are the ends of a range, `|` is a position
-		const setup = (marked: string, servicePlugin: LanguageServicePlugin, segmentLength = Infinity) => {
+		const setup = (marked: string, servicePlugin: LanguageServicePlugin) => {
 			const uri = URI.parse('file:///a.vfile');
 			const text = marked.replace(/[[\]|]/g, '');
 			const languagePlugin: LanguagePlugin = {
-				createVirtualCode: () => ({
-					id: 'root',
-					languageId: 'root',
-					text,
-					mappings: Array.from({ length: Math.ceil(text.length / segmentLength) || 1 }, (_, i) => {
-						const start = i && i * segmentLength;
-						return createSegment(start, start, Math.min(segmentLength, text.length - start));
-					}),
-					embeddedCodes: createCodes(text, 0, text.length),
-				}),
+				createVirtualCode: () => ({ embeddedCodes: createCodes(text, 0, text.length) }),
 			};
 			const service = createService(uri, text, languagePlugin, servicePlugin);
 			const document = TextDocument.create(uri.toString(), 'vfile', 0, text);
@@ -330,7 +312,6 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			const format = async (
 				marked: string,
 				formatters: Record<string, (text: string, indentLevel: number) => string>,
-				segmentLength?: number,
 			) => {
 				const { document, edits } = setup(marked, {
 					capabilities: { documentFormattingProvider: true },
@@ -338,10 +319,10 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 						provideDocumentFormattingEdits: (document, _range, _options, codeOptions) =>
 							formatters[document.languageId] && [{
 								range: { start: document.positionAt(0), end: document.positionAt(document.getText().length) },
-								newText: formatters[document.languageId](document.getText(), codeOptions!.initialIndentLevel),
+								newText: formatters[document.languageId](document.getText(), codeOptions?.initialIndentLevel ?? 0),
 							}],
 					}),
-				}, segmentLength);
+				});
 				return TextDocument.applyEdits(document, await edits ?? []);
 			};
 			const oneBlank = (text: string) => text.replace(/ +/g, ' ');
@@ -416,12 +397,13 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 
 			it('takes segments that follow each other for one', async () => {
 				const texts: string[] = [];
-				const root = (text: string) => {
+				const s = (text: string) => {
 					texts.push(readable(text));
 					return text.replace(/\s*(<\/?a>)\s*/g, ' $1 ');
 				};
-				expect(await format('b;  <a>\n\nc;\n</a>  d;', { root, a: () => '{ c; }' }, 1)).toBe('b; <a> c; </a> d;');
-				expect(texts).toEqual(['b;  <a>\n\n··\n</a>  d;']);
+				expect(await format('<s>b;  <a>\n\nc;\n</a>  d;</s>', { s, a: () => '{ c; }' }))
+					.toBe('<s>b; <a> c; </a> d;</s>');
+				expect(texts).toEqual(['{b;  <a>\n\n··\n</a>  d;}']);
 			});
 
 			it('makes no change of a formatter that moves the code in its text', async () => {
@@ -474,9 +456,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			['by one code', [code('one', `${text};${text}`, map([0, 4]))], ['a=1;a=1']],
 		])('is formatted once: %s', async (_title, embeddedCodes, formatted) => {
 			const uri = URI.parse('file:///a.vfile');
-			const languagePlugin: LanguagePlugin = {
-				createVirtualCode: () => ({ id: 'root', languageId: 'root', text, mappings: [], embeddedCodes }),
-			};
+			const languagePlugin: LanguagePlugin = { createVirtualCode: () => ({ embeddedCodes }) };
 			const texts: string[] = [];
 			const service = createService(uri, text, languagePlugin, {
 				capabilities: { documentFormattingProvider: true },
@@ -517,13 +497,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 						text: code,
 						mappings: [createSegment(index, 0, code.length)],
 					}));
-					return {
-						id: 'root',
-						languageId: 'root',
-						text,
-						mappings: [],
-						embeddedCodes: reverse ? embeddedCodes.reverse() : embeddedCodes,
-					};
+					return { embeddedCodes: reverse ? embeddedCodes.reverse() : embeddedCodes };
 				},
 			};
 			const service = createService(uri, text, languagePlugin, {
@@ -591,15 +565,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 	describe('its answer', () => {
 		const getEdits = async (text: string, newText: string) => {
 			const uri = URI.parse('file:///a.vfile');
-			const languagePlugin: LanguagePlugin = {
-				createVirtualCode: () => ({
-					id: 'root',
-					languageId: 'root',
-					text,
-					mappings: [createSegment(0, 0, text.length)],
-				}),
-			};
-			const service = createService(uri, text, languagePlugin, {
+			const service = createService(uri, text, { createVirtualCode: () => ({ embeddedCodes: [] }) }, {
 				capabilities: { documentFormattingProvider: true },
 				create: () => ({
 					provideDocumentFormattingEdits: document => [{

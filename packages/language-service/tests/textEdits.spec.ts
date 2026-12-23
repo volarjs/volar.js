@@ -48,22 +48,27 @@ function createService(
 	});
 	const languagePlugin: LanguagePlugin = {
 		createVirtualCode: () => ({
-			id: 'root',
-			languageId: 'generated',
-			text: generated,
-			mappings: [
-				segment('first', 'first', SpanMapKind.Verbatim, features),
-				segment('second', 'second', SpanMapKind.Verbatim, features & SpanMapFeature.LinkedEditing),
-				segment('Third', 'third', SpanMapKind.Atom, SpanMapFeature.All),
-			],
+			embeddedCodes: [{
+				id: 'code',
+				languageId: 'generated',
+				text: generated,
+				mappings: [
+					segment('first', 'first', SpanMapKind.Verbatim, features),
+					segment('second', 'second', SpanMapKind.Verbatim, features & SpanMapFeature.LinkedEditing),
+					segment('Third', 'third', SpanMapKind.Atom, SpanMapFeature.All),
+				],
+			}],
 		}),
 	};
 	const host = createHost(languagePlugin);
 	host.set(uri, source);
-	return createLanguageService(host, [{
+	const service = createLanguageService(host, [{
 		capabilities,
-		create: context => create(context.encodeEmbeddedDocumentUri(uri, 'root').toString()),
+		create: context => create(context.encodeEmbeddedDocumentUri(uri, 'code').toString()),
 	}], { workspaceFolders: [] });
+	// the plugin is about the generated code only
+	service.context.disabledEmbeddedDocumentUris.add(uri.toString());
+	return service;
 }
 
 describe('an edit goes to the source through a segment with the same text, whatever its features are', () => {

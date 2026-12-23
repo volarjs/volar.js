@@ -1,4 +1,4 @@
-import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
+import { type LanguagePlugin, SpanMapKind } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
@@ -6,37 +6,23 @@ import { createLanguageService } from '../index';
 import { transformWorkspaceEdit } from '../lib/utils/transform';
 import { createHost } from './host';
 
-const features = (1 << 20) - 1;
-
-// The embedded code appends a line that has no source mapping.
-function createVirtualCode(text: string): VirtualCode {
-	const mappings: SpanMapSegment[] = [
-		{
-			virtualStart: 0,
-			virtualEnd: text.length,
-			originalStart: 0,
-			originalEnd: text.length,
-			kind: SpanMapKind.Verbatim,
-			features,
-		},
-	];
-	return {
-		id: 'root',
-		languageId: 'test',
-		text: text,
-		mappings,
+const uri = URI.parse('file:///a.test');
+const languagePlugin: LanguagePlugin = {
+	// The embedded code appends a line that has no source mapping.
+	createVirtualCode: (_fileName, text) => ({
 		embeddedCodes: [{
 			id: 'inner',
 			languageId: 'inner',
 			text: text + '\ngenerated',
-			mappings,
+			mappings: [{
+				virtualStart: 0,
+				virtualEnd: text.length,
+				originalStart: 0,
+				originalEnd: text.length,
+				kind: SpanMapKind.Verbatim,
+			}],
 		}],
-	};
-}
-
-const uri = URI.parse('file:///a.test');
-const languagePlugin: LanguagePlugin = {
-	createVirtualCode: (_fileName, text) => createVirtualCode(text),
+	}),
 };
 const host = createHost(languagePlugin);
 host.set(uri, 'source');

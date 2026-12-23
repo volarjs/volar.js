@@ -1,4 +1,4 @@
-import type { LanguagePlugin, Mapper, VirtualCode } from '@volar/language-core';
+import type { GeneratedCode, LanguagePlugin, Mapper, VirtualCode } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
@@ -64,33 +64,37 @@ export interface SourceScript {
 	readonly document: TextDocument;
 	readonly generated?: {
 		readonly languagePlugin: LanguagePlugin;
-		readonly root: VirtualCode;
-		/** The documents of `root` and all codes in it by the ID of the code, each behind those embedded in it. */
-		readonly embeddedDocuments: ReadonlyMap<string, EmbeddedDocument>;
+		readonly root: GeneratedCode;
 	};
+	/**
+	 * What the service plugins are asked about: all codes that are generated, by the ID of the code and each behind those embedded
+	 * in it, and at the end the file itself, by `undefined`.
+	 */
+	readonly documents: ReadonlyMap<string | undefined, EmbeddedDocument>;
 }
 
-/** A document that is generated from another one, `source`, and the map between the two. */
+/** A document that is generated from another one, `source`, or is that one, and the map between the two. */
 export interface MappedDocument {
 	readonly source: TextDocument;
 	readonly document: TextDocument;
 	readonly map: Mapper;
 }
 
-/** The document of a code that a language plugin generated from a script. */
+/** A document of a script that the service plugins are asked about. */
 export interface EmbeddedDocument extends MappedDocument {
 	readonly script: SourceScript;
-	readonly code: VirtualCode;
+	/** The code that a language plugin generated from the script; none if this is the file itself. */
+	readonly code: VirtualCode | undefined;
 }
 
 export interface LanguageServiceContext {
 	/** The version that the document `uri` of the host has now. A request reads it once, so an edit does not change it for that. */
 	getScript(uri: URI): SourceScript | undefined;
 	/**
-	 * What belongs to a generated document. For the `TextDocument` that a service plugin was given, it has the code that this
-	 * document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version now.
-	 * Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI
-	 * of one that it was given.
+	 * What belongs to a document that the service plugins are asked about. For the `TextDocument` that a plugin was given, it has the
+	 * code that this document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version
+	 * now. Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI of one that it was
+	 * given.
 	 */
 	getEmbeddedDocument(document: Pick<TextDocument, 'uri' | 'getText'> | URI): EmbeddedDocument | undefined;
 	getLanguageService(): LanguageService;
@@ -100,7 +104,7 @@ export interface LanguageServiceContext {
 		...args: Provide[K] extends (...args: any) => any ? Parameters<Provide[K]> : never
 	): ReturnType<Provide[K] extends (...args: any) => any ? Provide[K] : never> | undefined;
 	plugins: [LanguageServicePlugin, LanguageServicePluginInstance][];
-	/** The URIs of the generated documents that no service plugin is asked about. */
+	/** The URIs of the documents that no service plugin is asked about. */
 	disabledEmbeddedDocumentUris: Set<string>;
 	disabledServicePlugins: WeakSet<LanguageServicePluginInstance>;
 	decodeEmbeddedDocumentUri(maybeEmbeddedUri: URI): [
@@ -264,6 +268,7 @@ export interface LanguageServicePluginInstance<P = any> {
 		document: TextDocument,
 		range: vscode.Range,
 		options: vscode.FormattingOptions,
+		/** None if `document` is the file itself. */
 		embeddedCodeContext: EmbeddedCodeFormattingOptions | undefined,
 		token: vscode.CancellationToken,
 	): NullableProviderResult<vscode.TextEdit[]>;
@@ -272,6 +277,7 @@ export interface LanguageServicePluginInstance<P = any> {
 		position: vscode.Position,
 		key: string,
 		options: vscode.FormattingOptions,
+		/** None if `document` is the file itself. */
 		embeddedCodeContext: EmbeddedCodeFormattingOptions | undefined,
 		token: vscode.CancellationToken,
 	): NullableProviderResult<vscode.TextEdit[]>;

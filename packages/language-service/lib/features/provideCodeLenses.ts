@@ -71,9 +71,6 @@ export function register(context: LanguageServiceContext) {
 				return codeLens;
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return data
 					.map(codeLens => {
 						const range = getSourceRange(docs, codeLens.range, SpanMapFeature.CodeLens);

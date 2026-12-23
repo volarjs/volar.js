@@ -1,4 +1,4 @@
-import { type LanguagePlugin, SpanMapKind, type SpanMapSegment, type VirtualCode } from '@volar/language-core';
+import { type LanguagePlugin, SpanMapKind, type SpanMapSegment } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import { URI } from 'vscode-uri';
 import { createLanguageService, type LanguageServicePlugin } from '../index';
@@ -8,25 +8,19 @@ const features = (1 << 20) - 1;
 
 function createLanguagePlugin(regions: [id: string, start: number, end: number][]): LanguagePlugin {
 	return {
-		createVirtualCode: (_fileName, text): VirtualCode => {
-			return {
-				id: 'root',
-				languageId: 'test',
-				text,
-				mappings: [],
-				embeddedCodes: regions.map(([id, start, end]) => {
-					const mappings: SpanMapSegment[] = [{
-						virtualStart: 0,
-						virtualEnd: end - start,
-						originalStart: start,
-						originalEnd: end,
-						kind: SpanMapKind.Verbatim,
-						features,
-					}];
-					return { id, languageId: 'inner', text: text.slice(start, end), mappings };
-				}),
-			};
-		},
+		createVirtualCode: (_fileName, text) => ({
+			embeddedCodes: regions.map(([id, start, end]) => {
+				const mappings: SpanMapSegment[] = [{
+					virtualStart: 0,
+					virtualEnd: end - start,
+					originalStart: start,
+					originalEnd: end,
+					kind: SpanMapKind.Verbatim,
+					features,
+				}];
+				return { id, languageId: 'inner', text: text.slice(start, end), mappings };
+			}),
+		}),
 	};
 }
 
@@ -147,11 +141,12 @@ describe(`Test provideCodeActions()`, () => {
 
 	it(`keeps the order in which the plugins gave the actions`, async () => {
 		const uri = URI.parse('file:///a.test');
+		const edit = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: 'a' };
 		const createServicePlugin = (titles: string[]): LanguageServicePlugin => ({
 			capabilities: { codeActionProvider: {} },
 			create: () => ({
 				provideCodeActions: document =>
-					titles.map(title => ({ title, edit: { changes: { [document.uri]: [] } }, kind: 'quickfix' })),
+					titles.map(title => ({ title, edit: { changes: { [document.uri]: [edit] } }, kind: 'quickfix' })),
 			}),
 		});
 		const host = createHost();

@@ -20,17 +20,19 @@ async function select(
 	const cursors = marked.split('|').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('').length);
 	const languagePlugin: LanguagePlugin = {
 		createVirtualCode: () => ({
-			id: 'root',
-			languageId: 'generated',
-			text: generated,
-			mappings: segments.map(([virtualStart, originalStart, length, originalLength]): SpanMapSegment => ({
-				virtualStart,
-				virtualEnd: virtualStart + length,
-				originalStart,
-				originalEnd: originalStart + (originalLength ?? length),
-				kind: originalLength === undefined ? SpanMapKind.Verbatim : SpanMapKind.Atom,
-				features: SpanMapFeature.All,
-			})),
+			embeddedCodes: [{
+				id: 'code',
+				languageId: 'generated',
+				text: generated,
+				mappings: segments.map(([virtualStart, originalStart, length, originalLength]): SpanMapSegment => ({
+					virtualStart,
+					virtualEnd: virtualStart + length,
+					originalStart,
+					originalEnd: originalStart + (originalLength ?? length),
+					kind: originalLength === undefined ? SpanMapKind.Verbatim : SpanMapKind.Atom,
+					features: SpanMapFeature.All,
+				})),
+			}],
 		}),
 	};
 	const servicePlugins = answers.map((answer): LanguageServicePlugin => ({
@@ -51,6 +53,8 @@ async function select(
 	const host = createHost(languagePlugin);
 	host.set(uri, source);
 	const service = createLanguageService(host, servicePlugins, { workspaceFolders: [] });
+	// the plugins are about the generated code only
+	service.context.disabledEmbeddedDocumentUris.add(uri.toString());
 	const result = await service.getSelectionRanges(uri, cursors.map(cursor => sourceDocument.positionAt(cursor)));
 	return result?.map(first => {
 		const texts: string[] = [];

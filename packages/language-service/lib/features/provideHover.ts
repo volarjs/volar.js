@@ -14,7 +14,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.hoverProvider,
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.Hover),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
@@ -23,10 +22,7 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideHover?.(document, position, token);
 			},
 			(item, docs) => {
-				if (!docs || !item.range) {
-					return item;
-				}
-				item.range = getSourceRange(docs, item.range, SpanMapFeature.Hover);
+				item.range &&= getSourceRange(docs, item.range, SpanMapFeature.Hover);
 				return item;
 			},
 			(hovers): vscode.Hover => ({

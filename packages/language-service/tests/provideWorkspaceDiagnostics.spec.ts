@@ -15,11 +15,7 @@ function rangeOf(text: string, name: string): vscode.Range {
 }
 
 const languagePlugin: LanguagePlugin = {
-	createVirtualCode: (_fileName, text) => ({
-		id: 'root',
-		languageId: 'test',
-		text,
-		mappings: [],
+	createVirtualCode: () => ({
 		embeddedCodes: ['first', 'second'].map(name => ({
 			id: name,
 			languageId: 'embedded',

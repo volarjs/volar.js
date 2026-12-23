@@ -193,15 +193,17 @@ async function getAsked(name: FeatureFunction, plugins: Record<string, Capabilit
 	const asked: string[] = [];
 	const host = createHost({
 		createVirtualCode: (_fileName, text) => ({
-			id: 'root',
-			languageId: 'test',
-			text,
-			mappings: [{
-				virtualStart: 0,
-				virtualEnd: text.length,
-				originalStart: 0,
-				originalEnd: text.length,
-				kind: SpanMapKind.Verbatim,
+			embeddedCodes: [{
+				id: 'code',
+				languageId: 'generated',
+				text,
+				mappings: [{
+					virtualStart: 0,
+					virtualEnd: text.length,
+					originalStart: 0,
+					originalEnd: text.length,
+					kind: SpanMapKind.Verbatim,
+				}],
 			}],
 		}),
 	});
@@ -226,6 +228,8 @@ async function getAsked(name: FeatureFunction, plugins: Record<string, Capabilit
 		})),
 		{ workspaceFolders: [] },
 	);
+	// once is enough
+	service.context.disabledEmbeddedDocumentUris.add(uri.toString());
 	await features[name][1](service);
 	return asked;
 }

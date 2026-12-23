@@ -70,7 +70,7 @@ export function register(
 		response?: (result: vscode.Diagnostic[]) => void,
 		token = NoneCancellationToken,
 	) => {
-		const document = (context.getEmbeddedDocument(uri) ?? context.getScript(uri))?.document;
+		const document = context.getEmbeddedDocument(uri)?.document;
 		if (!document) {
 			return [];
 		}
@@ -177,9 +177,9 @@ export function register(
 
 					return errors;
 				},
-				(errors, map) => {
+				(errors, docs) => {
 					return errors
-						.map(error => transformDiagnostic(context, error, map))
+						.map(error => transformDiagnostic(context, error, docs))
 						.filter(error => !!error);
 				},
 				arr => dedupe.withDiagnostics(arr.flat()),

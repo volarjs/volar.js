@@ -1,4 +1,4 @@
-import { SpanMapKind, type VirtualCode } from '@volar/language-core';
+import { SpanMapKind } from '@volar/language-core';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
@@ -185,19 +185,6 @@ describe(`provideCompletionItems`, () => {
 describe(`an additional plugin beside an embedded document`, () => {
 	/** The labels at a place in `<a b>`, where TypeScript has `typescript` and the file has `div` and the additional `app-badge`. */
 	async function complete(typescript: string[]) {
-		const codeOf = (languageId: string, text: string, embeddedCodes: VirtualCode[]): VirtualCode => ({
-			id: languageId,
-			languageId,
-			text,
-			mappings: [{
-				virtualStart: 0,
-				virtualEnd: text.length,
-				originalStart: 0,
-				originalEnd: text.length,
-				kind: SpanMapKind.Verbatim,
-			}],
-			embeddedCodes,
-		});
 		const pluginOf = (languageId: string, labels: string[], isAdditionalCompletion = false) => ({
 			capabilities: { completionProvider: {} },
 			create: (): LanguageServicePluginInstance => ({
@@ -206,12 +193,25 @@ describe(`an additional plugin beside an embedded document`, () => {
 			}),
 		});
 		const host = createHost({
-			createVirtualCode: (_fileName, text) => codeOf('root', text, [codeOf('typescript', text, [])]),
+			createVirtualCode: (_fileName, text) => ({
+				embeddedCodes: [{
+					id: 'typescript',
+					languageId: 'typescript',
+					text,
+					mappings: [{
+						virtualStart: 0,
+						virtualEnd: text.length,
+						originalStart: 0,
+						originalEnd: text.length,
+						kind: SpanMapKind.Verbatim,
+					}],
+				}],
+			}),
 		});
 		host.set(uri, '<a b>');
 		const { items } = await createLanguageService(
 			host,
-			[pluginOf('typescript', typescript), pluginOf('root', ['div']), pluginOf('root', ['app-badge'], true)],
+			[pluginOf('typescript', typescript), pluginOf('test', ['div']), pluginOf('test', ['app-badge'], true)],
 			{ workspaceFolders: [] },
 		).getCompletionItems(uri, { line: 0, character: 4 });
 		return items.map(item => item.label);

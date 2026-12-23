@@ -1,10 +1,4 @@
-import {
-	type LanguagePlugin,
-	SpanMapFeature,
-	SpanMapKind,
-	type SpanMapSegment,
-	type VirtualCode,
-} from '@volar/language-core';
+import { type LanguagePlugin, SpanMapFeature, SpanMapKind, type SpanMapSegment } from '@volar/language-core';
 import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
@@ -14,30 +8,23 @@ import { createHost } from './host';
 
 const uri = URI.parse('file:///a.test');
 
-/** Two virtual codes with the text of the source, so that one is still to be asked while the other is waited for. */
+/** A virtual code with the text of the source, so that the file is still to be asked while that is waited for. */
 const copyPlugin: LanguagePlugin = {
-	createVirtualCode(_fileName, text) {
-		const mappings = [segment(0, 0, text.length)];
-		return {
-			id: 'root',
-			languageId: 'root',
-			text,
-			mappings,
-			embeddedCodes: [{ id: 'inner', languageId: 'inner', text, mappings }],
-		};
-	},
+	createVirtualCode: (_fileName, text) => ({
+		embeddedCodes: [{ id: 'inner', languageId: 'inner', text, mappings: [segment(0, 0, text.length)] }],
+	}),
 };
 
 /** The words of the source in the reverse order. */
 const reversePlugin: LanguagePlugin = {
-	createVirtualCode(_fileName, source): VirtualCode {
+	createVirtualCode(_fileName, source) {
 		const mappings: SpanMapSegment[] = [];
 		let text = '';
 		for (const { 0: word, index } of [...source.matchAll(/\w+/g)].reverse()) {
 			mappings.push(segment(index, text.length, word.length));
 			text += word + ' ';
 		}
-		return { id: 'root', languageId: 'root', text, mappings };
+		return { embeddedCodes: [{ id: 'reverse', languageId: 'reverse', text, mappings }] };
 	},
 };
 
@@ -76,12 +63,12 @@ it('answers a completion from the text it was asked for when an edit comes while
 		async provideCompletionItems(document) {
 			asked.push(`${document.languageId}: ${document.getText()}`);
 			await edit();
-			return document.languageId === 'root' ? { isIncomplete: false, items: [{ label: 'found' }] } : undefined;
+			return document.languageId === 'test' ? { isIncomplete: false, items: [{ label: 'found' }] } : undefined;
 		},
 	}));
 	const list = await service.getCompletionItems(uri, { line: 0, character: 1 });
 	expect(list.items.map(item => item.label)).toEqual(['found']);
-	expect(asked).toEqual(['inner: aa', 'root: aa']);
+	expect(asked).toEqual(['inner: aa', 'test: aa']);
 });
 
 it('answers the other requests from the text they were asked for when an edit comes while they wait', async () => {
@@ -94,7 +81,7 @@ it('answers the other requests from the text they were asked for when an edit co
 		},
 	}));
 	await service.getFoldingRanges(uri);
-	expect(asked).toEqual(['inner: aa', 'root: aa']);
+	expect(asked).toEqual(['inner: aa', 'test: aa']);
 });
 
 /** The word at a place of a generated document. */
@@ -134,7 +121,7 @@ it('maps an answer back with the code that it was given for when an edit comes w
 it('gives a plugin the code of the document that it is asked about, also if an edit came before it is asked', async () => {
 	const host = createHost(reversePlugin);
 	host.set(uri, 'aa bb');
-	const texts: string[] = [];
+	const texts: (string | undefined)[][] = [];
 	const first: LanguageServicePlugin = {
 		capabilities: { foldingRangeProvider: true },
 		create: () => ({
@@ -150,11 +137,11 @@ it('gives a plugin the code of the document that it is asked about, also if an e
 		create: context => ({
 			provideFoldingRanges(document) {
 				const { code, source, script } = context.getEmbeddedDocument(document)!;
-				texts.push(document.getText(), code.text, source.getText(), script.document.getText());
+				texts.push([document.getText(), code?.text, source.getText(), script.document.getText()]);
 				return [];
 			},
 		}),
 	};
 	await createLanguageService(host, [first, second], { workspaceFolders: [] }).getFoldingRanges(uri);
-	expect(texts).toEqual(['bb aa ', 'bb aa ', 'aa bb', 'aa bb']);
+	expect(texts).toEqual([['bb aa ', 'bb aa ', 'aa bb', 'aa bb'], ['aa bb', undefined, 'aa bb', 'aa bb']]);
 });

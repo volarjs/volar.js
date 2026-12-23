@@ -29,10 +29,7 @@ const mapping: SpanMapSegment = {
 
 const languagePlugin: LanguagePlugin = {
 	createVirtualCode: () => ({
-		id: 'root',
-		languageId: 'generated',
-		text: virtual,
-		mappings: [mapping],
+		embeddedCodes: [{ id: 'code', languageId: 'generated', text: virtual, mappings: [mapping] }],
 	}),
 };
 
@@ -44,14 +41,17 @@ function createService(
 	capabilities: LanguageServicePlugin['capabilities'],
 	instance: (generatedUri: string) => ReturnType<LanguageServicePlugin['create']>,
 ) {
-	return createLanguageService(
+	const service = createLanguageService(
 		host,
 		[{
 			capabilities,
-			create: context => instance(context.encodeEmbeddedDocumentUri(uri, 'root').toString()),
+			create: context => instance(context.encodeEmbeddedDocumentUri(uri, 'code').toString()),
 		}],
 		{ workspaceFolders: [] },
 	);
+	// the plugin is about the generated code only
+	service.context.disabledEmbeddedDocumentUris.add(uri.toString());
+	return service;
 }
 
 it('maps the item and the ranges of a call hierarchy', async () => {
@@ -149,9 +149,9 @@ it.each(
 		const links = await service[request](uri, sourceRange.start) ?? [];
 		return links.map(link => [link.targetUri, link.targetSelectionRange.start]);
 	};
-	expect(await getTargets(encodeEmbeddedDocumentUri(other, 'root'))).toEqual([
+	expect(await getTargets(encodeEmbeddedDocumentUri(other, 'code'))).toEqual([
 		[other.toString(), { line: 0, character: 0 }],
 	]);
-	expect(await getTargets(encodeEmbeddedDocumentUri(uri, 'root'))).toEqual([]);
+	expect(await getTargets(encodeEmbeddedDocumentUri(uri, 'code'))).toEqual([]);
 	expect(await getTargets(encodeEmbeddedDocumentUri(other, 'gone'))).toEqual([]);
 });

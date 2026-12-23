@@ -142,10 +142,7 @@ describe('at the end of a file that ends with an atom', () => {
 	const uri = URI.parse('file:///a.test');
 	const languagePlugin: LanguagePlugin = {
 		createVirtualCode: () => ({
-			id: 'root',
-			languageId: 'generated',
-			text: generated,
-			mappings: segments,
+			embeddedCodes: [{ id: 'code', languageId: 'generated', text: generated, mappings: segments }],
 		}),
 	};
 	const host = createHost(languagePlugin);

@@ -24,11 +24,11 @@ test('invalid mappings fail the requests and the diagnostics of their file with 
 	const start = { line: 0, character: 0 };
 	const invalid = await server.openUntitledDocument('invalid', 'text');
 	await expect(server.sendHoverRequest(invalid.uri, start)).rejects.toThrow(
-		'Invalid mappings of the virtual code "root"',
+		'Invalid mappings of the virtual code "code"',
 	);
 	// push diagnostics run after a 250ms delay
 	await new Promise(resolve => setTimeout(resolve, 600));
-	expect(errors).toEqual([expect.stringContaining('Invalid mappings of the virtual code "root"')]);
+	expect(errors).toEqual([expect.stringContaining('Invalid mappings of the virtual code "code"')]);
 	expect(server.process.exitCode).toBeNull();
 	const valid = await server.openUntitledDocument('valid', 'text');
 	expect(await server.sendHoverRequest(valid.uri, start)).toMatchObject({ contents: { value: 'hover' } });

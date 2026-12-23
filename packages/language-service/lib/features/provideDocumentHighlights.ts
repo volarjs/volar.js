@@ -12,7 +12,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.documentHighlightProvider,
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.DocumentHighlights),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {
@@ -23,9 +22,6 @@ export function register(context: LanguageServiceContext) {
 			(data, docs) =>
 				data
 					.map(highlight => {
-						if (!docs) {
-							return highlight;
-						}
 						const range = getSourceRange(docs, highlight.range, SpanMapFeature.DocumentHighlights);
 						if (range) {
 							return {

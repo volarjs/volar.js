@@ -34,7 +34,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.codeActionProvider,
 			uri,
-			() => ({ range, codeActionContext }),
 			function*(docs) {
 				const _codeActionContext: vscode.CodeActionContext = {
 					diagnostics: transformLocations(

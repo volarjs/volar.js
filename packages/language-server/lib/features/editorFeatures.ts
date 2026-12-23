@@ -1,4 +1,4 @@
-import type { SourceScript, VirtualCode } from '@volar/language-service';
+import type { EmbeddedDocument } from '@volar/language-service';
 import { URI } from 'vscode-uri';
 import {
 	GetServicePluginsRequest,
@@ -20,18 +20,19 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const script = languageService.context.getScript(URI.parse(document.uri));
+			const script = languageService.context.getScript(uri);
 			if (script?.generated) {
-				return prune(script, script.generated.root);
+				return prune(script.documents.get(undefined)!);
 			}
 
-			function prune(script: SourceScript, virtualCode: VirtualCode): GetVirtualFileRequest.VirtualCodeInfo {
-				const { document } = script.generated!.embeddedDocuments.get(virtualCode.id)!;
+			function prune({ script, code, document }: EmbeddedDocument): GetVirtualFileRequest.VirtualCodeInfo {
 				return {
 					fileUri: script.document.uri,
-					virtualCodeId: virtualCode.id,
-					languageId: virtualCode.languageId,
-					embeddedCodes: virtualCode.embeddedCodes?.map(code => prune(script, code)) || [],
+					virtualCodeId: code?.id,
+					languageId: document.languageId,
+					embeddedCodes: (code ?? script.generated!.root).embeddedCodes?.map(({ id }) =>
+						prune(script.documents.get(id)!)
+					) ?? [],
 					version: document.version,
 					disabled: languageService!.context.disabledEmbeddedDocumentUris.has(document.uri),
 				};
@@ -43,10 +44,10 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const embedded = languageService.context.getScript(uri)?.generated?.embeddedDocuments.get(params.virtualCodeId);
+			const embedded = languageService.context.getScript(uri)?.documents.get(params.virtualCodeId);
 			if (embedded) {
 				return {
-					content: embedded.code.text,
+					content: embedded.document.getText(),
 					mappings: embedded.map.segments,
 				};
 			}
@@ -57,7 +58,9 @@ export function register(server: LanguageServerState) {
 			if (!languageService) {
 				return;
 			}
-			const virtualFileUri = languageService.context.encodeEmbeddedDocumentUri(uri, params.virtualCodeId).toString();
+			const virtualFileUri = params.virtualCodeId === undefined
+				? uri.toString()
+				: languageService.context.encodeEmbeddedDocumentUri(uri, params.virtualCodeId).toString();
 			if (params.disabled) {
 				languageService.context.disabledEmbeddedDocumentUris.add(virtualFileUri);
 			}

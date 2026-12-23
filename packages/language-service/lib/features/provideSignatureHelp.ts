@@ -30,7 +30,6 @@ export function register(context: LanguageServiceContext) {
 				return signatureHelpProvider;
 			},
 			uri,
-			() => position,
 			docs => getGeneratedPositions(docs, position, SpanMapFeature.SignatureHelp),
 			(plugin, document, position) => {
 				if (token.isCancellationRequested) {

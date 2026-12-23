@@ -16,7 +16,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.autoInsertionProvider,
 			uri,
-			() => ({ selection, change }),
 			function*(docs) {
 				for (const mappedPosition of getGeneratedPositions(docs, selection, SpanMapFeature.AutoInsert)) {
 					for (const mapped of docs.map.originalToVirtualPositions(change.rangeOffset, SpanMapFeature.All)) {

@@ -11,7 +11,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.inlineValueProvider,
 			uri,
-			() => range,
 			docs => getGeneratedRanges(docs, range, SpanMapFeature.Hover),
 			(plugin, document, range) => {
 				if (token.isCancellationRequested) {
@@ -20,9 +19,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideInlineValues?.(document, range, ivContext, token);
 			},
 			(items, docs) => {
-				if (!docs) {
-					return items;
-				}
 				return items
 					.map(item => {
 						const mappedRange = getSourceRange(docs, item.range, SpanMapFeature.Hover);

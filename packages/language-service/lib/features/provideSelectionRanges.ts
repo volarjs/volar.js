@@ -14,7 +14,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.selectionRangeProvider,
 			uri,
-			() => positions,
 			function*(docs) {
 				const places = positions.map(position => {
 					for (const place of getGeneratedPositions(docs, position, SpanMapFeature.SelectionRanges)) {
@@ -49,9 +48,6 @@ export function register(context: LanguageServiceContext) {
 				return places.map(place => place && selectionRanges[next++]);
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return data.map(selectionRange =>
 					selectionRange && transformSelectionRange(
 						selectionRange,

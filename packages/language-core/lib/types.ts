@@ -24,7 +24,7 @@ export type Mapper = Pick<
  * Generates code from the files of a language, as a content mapper of TypeScript 7.1 does. It keeps no state, and knows nothing of
  * the documents of a host: the host decides which plugin a document is given to.
  */
-export interface LanguagePlugin<K extends VirtualCode = VirtualCode> {
+export interface LanguagePlugin<K extends GeneratedCode = GeneratedCode> {
 	/**
 	 * The code of a file, a pure function of its name and its text.
 	 *
@@ -38,6 +38,16 @@ export interface LanguagePlugin<K extends VirtualCode = VirtualCode> {
 	 * from the result.
 	 */
 	createVirtualCode(fileName: string, text: string, old?: K): K;
+}
+
+/**
+ * What is generated from a file. The file itself is not in here: the service plugins are asked about it too, in the language that
+ * the host has for it. A plugin may keep more in this object, such as the syntax tree of the file.
+ */
+export interface GeneratedCode {
+	readonly embeddedCodes: readonly VirtualCode[];
+	readonly languageId?: never;
+	readonly mappings?: never;
 }
 
 /** A text that is generated from a file, in a language of its own. */

@@ -233,6 +233,6 @@ function findEmbeddedDocument(
 	if (!URI.isUri(document)) {
 		return getEmbeddedDocumentOf(document);
 	}
-	const decoded = decodeEmbeddedDocumentUri(document);
-	return decoded && getScript(decoded[0])?.generated?.embeddedDocuments.get(decoded[1]);
+	const [uri, id] = decodeEmbeddedDocumentUri(document) ?? [document];
+	return getScript(uri)?.documents.get(id);
 }

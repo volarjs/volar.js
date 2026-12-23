@@ -21,9 +21,6 @@ export function register(context: LanguageServiceContext) {
 				return plugin[1].provideFoldingRanges?.(document, token);
 			},
 			(data, docs) => {
-				if (!docs) {
-					return data;
-				}
 				return transformFoldingRanges(
 					data,
 					range => getSourceRange(docs, range, SpanMapFeature.FoldingRanges),

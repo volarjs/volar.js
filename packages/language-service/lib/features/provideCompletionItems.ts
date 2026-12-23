@@ -1,7 +1,6 @@
 import { SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
-import { URI } from 'vscode-uri';
+import type { URI } from 'vscode-uri';
 import type {
 	LanguageServiceContext,
 	LanguageServicePlugin,
@@ -9,14 +8,14 @@ import type {
 	MappedDocument,
 } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getEmbeddedDocuments, getGeneratedPositions, getPlugins, getSourceEditRange } from '../utils/featureWorkers';
+import { getDocuments, getGeneratedPositions, getPlugins, getSourceEditRange } from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
 	uri: string;
 	original: Pick<vscode.CompletionItem, 'additionalTextEdits' | 'textEdit' | 'data'>;
 	pluginIndex: number;
-	embeddedDocumentUri: string | undefined;
+	embeddedDocumentUri: string;
 }
 
 interface State {
@@ -27,7 +26,7 @@ interface State {
 		uri: URI;
 		order: number;
 		results: {
-			embeddedDocumentUri: URI | undefined;
+			embeddedDocumentUri: string;
 			plugin: [LanguageServicePlugin, LanguageServicePluginInstance];
 			list: vscode.CompletionList | undefined | null;
 		}[];
@@ -54,10 +53,8 @@ export function register(context: LanguageServiceContext, state: State) {
 			order: ++state.started,
 			results: [],
 		};
-		const embedded = context.getEmbeddedDocument(uri);
-		const sourceScript = context.getScript(uri);
-		const document = embedded?.document ?? sourceScript?.document;
-		if (!document) {
+		const documents = getDocuments(context, uri);
+		if (!documents.length) {
 			return {
 				isIncomplete: false,
 				items: [],
@@ -77,56 +74,19 @@ export function register(context: LanguageServiceContext, state: State) {
 					continue;
 				}
 
-				if (cacheData.embeddedDocumentUri) {
-					const embedded = context.getEmbeddedDocument(cacheData.embeddedDocumentUri);
-
-					if (!embedded) {
-						continue;
-					}
-
-					for (const mapped of getGeneratedPositions(embedded, position, SpanMapFeature.Completion)) {
-						if (!cacheData.plugin[1].provideCompletionItems) {
-							continue;
-						}
-
-						cacheData.list = await cacheData.plugin[1].provideCompletionItems(
-							embedded.document,
-							mapped,
-							completionContext,
-							token,
-						);
-
-						if (!cacheData.list) {
-							continue;
-						}
-
-						keepDataToResolve(cacheData.list.items, cacheData.plugin, embedded.document.uri);
-
-						cacheData.list = transformCompletionList(
-							cacheData.list,
-							range => getSourceEditRange(embedded, range),
-							embedded.document,
-							context,
-						);
-					}
+				const docs = documents.find(({ document }) => document.uri === cacheData.embeddedDocumentUri);
+				if (!docs) {
+					continue;
 				}
-				else {
-					if (!cacheData.plugin[1].provideCompletionItems) {
-						continue;
-					}
 
-					cacheData.list = await cacheData.plugin[1].provideCompletionItems(
-						document,
-						position,
+				for (const mapped of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
+					const list = await cacheData.plugin[1].provideCompletionItems?.(
+						docs.document,
+						mapped,
 						completionContext,
 						token,
 					);
-
-					if (!cacheData.list) {
-						continue;
-					}
-
-					keepDataToResolve(cacheData.list.items, cacheData.plugin, undefined);
+					cacheData.list = list && toSourceList(list, cacheData.plugin, docs);
 				}
 			}
 		}
@@ -139,11 +99,8 @@ export function register(context: LanguageServiceContext, state: State) {
 					: completionProvider)
 				.sort((a, b) => sortServices(a[1], b[1]));
 
-			const worker = async (
-				document: TextDocument,
-				position: vscode.Position,
-				docs?: MappedDocument,
-			) => {
+			const worker = async (docs: MappedDocument, position: vscode.Position) => {
+				const { document } = docs;
 				for (const plugin of sortedPlugins) {
 					if (token.isCancellationRequested) {
 						break;
@@ -164,7 +121,7 @@ export function register(context: LanguageServiceContext, state: State) {
 						continue;
 					}
 
-					let completionList = await plugin[1].provideCompletionItems(document, position, completionContext, token);
+					const completionList = await plugin[1].provideCompletionItems(document, position, completionContext, token);
 
 					if (!completionList || !completionList.items.length) {
 						continue;
@@ -174,34 +131,18 @@ export function register(context: LanguageServiceContext, state: State) {
 						mainCompletionUri = document.uri;
 					}
 
-					keepDataToResolve(completionList.items, plugin, docs ? document.uri : undefined);
-
-					if (docs) {
-						completionList = transformCompletionList(
-							completionList,
-							range => getSourceEditRange(docs, range),
-							document,
-							context,
-						);
-					}
-
 					currentResult.results.push({
-						embeddedDocumentUri: docs ? URI.parse(document.uri) : undefined,
+						embeddedDocumentUri: document.uri,
 						plugin,
-						list: completionList,
+						list: toSourceList(completionList, plugin, docs),
 					});
 				}
 			};
 
-			if (sourceScript?.generated) {
-				for (const docs of getEmbeddedDocuments(context, sourceScript)) {
-					for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
-						await worker(docs.document, mappedPosition, docs);
-					}
+			for (const docs of documents) {
+				for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.Completion)) {
+					await worker(docs, mappedPosition);
 				}
-			}
-			else {
-				await worker(document, position);
 			}
 		}
 
@@ -211,12 +152,13 @@ export function register(context: LanguageServiceContext, state: State) {
 
 		return combineCompletionList(currentResult.results.map(cacheData => cacheData.list));
 
-		function keepDataToResolve(
-			items: vscode.CompletionItem[],
+		/** The items of `plugin` for the source of `docs`, with what it takes to resolve them. */
+		function toSourceList(
+			list: vscode.CompletionList,
 			plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
-			embeddedDocumentUri: string | undefined,
+			docs: MappedDocument,
 		) {
-			for (const item of items) {
+			for (const item of list.items) {
 				if (plugin[0].capabilities.completionProvider?.resolveProvider) {
 					item.data = {
 						uri: uri.toString(),
@@ -226,13 +168,14 @@ export function register(context: LanguageServiceContext, state: State) {
 							data: item.data,
 						},
 						pluginIndex: context.plugins.indexOf(plugin),
-						embeddedDocumentUri,
+						embeddedDocumentUri: docs.document.uri,
 					} satisfies ServiceCompletionData;
 				}
 				else {
 					delete item.data;
 				}
 			}
+			return transformCompletionList(list, range => getSourceEditRange(docs, range), docs.document, context);
 		}
 
 		function sortServices(a: LanguageServicePluginInstance, b: LanguageServicePluginInstance) {

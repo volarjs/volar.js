@@ -44,9 +44,6 @@ export function register(context: LanguageServiceContext) {
 				return links;
 			},
 			(links, docs) => {
-				if (!docs) {
-					return links;
-				}
 				return links
 					.map(link => {
 						const range = getSourceRange(docs, link.range, SpanMapFeature.DocumentSymbols);

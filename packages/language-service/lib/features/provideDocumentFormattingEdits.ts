@@ -26,13 +26,13 @@ export function register(context: LanguageServiceContext) {
 			position: vscode.Position;
 		} | undefined,
 		token = NoneCancellationToken,
-	) => {
+	): Promise<vscode.TextEdit[] | undefined> => {
 		const sourceScript = context.getScript(uri);
 		if (!sourceScript) {
 			return;
 		}
 
-		const { document } = sourceScript;
+		const { document, documents } = sourceScript;
 
 		// On type, what was typed is formatted: the character in front of the position.
 		range = onTypeParams
@@ -45,11 +45,6 @@ export function register(context: LanguageServiceContext) {
 				end: document.positionAt(document.getText().length),
 			};
 
-		if (!sourceScript.generated) {
-			return await tryFormat(document, undefined, range);
-		}
-
-		const { root, embeddedDocuments } = sourceScript.generated;
 		const text = document.getText();
 		// Formatters write `\n`, and one that has a text without line breaks cannot know better.
 		const isWithCarriageReturns = text.includes('\r\n');
@@ -68,7 +63,7 @@ export function register(context: LanguageServiceContext) {
 		// in. Only the white space at the ends of a code has two, which change it one after the other.
 		const changes = new Set<TextChange>();
 
-		await formatCode(embeddedDocuments.get(root.id)!, [], 0, changes);
+		await formatCode(documents.get(undefined)!, [], 0, changes);
 
 		const edits = sortChanges(changes).flatMap(({ start, end, newText }) =>
 			getTextChanges(text.slice(start, end), newText, start).map(({ start, end, newText }) => ({
@@ -82,8 +77,8 @@ export function register(context: LanguageServiceContext) {
 		async function formatCode(docs: EmbeddedDocument, margins: TextChange[], level: number, changes: Set<TextChange>) {
 			// In the order of the source: a code may start on a line whose indentation is written by the formatter of the one in front.
 			const embeddedCodes = withoutRepeatedText(
-				(docs.code.embeddedCodes ?? [])
-					.map(({ id }) => embeddedDocuments.get(id)!)
+				((docs.code ?? docs.script.generated?.root)?.embeddedCodes ?? [])
+					.map(({ id }) => documents.get(id)!)
 					.filter(({ document }) => !context.disabledEmbeddedDocumentUris.has(document.uri))
 					.sort((a, b) => getSourceStart(a) - getSourceStart(b))
 					.map(docs => getEmbeddedCode(docs, margins))
@@ -212,6 +207,9 @@ export function register(context: LanguageServiceContext) {
 			level: number,
 			changes: Set<TextChange>,
 		) {
+			if (!docs.code) {
+				return;
+			}
 			const changesAround = sortChanges(changes).filter(change => !margins.includes(change));
 			let codeOptions: EmbeddedCodeFormattingOptions = {
 				level,

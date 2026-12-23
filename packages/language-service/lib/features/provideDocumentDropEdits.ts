@@ -17,7 +17,6 @@ export function register(context: LanguageServiceContext) {
 			context,
 			capabilities => capabilities.documentDropEditsProvider,
 			uri,
-			() => position,
 			function*(docs) {
 				for (const mappedPosition of getGeneratedPositions(docs, position, SpanMapFeature.All)) {
 					yield mappedPosition;
