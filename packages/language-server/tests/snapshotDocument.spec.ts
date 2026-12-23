@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SnapshotDocument } from '../lib/utils/snapshotDocument';
 
@@ -133,5 +135,29 @@ describe('SnapshotDocument', () => {
 		expect(snapshotDocument.snapshots.length).toBe(1);
 
 		globalThis.WeakRef = _WeakRef;
+	});
+
+	// As after a reload of the project of an open document: nobody has its snapshot until the next request.
+	it('gives a snapshot again after the last one was collected', async () => {
+		setFlagsFromString('--expose-gc');
+		snapshotDocument.update([{ text: 'Hello' }], 1);
+		const collected = new WeakRef(snapshotDocument.getSnapshot());
+		// a `WeakRef` keeps its target until the job that made it is over
+		await new Promise(resolve => setTimeout(resolve));
+		runInNewContext('gc')();
+		expect(collected.deref()).toBeUndefined();
+
+		const snapshot = snapshotDocument.getSnapshot();
+		expect(snapshot.getText(0, snapshot.getLength())).toBe('Hello');
+		expect(snapshotDocument.getSnapshot()).toBe(snapshot);
+
+		snapshotDocument.update([{
+			range: { start: snapshotDocument.positionAt(5), end: snapshotDocument.positionAt(5) },
+			text: '!',
+		}], 2);
+		expect(snapshotDocument.getSnapshot().getChangeRange(snapshot)).toEqual({
+			span: { start: 5, length: 0 },
+			newLength: 1,
+		});
 	});
 });
