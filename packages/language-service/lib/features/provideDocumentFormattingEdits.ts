@@ -1,18 +1,20 @@
-import {
-	findOverlapCodeRange,
-	forEachEmbeddedCode,
-	isFormattingEnabled,
-	SpanMapFeature,
-	type VirtualCode,
-} from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
-import { TextDocument } from 'vscode-languageserver-textdocument';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import { withText } from '../sourceScript';
-import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext, SourceScript } from '../types';
+import { toDocumentWithText } from '../sourceScript';
+import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getPlugins, getSourceRange, safeCall } from '../utils/featureWorkers';
-import { getTextChanges } from '../utils/textChanges';
+import { getPlugins, safeCall } from '../utils/featureWorkers';
+import {
+	type EmbeddedCode,
+	getEmbeddedCode,
+	getOwnText,
+	placeholder,
+	type TextPart,
+	toSourceChanges,
+	withoutRepeatedText,
+} from '../utils/ownText';
+import { applyChanges, getTextChanges, type TextChange } from '../utils/textChanges';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -44,129 +46,204 @@ export function register(context: LanguageServiceContext) {
 			};
 
 		if (!sourceScript.generated) {
-			return await tryFormat(document, undefined, undefined, range);
+			return await tryFormat(document, undefined, range);
 		}
 
-		// Each level is formatted in the text that the levels before it left, and `start` and `end` are offsets in that text.
+		const { root, embeddedDocuments } = sourceScript.generated;
+		const text = document.getText();
+		// Formatters write `\n`, and one that has a text without line breaks cannot know better.
+		const isWithCarriageReturns = text.includes('\r\n');
 		let start = document.offsetAt(range.start);
 		let end = document.offsetAt(range.end);
-		let tempScript = sourceScript;
-		let current: EmbeddedDocument[] = [];
+		if (!onTypeParams) {
+			// The indentation of the first line is selected with it. A selection of lines ends at the start of the next one.
+			const indent = document.getText({ start: { ...range.start, character: 0 }, end: range.start });
+			start -= indent.trim() ? 0 : indent.length;
+			end -= end < text.length ? /(?:\r?\n)?$/.exec(text.slice(start, end))![0].length : 0;
+		}
 
-		for (
-			let depth = 0;
-			(current = getEmbeddedDocumentsAt(context, tempScript, depth)).length > 0;
-			depth++
-		) {
-			let edits: vscode.TextEdit[] = [];
+		const isSelected = (change: TextChange) => start <= change.start && change.end <= end;
 
+		// All of them are changes of the file as it is: each character has one formatter, that of the innermost code that it is formatted
+		// in. Only the white space at the ends of a code has two, which change it one after the other.
+		const changes = new Set<TextChange>();
+
+		await formatCode(embeddedDocuments.get(root.id)!, [], 0, changes);
+
+		const edits = sortChanges(changes).flatMap(({ start, end, newText }) =>
+			getTextChanges(text.slice(start, end), newText, start).map(({ start, end, newText }) => ({
+				range: { start: document.positionAt(start), end: document.positionAt(end) },
+				newText,
+			}))
+		);
+		return edits.length ? edits : undefined;
+
+		/** Adds the changes of a code and of the codes in it to `changes`, which has those of the text around it. */
+		async function formatCode(docs: EmbeddedDocument, margins: TextChange[], level: number, changes: Set<TextChange>) {
 			// In the order of the source: a code may start on a line whose indentation is written by the formatter of the one in front.
-			for (const docs of current.sort((a, b) => getSourceStart(a) - getSourceStart(b))) {
-				const { code } = docs;
-				const formattedRanges = getFormattedRanges(code, start, end);
-				if (!formattedRanges.length) {
-					continue;
-				}
+			const embeddedCodes = withoutRepeatedText(
+				(docs.code.embeddedCodes ?? [])
+					.map(({ id }) => embeddedDocuments.get(id)!)
+					.filter(({ document }) => !context.disabledEmbeddedDocumentUris.has(document.uri))
+					.sort((a, b) => getSourceStart(a) - getSourceStart(b))
+					.map(docs => getEmbeddedCode(docs, margins))
+					.filter(embedded => !!embedded),
+				embedded => embedded.ranges,
+			);
 
-				const isInsideChild = [...forEachEmbeddedCode(code)].some(child => {
-					if (child === code) {
-						return false;
+			// One that is on one line, and stays on it, needs no indentation. It is formatted first, for the width of the line around it.
+			for (const embedded of embeddedCodes) {
+				if (embedded.isOneLine && !hasLineBreak(embedded.margins)) {
+					const embeddedChanges = new Set<TextChange>();
+					const reset = keepMargins(embedded);
+					await formatCode(embedded.docs, embedded.margins, level + 1, embeddedChanges);
+					if (hasLineBreak([...embeddedChanges, ...embedded.margins])) {
+						reset();
 					}
-					const childRanges = getFormattedRanges(child, start, end);
-					return childRanges.length > 0
-						&& !hasOwnText(tempScript.document.getText(), formattedRanges, childRanges);
-				});
-				if (isInsideChild) {
-					continue;
-				}
-
-				const { document, map } = docs;
-				const embeddedRange = findOverlapCodeRange(start, end, map, SpanMapFeature.Formatting)!;
-				if (!onTypeParams) {
-					// what is generated around the text of the source is formatted with it
-					if (embeddedRange.start === map.segments[0].virtualStart) {
-						embeddedRange.start = 0;
-					}
-					if (embeddedRange.end === map.segments[map.segments.length - 1].virtualEnd) {
-						embeddedRange.end = document.getText().length;
+					else {
+						embedded.changes = sortChanges(embeddedChanges);
 					}
 				}
-
-				const embeddedEdits = await tryFormat(document, docs, {
-					level: depth,
-					initialIndentLevel: getIndentLevel(docs.source, getSourceStart(docs), edits, options),
-				}, {
-					start: document.positionAt(embeddedRange.start),
-					end: document.positionAt(embeddedRange.end),
-				});
-				if (!embeddedEdits) {
-					continue;
-				}
-
-				for (const textEdit of embeddedEdits) {
-					const range = getSourceRange(docs, textEdit.range);
-					// The formatter wrote `newText` for the generated text of the range. Where the source has other text there,
-					// like a part that the generator left out or blanked, the edit would delete it. White space may differ:
-					// that is what a formatter changes.
-					if (
-						range
-						&& withoutWhiteSpace(docs.source.getText(range))
-							=== withoutWhiteSpace(docs.document.getText(textEdit.range))
-					) {
-						edits.push({
-							newText: textEdit.newText,
-							range,
-						});
-					}
-				}
-				edits.sort((a, b) => docs.source.offsetAt(a.range.start) - docs.source.offsetAt(b.range.start));
 			}
-
-			if (edits.length > 0) {
-				({ start, end } = getRangeAfterEdits(tempScript.document, start, end, edits));
-				tempScript = withText(tempScript, TextDocument.applyEdits(tempScript.document, edits));
+			await formatText(docs, margins, embeddedCodes, level, changes);
+			for (const embedded of embeddedCodes) {
+				const [before, after] = embedded.margins;
+				// The lines of a code stay as they are below each other, until its own formatter indents them.
+				const indent = /[\r\n]([ \t]*)$/.exec(text.slice(before.start, before.end));
+				if (indent && !embedded.isOneLine && !margins.includes(before)) {
+					before.newText = before.newText.replace(/([\r\n])[ \t]*$/, `$1${indent[1]}`);
+				}
+				changes.add(before);
+				const isOneLine = embedded.isOneLine && !hasLineBreak(embedded.margins);
+				if (isOneLine && embedded.changes) {
+					embedded.changes.forEach(change => changes.add(change));
+				}
+				else {
+					const reset = keepMargins(embedded);
+					await formatCode(embedded.docs, embedded.margins, level + 1, changes);
+					// The formatter of the text around it has put it on one line, with the blanks that it wants.
+					if (isOneLine && !hasLineBreak(embedded.margins)) {
+						reset();
+					}
+				}
+				changes.add(after);
 			}
 		}
 
-		const newText = tempScript.document.getText();
-		if (newText === document.getText()) {
-			return;
+		function keepMargins({ margins }: EmbeddedCode) {
+			const newTexts = margins.map(({ newText }) => newText);
+			return () => margins.forEach((margin, i) => margin.newText = newTexts[i]);
 		}
 
-		return getTextChanges(document, newText);
+		/** Adds the changes of a code itself. */
+		async function formatText(
+			docs: EmbeddedDocument,
+			margins: TextChange[],
+			embeddedCodes: EmbeddedCode[],
+			level: number,
+			changes: Set<TextChange>,
+		) {
+			const { text: ownText, parts } = getOwnText(docs, margins, embeddedCodes);
+			const range = getSelectedRange(parts, margins);
+			if (!range) {
+				return;
+			}
+			const document = toDocumentWithText(docs, ownText);
+			const edits = await tryFormat(document, await getCodeOptions(docs, margins, level, changes), {
+				start: document.positionAt(range[0]),
+				end: document.positionAt(range[1] ?? ownText.length),
+			});
+			const ownChanges = (edits ?? []).flatMap(({ range, newText }) =>
+				getTextChanges(document.getText(range), newText, document.offsetAt(range.start))
+			);
+			if (isWithCarriageReturns) {
+				ownChanges.forEach(change => change.newText = change.newText.replace(/\r?\n/g, '\r\n'));
+			}
+			const sourceChanges = toSourceChanges(sortChanges(ownChanges), ownText, parts);
+			if ([...sourceChanges.changes, ...sourceChanges.margins].some(({ newText }) => newText.includes(placeholder))) {
+				console.warn(`The formatter of ${document.uri} moves a code that is in it: what it changes is left out.`);
+				return;
+			}
+
+			// Only white space can be left as it is for a part of the changes. Who changes more has to keep to the range by itself.
+			const isWhole = onTypeParams || sourceChanges.changes.some(change =>
+				!isSelected(change)
+				&& withoutWhiteSpace(change.newText) !== withoutWhiteSpace(text.slice(change.start, change.end))
+			);
+			sourceChanges.changes.filter(change => isWhole || isSelected(change)).forEach(change => changes.add(change));
+			for (const { margin, newText } of sourceChanges.margins) {
+				const { start, end } = margin;
+				// Many a formatter leaves out the white space around its text. A line break between two codes is not its own.
+				if (!newText && hasLineBreak([margin]) && margins.includes(margin) && start && end < text.length) {
+					continue;
+				}
+				const oldText = text.slice(start, end);
+				margin.newText = isWhole
+					? newText
+					: applyChanges(oldText, getTextChanges(oldText, newText, start).filter(isSelected), start);
+			}
+		}
+
+		/** The range in the text of a formatter of what is selected in the source, up to its end if that has none. */
+		function getSelectedRange(parts: TextPart[], margins: TextChange[]): [start: number, end?: number] | undefined {
+			const selected = parts.filter(({ source, sourceEnd, margin }) =>
+				(!margin || source < sourceEnd && margins.includes(margin)) && (
+					start === end || source === sourceEnd
+						? start <= sourceEnd && source <= end
+						: start < sourceEnd && source < end
+				)
+			);
+			if (selected.length) {
+				const first = selected[0];
+				const last = selected[selected.length - 1];
+				// what is generated around the text of the source is formatted with it
+				const isStart = !onTypeParams && start <= parts[0].source;
+				const isEnd = !onTypeParams && parts[parts.length - 1].sourceEnd <= end;
+				return [
+					isStart ? 0 : Math.min(first.start + Math.max(start - first.source, 0), first.end),
+					isEnd ? undefined : Math.min(last.start + Math.max(end - last.source, 0), last.end),
+				];
+			}
+		}
+
+		async function getCodeOptions(
+			docs: EmbeddedDocument,
+			margins: TextChange[],
+			level: number,
+			changes: Set<TextChange>,
+		) {
+			const changesAround = sortChanges(changes).filter(change => !margins.includes(change));
+			let codeOptions: EmbeddedCodeFormattingOptions = {
+				level,
+				initialIndentLevel: getIndentLevel(text, getSourceStart(docs), changesAround, options.tabSize || 4),
+			};
+			for (const [, plugin] of getPlugins(context, capabilities => capabilities.documentFormattingProvider)) {
+				codeOptions = await plugin.resolveEmbeddedCodeFormattingOptions?.(docs.script, docs.code, codeOptions, token)
+					?? codeOptions;
+			}
+			return codeOptions;
+		}
 
 		async function tryFormat(
 			document: TextDocument,
-			embedded: EmbeddedDocument | undefined,
 			codeOptions: EmbeddedCodeFormattingOptions | undefined,
 			range: vscode.Range,
 		) {
 			if (context.disabledEmbeddedDocumentUris.has(document.uri)) {
 				return;
 			}
-
-			if (embedded && codeOptions) {
-				const { script, code } = embedded;
-				for (const plugin of getPlugins(context, capabilities => capabilities.documentFormattingProvider)) {
-					codeOptions = await plugin[1].resolveEmbeddedCodeFormattingOptions?.(script, code, codeOptions, token)
-						?? codeOptions;
-				}
-			}
-
 			const plugins = getPlugins(context, capabilities =>
 				onTypeParams
 					? capabilities.documentOnTypeFormattingProvider?.triggerCharacters?.includes(onTypeParams.ch)
 					: capabilities.documentFormattingProvider);
-
-			for (const plugin of plugins) {
+			for (const [{ name }, plugin] of plugins) {
 				if (token.isCancellationRequested) {
 					break;
 				}
-
 				const edits = await safeCall(
 					() =>
 						onTypeParams
-							? plugin[1].provideOnTypeFormattingEdits?.(
+							? plugin.provideOnTypeFormattingEdits?.(
 								document,
 								range.end,
 								onTypeParams.ch,
@@ -174,170 +251,48 @@ export function register(context: LanguageServiceContext) {
 								codeOptions,
 								token,
 							)
-							: plugin[1].provideDocumentFormattingEdits?.(document, range, options, codeOptions, token),
-					`Language service plugin "${plugin[0].name}" failed to format ${document.uri}.`,
+							: plugin.provideDocumentFormattingEdits?.(document, range, options, codeOptions, token),
+					`Language service plugin "${name}" failed to format ${document.uri}.`,
 				);
-
-				if (!edits) {
-					continue;
+				if (edits) {
+					return edits;
 				}
-
-				return edits;
 			}
 		}
 	};
+}
+
+function hasLineBreak(changes: { newText: string }[]) {
+	return changes.some(({ newText }) => /[\r\n]/.test(newText));
 }
 
 function withoutWhiteSpace(text: string) {
 	return text.replace(/\s+/g, '');
 }
 
-function isWhiteSpace(text: string) {
-	return !/\S/.test(text);
-}
-
-function getEmbeddedDocumentsAt(
-	context: LanguageServiceContext,
-	{ generated }: SourceScript,
-	depth: number,
-) {
-	let codes: readonly VirtualCode[] = [generated!.root];
-	while (depth--) {
-		codes = codes
-			.flatMap(code => code.embeddedCodes ?? [])
-			.filter(({ id }) =>
-				!context.disabledEmbeddedDocumentUris.has(generated!.embeddedDocuments.get(id)!.document.uri)
-			);
-	}
-	return codes.map(({ id }) => generated!.embeddedDocuments.get(id)!);
+function sortChanges(changes: Iterable<TextChange>) {
+	return [...changes].sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 function getSourceStart({ map }: EmbeddedDocument) {
 	return map.segments[0]?.originalStart ?? 0;
 }
 
-/** The indentation of the line that `offset` is on after those of `edits` that are in front of it. The edits are in order. */
-function getIndentLevel(
-	document: TextDocument,
-	offset: number,
-	edits: vscode.TextEdit[],
-	options: vscode.FormattingOptions,
-) {
-	const position = document.positionAt(offset);
-	let start = position;
-	let text = '';
-	for (let i = edits.length - 1; i >= 0; i--) {
-		const { range, newText } = edits[i];
-		if (document.offsetAt(range.end) > offset) {
-			continue;
-		}
-		if (range.end.line < start.line) {
-			break;
-		}
-		text = newText + document.getText({ start: range.end, end: start }) + text;
-		start = range.start;
+/** How far the line is indented that `offset` is on after `changes`, which are in order. */
+function getIndentLevel(text: string, offset: number, changes: TextChange[], tabSize: number) {
+	let start = offset;
+	let line = '';
+	let i = changes.length - 1;
+	while (i >= 0 && changes[i].end > offset) {
+		i--;
 	}
-	text = document.getText({ start: { line: start.line, character: 0 }, end: start }) + text;
-	return computeInitialIndent(
-		text + document.getText({ start: position, end: { line: position.line + 1, character: 0 } }),
-		Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r')) + 1,
-		options,
-	);
-}
-
-function computeInitialIndent(content: string, i: number, options: vscode.FormattingOptions) {
-	let nChars = 0;
-	const tabSize = options.tabSize || 4;
-	while (i < content.length) {
-		const ch = content.charAt(i);
-		if (ch === ' ') {
-			nChars++;
-		}
-		else if (ch === '\t') {
-			nChars += tabSize;
-		}
-		else {
-			break;
-		}
-		i++;
+	for (; start && !/[\r\n]/.test(line); i--) {
+		const change = changes[i] ?? { start: 0, end: 0, newText: '' };
+		line = change.newText + text.slice(Math.max(change.end, text.lastIndexOf('\n', start - 1)), start) + line;
+		start = change.start;
 	}
-	return Math.floor(nChars / tabSize);
-}
-
-/**
- * Where the text between `start` and `end` is after `edits`, which do not overlap.
- *
- * What is put or replaced at one of its ends is outside, but all of the document stays all of it. An edit across an end that
- * changes white space only leaves the end at the same character. Another one is in the range as a whole: the place of the end in
- * its text is not known, and what it wrote is still to be formatted by the levels below.
- */
-function getRangeAfterEdits(document: TextDocument, start: number, end: number, edits: vscode.TextEdit[]) {
-	const text = document.getText();
-	const isBlank = isWhiteSpace(text.slice(start, end));
-
-	const getOffset = (offset: number, isStart: boolean) => {
-		const isEndOfText = offset === (isStart ? 0 : text.length);
-		let newOffset = offset;
-		for (const { range, newText } of edits) {
-			const editStart = document.offsetAt(range.start);
-			const editEnd = document.offsetAt(range.end);
-			if (editStart < offset && offset < editEnd) {
-				newOffset += editStart - offset;
-				if (withoutWhiteSpace(newText) !== withoutWhiteSpace(text.slice(editStart, editEnd))) {
-					newOffset += isStart ? 0 : newText.length;
-				}
-				else {
-					const count = withoutWhiteSpace(text.slice(editStart, offset)).length;
-					const characters = [...newText.matchAll(/\S/g)];
-					newOffset += isStart !== isBlank
-						? characters[count]?.index ?? newText.length
-						: count
-						? characters[count - 1].index + 1
-						: 0;
-				}
-			}
-			else if (editStart < offset || editEnd === offset && isStart !== isEndOfText) {
-				newOffset += newText.length - (editEnd - editStart);
-			}
-		}
-		return newOffset;
-	};
-
-	const newStart = getOffset(start, true);
-	return { start: newStart, end: Math.max(newStart, getOffset(end, false)) };
-}
-
-/**
- * The parts of the source between `start` and `end` that the formatter of a code sees, in the order of the source. One without
- * text counts only if there is no text in the range or in that part of the code: a range does not ask a code that it touches.
- */
-function getFormattedRanges({ mappings }: VirtualCode, start: number, end: number) {
-	return mappings
-		.filter(({ features = SpanMapFeature.All, originalStart, originalEnd }) =>
-			isFormattingEnabled(features)
-			&& (start === end || originalStart === originalEnd
-				? start <= originalEnd && originalStart <= end
-				: start < originalEnd && originalStart < end)
-		)
-		.map(({ originalStart, originalEnd }): [number, number] => [
-			Math.max(start, originalStart),
-			Math.min(end, originalEnd),
-		])
-		.sort((a, b) => a[0] - b[0]);
-}
-
-/** Whether a formatter sees text in `ranges` that the one of an embedded code, which sees `embeddedRanges`, does not. */
-function hasOwnText(text: string, ranges: [number, number][], embeddedRanges: [number, number][]) {
-	return ranges.some(([start, end]) => {
-		for (const [embeddedStart, embeddedEnd] of embeddedRanges) {
-			if (embeddedStart >= end) {
-				break;
-			}
-			if (!isWhiteSpace(text.slice(start, embeddedStart))) {
-				return true;
-			}
-			start = Math.max(start, embeddedEnd);
-		}
-		return !isWhiteSpace(text.slice(start, end));
-	});
+	line = line.replace(/^[^]*[\r\n]/, '');
+	// the code may start in the indentation
+	const indent = /^[ \t]*/.exec(line)![0] + (/\S/.test(line) ? '' : /^[ \t]*/.exec(text.slice(offset))![0]);
+	return Math.floor(indent.replace(/\t/g, ' '.repeat(tabSize)).length / tabSize);
 }
