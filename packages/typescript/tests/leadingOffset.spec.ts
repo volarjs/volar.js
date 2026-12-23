@@ -8,20 +8,20 @@ import { createServiceScripts } from '../lib/node/serviceScripts';
 import { toSourceOffset, transformTextSpan } from '../lib/node/transform';
 import { startSession } from './startSession';
 
-// Generates a file as it is, or after a line that has no mapping.
-function createLanguagePlugin(header: string, preventLeadingOffset: boolean): LanguagePlugin {
+const data = { verification: true, completion: true, navigation: true, semantic: true, structure: true, format: true };
+
+// Generates a file as it is, or after a line that has no mapping. `mapsStart` says that the start of the code is that of the file.
+function createLanguagePlugin(header: string, preventLeadingOffset: boolean, mapsStart = false): LanguagePlugin {
 	return {
 		languages: { typescript: ['.ts'] },
 		createVirtualCode: (_fileName, languageId, snapshot) => ({
 			id: 'root',
 			languageId,
 			text: header + snapshot.getText(0, snapshot.getLength()),
-			mappings: [{
-				sourceOffsets: [0],
-				generatedOffsets: [header.length],
-				lengths: [snapshot.getLength()],
-				data: { verification: true, completion: true, navigation: true, semantic: true, structure: true, format: true },
-			}],
+			mappings: [
+				{ sourceOffsets: [0], generatedOffsets: [header.length], lengths: [snapshot.getLength()], data },
+				...mapsStart ? [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [0], data }] : [],
+			],
 		}),
 		typescript: {
 			extraFileExtensions: [],
@@ -49,11 +49,13 @@ describe('an edit at the start of the file', () => {
 	});
 
 	it.each([
-		['with blank text in front of the code', false],
-		['without', true],
-	])('adds the first import, %s', (_title, preventLeadingOffset) => {
+		['with blank text in front of the code', '', false],
+		['without', '', true],
+		['with blank text and code of the plugin', 'declare function macro(): void;\n', false],
+		['with code of the plugin', 'declare function macro(): void;\n', true],
+	])('adds the first import, %s', (_title, header, preventLeadingOffset) => {
 		const { request } = startSession(root, ['*'], () => ({
-			languagePlugins: [createLanguagePlugin('', preventLeadingOffset)],
+			languagePlugins: [createLanguagePlugin(header, preventLeadingOffset, !!header)],
 		}));
 		const file = `${root}/main.ts`;
 		request('configure', { formatOptions: { newLineCharacter: '\n' } });
@@ -80,6 +82,9 @@ describe('an edit at the start of the file', () => {
 		}];
 		expect(fixes.map(({ changes }) => changes)).toEqual([changes]);
 		expect(codeActions?.map(({ changes }) => changes)).toEqual([changes]);
+		// The first character is still in the code of the file.
+		expect(request<ts.server.protocol.SelectionRange[]>('selectionRange', { file, locations: [start] })[0].textSpan)
+			.toEqual({ start, end: { line: 1, offset: 6 } });
 	});
 });
 

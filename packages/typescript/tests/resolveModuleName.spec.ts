@@ -40,7 +40,6 @@ describe('createResolveModuleName', () => {
 	): (ts.ResolvedModuleFull & { originalPath?: string }) | undefined {
 		const resolveModuleName = createResolveModuleName(
 			ts,
-			undefined,
 			ts.sys,
 			[languagePlugin],
 			fileName => fileName.endsWith('.vue') ? '.ts' : undefined,

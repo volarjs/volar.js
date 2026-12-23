@@ -88,6 +88,14 @@ describe.each([
 		expect(changeOnDisk(template, 'type Value = string;')).toContain('projectsUpdatedInBackground');
 		expect(getErrors(index)).toEqual([error]);
 	});
+
+	// tsserver gives no text of it, and throws when the project does not have it.
+	it('takes one of more than 4 MB as missing', () => {
+		fs.writeFileSync(template, 'type Value = number;'.padEnd(4 * 1024 * 1024 + 1));
+		const { request, getErrors } = startSession(root, include, () => ({ languagePlugins: [languagePlugin] }));
+		request('open', { file: index });
+		expect(getErrors(index)).toEqual([`Cannot find name 'Value'.`]);
+	});
 });
 
 it('updates the errors of a file when the one that it is generated from is created', () => {

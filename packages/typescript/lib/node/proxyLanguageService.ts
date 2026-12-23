@@ -9,6 +9,7 @@ import {
 	isCodeActionsEnabled,
 	isCompletionEnabled,
 	isDefinitionEnabled,
+	isDiagnosticsEnabled,
 	isFormattingEnabled,
 	isHighlightEnabled,
 	isHoverEnabled,
@@ -17,6 +18,7 @@ import {
 	isLinkedEditingEnabled,
 	isReferencesEnabled,
 	isRenameEnabled,
+	isSelectionRangesEnabled,
 	isSemanticTokensEnabled,
 	isSignatureHelpEnabled,
 	isTypeDefinitionEnabled,
@@ -73,8 +75,14 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 				switch (p) {
 					case 'getNavigationTree':
 						return getNavigationTree(getServiceScript, target[p]);
+					case 'getNavigationBarItems':
 					case 'getOutliningSpans':
-						return getOutliningSpans(getServiceScript, target[p]);
+					case 'getSyntacticClassifications':
+					case 'getSemanticClassifications':
+						return withhold(getServiceScript, target[p] as FileMethod<unknown[]>, () => []);
+					case 'getRegionSemanticDiagnostics' as any:
+						// What it leaves out is in the errors of the whole file, which tsserver sends next.
+						return withhold(getServiceScript, (target as any)[p], () => undefined);
 					case 'getFormattingEditsForDocument':
 						return getFormattingEditsForDocument(getServiceScript, target[p]);
 					case 'getFormattingEditsForRange':
@@ -87,6 +95,29 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 						return getDocCommentTemplateAtPosition(getServiceScript, target[p]);
 					case 'getJsxClosingTagAtPosition':
 						return getJsxClosingTagAtPosition(getServiceScript, target[p]);
+					case 'isValidBraceCompletionAtPosition':
+						return isValidBraceCompletionAtPosition(getServiceScript, target[p]);
+					case 'getIndentationAtPosition':
+						return getIndentationAtPosition(getServiceScript, target[p]);
+					case 'getSmartSelectionRange':
+						return getSmartSelectionRange(getServiceScript, target[p]);
+					case 'getBraceMatchingAtPosition':
+						return getBraceMatchingAtPosition(getServiceScript, target[p]);
+					case 'getSpanOfEnclosingComment':
+						return getSpanOfEnclosingComment(getServiceScript, target[p]);
+					case 'getNameOrDottedNameSpan':
+						return getNameOrDottedNameSpan(getServiceScript, target[p]);
+					case 'getBreakpointStatementAtPosition':
+						return getBreakpointStatementAtPosition(getServiceScript, target[p]);
+					case 'getTodoComments':
+						return getTodoComments(getServiceScript, target[p]);
+					case 'toggleLineComment':
+					case 'toggleMultilineComment':
+					case 'commentSelection':
+					case 'uncommentSelection':
+						return editComments(getServiceScript, target[p]);
+					case 'toLineColumnOffset':
+						return toLineColumnOffset(getServiceScript, target[p]!);
 					case 'getLinkedEditingRangeAtPosition':
 						return getLinkedEditingRangeAtPosition(getServiceScript, target[p]);
 					case 'prepareCallHierarchy':
@@ -107,6 +138,14 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 						return getApplicableRefactors(getServiceScript, target[p]);
 					case 'getEditsForRefactor':
 						return getEditsForRefactor(getServiceScript, target[p]);
+					case 'getMoveToRefactoringFileSuggestions':
+						return getMoveToRefactoringFileSuggestions(getServiceScript, target[p]);
+					case 'preparePasteEditsForFile':
+						return preparePasteEditsForFile(getServiceScript, target[p]);
+					case 'getPasteEdits':
+						return getPasteEdits(getServiceScript, target[p]);
+					case 'mapCode' as any:
+						return mapCode(getServiceScript, (target as any)[p]);
 					case 'getCombinedCodeFix':
 						return getCombinedCodeFix(getServiceScript, target[p]);
 					case 'getRenameInfo':
@@ -114,7 +153,9 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 					case 'getCodeFixesAtPosition':
 						return getCodeFixesAtPosition(getServiceScript, target[p]);
 					case 'getEncodedSemanticClassifications':
-						return getEncodedSemanticClassifications(getServiceScript, target[p]);
+						return getEncodedClassifications(getServiceScript, target[p]);
+					case 'getEncodedSyntacticClassifications':
+						return getEncodedClassifications(getServiceScript, target[p]);
 					case 'getSyntacticDiagnostics':
 						return getSyntacticDiagnostics(getServiceScript, getPluginDiagnostics, languageService, target[p]);
 					case 'getSemanticDiagnostics':
@@ -135,10 +176,14 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 						return findRenameLocations(getServiceScript, languageService, target[p]);
 					case 'getReferencesAtPosition':
 						return getReferencesAtPosition(getServiceScript, languageService, target[p]);
+					case 'updateIsDefinitionOfReferencedSymbols' as any:
+						return updateIsDefinitionOfReferencedSymbols(getServiceScript, (target as any)[p]);
 					case 'getCompletionsAtPosition':
 						return getCompletionsAtPosition(getServiceScript, target[p]);
 					case 'getCompletionEntryDetails':
 						return getCompletionEntryDetails(getServiceScript, target[p]);
+					case 'getCompletionEntrySymbol':
+						return getCompletionEntrySymbol(getServiceScript, target[p]);
 					case 'provideInlayHints':
 						return provideInlayHints(getServiceScript, target[p]);
 					case 'getFileReferences':
@@ -152,7 +197,8 @@ export function createProxyLanguageService(languageService: ts.LanguageService) 
 			get(target, p, receiver) {
 				if (getProxyMethod) {
 					if (!proxyCache.has(p)) {
-						proxyCache.set(p, getProxyMethod(target, p));
+						// Older versions of TypeScript do not have all of them.
+						proxyCache.set(p, p in target ? getProxyMethod(target, p) : undefined);
 					}
 					const proxyMethod = proxyCache.get(p);
 					if (proxyMethod) {
@@ -188,19 +234,17 @@ function getNavigationTree(
 		}
 	};
 }
-function getOutliningSpans(
+type FileMethod<T> = (fileName: string, ...args: unknown[]) => T;
+
+/** `getAnswer` for a file with generated code: one that says nothing about it. */
+function withhold<T>(
 	getServiceScript: ServiceScriptReader,
-	getOutliningSpans: ts.LanguageService['getOutliningSpans'],
-): ts.LanguageService['getOutliningSpans'] {
-	return filePath => {
+	method: FileMethod<T>,
+	getAnswer: () => T,
+): FileMethod<T> {
+	return (filePath, ...args) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
-		const [serviceScript, targetScript] = getServiceScript(fileName);
-		if (serviceScript || targetScript?.associatedOnly) {
-			return [];
-		}
-		else {
-			return getOutliningSpans(fileName);
-		}
+		return getServiceScript(fileName)[1] ? getAnswer() : method(fileName, ...args);
 	};
 }
 
@@ -337,24 +381,223 @@ function insertionWorker<T>(
 	position: number,
 	worker: (fileName: string, position: number) => T | undefined,
 ): T | undefined {
+	return rangeWorker(
+		getServiceScript,
+		filePath,
+		position,
+		position,
+		isAutoInsertEnabled,
+		(fileName, position) => worker(fileName, position),
+	);
+}
+/**
+ * Asks about a range of a file: that of the generated code, if it has any. There is no answer when the range has no place in
+ * it. `toSourceSpan` maps back what the answer has.
+ */
+function rangeWorker<T>(
+	getServiceScript: ServiceScriptReader,
+	filePath: string,
+	start: number,
+	end: number,
+	filter: (data: CodeInformation) => boolean,
+	worker: (
+		fileName: string,
+		start: number,
+		end: number,
+		toSourceSpan: (span: ts.TextSpan, fallbackToAnyMatch: boolean) => ts.TextSpan | undefined,
+	) => T | undefined,
+): T | undefined {
 	const fileName = filePath.replace(windowsPathReg, '/');
 	const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
 	if (targetScript?.associatedOnly) {
 		return;
 	}
 	if (!serviceScript) {
-		return worker(fileName, position);
+		return worker(fileName, start, end, span => span);
 	}
-	const generatedPosition = toGeneratedOffset(
-		serviceScript,
-		targetScript,
-		sourceScript,
-		position,
-		isAutoInsertEnabled,
+	const range = toGeneratedRange(serviceScript, targetScript, sourceScript, start, end, filter);
+	return range && worker(
+		targetScript.id,
+		...range,
+		(span, fallbackToAnyMatch) =>
+			transformTextSpan(sourceScript, serviceScript, targetScript, span, fallbackToAnyMatch, filter)?.[1],
 	);
-	if (generatedPosition !== undefined) {
-		return worker(targetScript.id, generatedPosition);
-	}
+}
+function isValidBraceCompletionAtPosition(
+	getServiceScript: ServiceScriptReader,
+	isValidBraceCompletionAtPosition: ts.LanguageService['isValidBraceCompletionAtPosition'],
+): ts.LanguageService['isValidBraceCompletionAtPosition'] {
+	return (filePath, position, openingBrace) =>
+		insertionWorker(
+			getServiceScript,
+			filePath,
+			position,
+			(fileName, position) => isValidBraceCompletionAtPosition(fileName, position, openingBrace),
+		) ?? false;
+}
+function getIndentationAtPosition(
+	getServiceScript: ServiceScriptReader,
+	getIndentationAtPosition: ts.LanguageService['getIndentationAtPosition'],
+): ts.LanguageService['getIndentationAtPosition'] {
+	return (filePath, position, options) =>
+		rangeWorker(
+			getServiceScript,
+			filePath,
+			position,
+			position,
+			isFormattingEnabled,
+			(fileName, position) => getIndentationAtPosition(fileName, position, options),
+		) ?? 0;
+}
+function getSmartSelectionRange(
+	getServiceScript: ServiceScriptReader,
+	getSmartSelectionRange: ts.LanguageService['getSmartSelectionRange'],
+): ts.LanguageService['getSmartSelectionRange'] {
+	return (filePath, position) =>
+		rangeWorker(
+			getServiceScript,
+			filePath,
+			position,
+			position,
+			isSelectionRangesEnabled,
+			(fileName, generatedPosition, _end, toSourceSpan) => {
+				// VS Code refuses a range that does not contain the one before it. A mapped one may not.
+				const spans: ts.TextSpan[] = [{ start: position, length: 0 }];
+				let range: ts.SelectionRange | undefined = getSmartSelectionRange(fileName, generatedPosition);
+				for (; range; range = range.parent) {
+					const span = toSourceSpan(range.textSpan, true);
+					const inner = spans[spans.length - 1];
+					if (
+						span && span.length > inner.length && span.start <= inner.start
+						&& span.start + span.length >= inner.start + inner.length
+					) {
+						spans.push(span);
+					}
+				}
+				return spans.slice(1).reduceRight<ts.SelectionRange | undefined>(
+					(parent, textSpan) => ({ textSpan, parent }),
+					undefined,
+				);
+			},
+		) ?? { textSpan: { start: position, length: 0 } };
+}
+function getBraceMatchingAtPosition(
+	getServiceScript: ServiceScriptReader,
+	getBraceMatchingAtPosition: ts.LanguageService['getBraceMatchingAtPosition'],
+): ts.LanguageService['getBraceMatchingAtPosition'] {
+	return (filePath, position) =>
+		rangeWorker(
+			getServiceScript,
+			filePath,
+			position,
+			position,
+			isSelectionRangesEnabled,
+			(fileName, position, _end, toSourceSpan) => {
+				const spans = getBraceMatchingAtPosition(fileName, position).map(span => toSourceSpan(span, false));
+				return spans.every(span => !!span) ? spans : undefined;
+			},
+		) ?? [];
+}
+function getSpanOfEnclosingComment(
+	getServiceScript: ServiceScriptReader,
+	getSpanOfEnclosingComment: ts.LanguageService['getSpanOfEnclosingComment'],
+): ts.LanguageService['getSpanOfEnclosingComment'] {
+	return (filePath, position, onlyMultiLine) =>
+		spanWorker(
+			getServiceScript,
+			filePath,
+			position,
+			position,
+			(fileName, position) => getSpanOfEnclosingComment(fileName, position, onlyMultiLine),
+		);
+}
+function getNameOrDottedNameSpan(
+	getServiceScript: ServiceScriptReader,
+	getNameOrDottedNameSpan: ts.LanguageService['getNameOrDottedNameSpan'],
+): ts.LanguageService['getNameOrDottedNameSpan'] {
+	return (filePath, start, end) => spanWorker(getServiceScript, filePath, start, end, getNameOrDottedNameSpan);
+}
+function getBreakpointStatementAtPosition(
+	getServiceScript: ServiceScriptReader,
+	getBreakpointStatementAtPosition: ts.LanguageService['getBreakpointStatementAtPosition'],
+): ts.LanguageService['getBreakpointStatementAtPosition'] {
+	return (filePath, position) =>
+		spanWorker(getServiceScript, filePath, position, position, getBreakpointStatementAtPosition);
+}
+/** For the span around a position. */
+function spanWorker(
+	getServiceScript: ServiceScriptReader,
+	filePath: string,
+	start: number,
+	end: number,
+	worker: (fileName: string, start: number, end: number) => ts.TextSpan | undefined,
+) {
+	return rangeWorker(
+		getServiceScript,
+		filePath,
+		start,
+		end,
+		isSelectionRangesEnabled,
+		(fileName, start, end, toSourceSpan) => {
+			const span = worker(fileName, start, end);
+			return span && toSourceSpan(span, true);
+		},
+	);
+}
+function getTodoComments(
+	getServiceScript: ServiceScriptReader,
+	getTodoComments: ts.LanguageService['getTodoComments'],
+): ts.LanguageService['getTodoComments'] {
+	return (filePath, descriptors) => {
+		const fileName = filePath.replace(windowsPathReg, '/');
+		const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
+		if (targetScript?.associatedOnly) {
+			return [];
+		}
+		if (!serviceScript) {
+			return getTodoComments(fileName, descriptors);
+		}
+		return getTodoComments(targetScript.id, descriptors)
+			.map(comment => {
+				const span = transformTextSpan(
+					sourceScript,
+					serviceScript,
+					targetScript,
+					{ start: comment.position, length: comment.message.length },
+					false,
+					isDiagnosticsEnabled,
+				)?.[1];
+				return span && { ...comment, position: span.start };
+			})
+			.filter(comment => !!comment);
+	};
+}
+function editComments(
+	getServiceScript: ServiceScriptReader,
+	editComments: (fileName: string, textRange: ts.TextRange) => ts.TextChange[],
+): (fileName: string, textRange: ts.TextRange) => ts.TextChange[] {
+	return (filePath, { pos, end }) =>
+		rangeWorker(getServiceScript, filePath, pos, end, isCodeActionsEnabled, (fileName, pos, end, toSourceSpan) => {
+			const changes = editComments(fileName, { pos, end }).map(({ newText, span }) => {
+				const sourceSpan = toSourceSpan(span, false);
+				return sourceSpan && { newText, span: sourceSpan };
+			});
+			return changes.every(change => !!change) ? changes : undefined;
+		}) ?? [];
+}
+function toLineColumnOffset(
+	getServiceScript: ServiceScriptReader,
+	toLineColumnOffset: NonNullable<ts.LanguageService['toLineColumnOffset']>,
+): NonNullable<ts.LanguageService['toLineColumnOffset']> {
+	return (filePath, position) => {
+		const fileName = filePath.replace(windowsPathReg, '/');
+		const sourceScript = getServiceScript(fileName)[2];
+		if (!sourceScript) {
+			return toLineColumnOffset(fileName, position);
+		}
+		const lines = sourceScript.snapshot.getText(0, position).split(/\r\n|[\r\n\u2028\u2029]/);
+		return { line: lines.length - 1, character: lines[lines.length - 1].length };
+	};
 }
 function getLinkedEditingRangeAtPosition(
 	getServiceScript: ServiceScriptReader,
@@ -867,6 +1110,109 @@ function getEditsForRefactor(
 		}
 	};
 }
+function getMoveToRefactoringFileSuggestions(
+	getServiceScript: ServiceScriptReader,
+	getMoveToRefactoringFileSuggestions: ts.LanguageService['getMoveToRefactoringFileSuggestions'],
+): ts.LanguageService['getMoveToRefactoringFileSuggestions'] {
+	return (filePath, positionOrRange, ...args) => {
+		const [start, end] = typeof positionOrRange === 'number'
+			? [positionOrRange, positionOrRange]
+			: [positionOrRange.pos, positionOrRange.end];
+		return rangeWorker(
+			getServiceScript,
+			filePath,
+			start,
+			end,
+			isCodeActionsEnabled,
+			(fileName, pos, end) =>
+				getMoveToRefactoringFileSuggestions(
+					fileName,
+					typeof positionOrRange === 'number' ? pos : { pos, end },
+					...args,
+				),
+		) ?? { newFileName: '', files: [] };
+	};
+}
+function preparePasteEditsForFile(
+	getServiceScript: ServiceScriptReader,
+	preparePasteEditsForFile: ts.LanguageService['preparePasteEditsForFile'],
+): ts.LanguageService['preparePasteEditsForFile'] {
+	return (filePath, ranges) => {
+		const copied = toGeneratedTextRanges(getServiceScript, filePath, ranges);
+		return !!copied && preparePasteEditsForFile(copied.file, copied.range);
+	};
+}
+function getPasteEdits(
+	getServiceScript: ServiceScriptReader,
+	getPasteEdits: ts.LanguageService['getPasteEdits'],
+): ts.LanguageService['getPasteEdits'] {
+	return (args, formatOptions) => {
+		// TypeScript would put its text of the file with what is pasted into the project, and the plugin generate code from that.
+		if (getServiceScript(args.targetFile.replace(windowsPathReg, '/'))[1]) {
+			return { edits: [] };
+		}
+		const { copiedFrom } = args;
+		const result = getPasteEdits(
+			{
+				...args,
+				// Without the place that it is from, it is taken as text from anywhere.
+				copiedFrom: copiedFrom && toGeneratedTextRanges(getServiceScript, copiedFrom.file, copiedFrom.range),
+			},
+			formatOptions,
+		);
+		return {
+			...result,
+			edits: transformFileTextChanges(getServiceScript, result.edits, false, isCodeActionsEnabled, true) ?? [],
+		};
+	};
+}
+function toGeneratedTextRanges(getServiceScript: ServiceScriptReader, filePath: string, ranges: ts.TextRange[]) {
+	const range: ts.TextRange[] = [];
+	let file = filePath;
+	for (const { pos, end } of ranges) {
+		const generated = rangeWorker(
+			getServiceScript,
+			filePath,
+			pos,
+			end,
+			isCodeActionsEnabled,
+			(fileName, pos, end) => ({ fileName, pos, end }),
+		);
+		if (!generated) {
+			return;
+		}
+		file = generated.fileName;
+		range.push({ pos: generated.pos, end: generated.end });
+	}
+	return { file, range };
+}
+type MapCode = (
+	fileName: string,
+	contents: string[],
+	focusLocations: ts.TextSpan[][] | undefined,
+	...args: unknown[]
+) => readonly ts.FileTextChanges[];
+function mapCode(getServiceScript: ServiceScriptReader, mapCode: MapCode): MapCode {
+	return (filePath, contents, focusLocations, ...args) => {
+		const fileName = filePath.replace(windowsPathReg, '/');
+		const generatedLocations = focusLocations?.map(spans =>
+			spans
+				.map(({ start, length }) =>
+					rangeWorker(
+						getServiceScript,
+						fileName,
+						start,
+						start + length,
+						isCodeActionsEnabled,
+						(_fileName, start, end) => ({ start, length: end - start }),
+					)
+				)
+				.filter(span => !!span)
+		);
+		const changes = mapCode(getServiceScript(fileName)[1]?.id ?? fileName, contents, generatedLocations, ...args);
+		return transformFileTextChanges(getServiceScript, changes, false, isCodeActionsEnabled, true) ?? [];
+	};
+}
 function getCombinedCodeFix(
 	getServiceScript: ServiceScriptReader,
 	getCombinedCodeFix: ts.LanguageService['getCombinedCodeFix'],
@@ -979,11 +1325,11 @@ function getCodeFixesAtPosition(
 		});
 	};
 }
-function getEncodedSemanticClassifications(
+function getEncodedClassifications<T extends unknown[]>(
 	getServiceScript: ServiceScriptReader,
-	getEncodedSemanticClassifications: ts.LanguageService['getEncodedSemanticClassifications'],
-): ts.LanguageService['getEncodedSemanticClassifications'] {
-	return (filePath, span, format) => {
+	getEncodedClassifications: (fileName: string, span: ts.TextSpan, ...args: T) => ts.Classifications,
+): (fileName: string, span: ts.TextSpan, ...args: T) => ts.Classifications {
+	return (filePath, span, ...args) => {
 		const fileName = filePath.replace(windowsPathReg, '/');
 		const [serviceScript, targetScript, sourceScript] = getServiceScript(fileName);
 		if (targetScript?.associatedOnly) {
@@ -1004,7 +1350,7 @@ function getEncodedSemanticClassifications(
 			const mappingOffset = getMappingOffset(serviceScript, targetScript);
 			const start = mapped.start + mappingOffset;
 			const end = mapped.end + mappingOffset;
-			const result = getEncodedSemanticClassifications(targetScript.id, { start, length: end - start }, format);
+			const result = getEncodedClassifications(targetScript.id, { start, length: end - start }, ...args);
 			const spans: number[] = [];
 			for (let i = 0; i < result.spans.length; i += 3) {
 				for (
@@ -1030,7 +1376,7 @@ function getEncodedSemanticClassifications(
 			return result;
 		}
 		else {
-			return getEncodedSemanticClassifications(fileName, span, format);
+			return getEncodedClassifications(fileName, span, ...args);
 		}
 	};
 }
@@ -1299,6 +1645,24 @@ function getReferencesAtPosition(
 		return dedupeDocumentSpans(resolved);
 	};
 }
+/**
+ * Says for the references that several projects found which of them are definitions. It looks at the place that a reference
+ * has: one in a file with generated code, which has the place in the source file by now, stays as its own project gave it.
+ */
+type UpdateIsDefinition = (referencedSymbols: readonly ts.ReferencedSymbol[], knownSymbolSpans: unknown) => boolean;
+function updateIsDefinitionOfReferencedSymbols(
+	getServiceScript: ServiceScriptReader,
+	updateIsDefinition: UpdateIsDefinition,
+): UpdateIsDefinition {
+	return (referencedSymbols, knownSymbolSpans) =>
+		updateIsDefinition(
+			referencedSymbols.map(symbol => ({
+				...symbol,
+				references: symbol.references.filter(({ fileName }) => !getServiceScript(fileName)[1]),
+			})),
+			knownSymbolSpans,
+		);
+}
 function getCompletionsAtPosition(
 	getServiceScript: ServiceScriptReader,
 	getCompletionsAtPosition: ts.LanguageService['getCompletionsAtPosition'],
@@ -1422,6 +1786,20 @@ function getCompletionEntryDetails(
 
 		return details;
 	};
+}
+function getCompletionEntrySymbol(
+	getServiceScript: ServiceScriptReader,
+	getCompletionEntrySymbol: ts.LanguageService['getCompletionEntrySymbol'],
+): ts.LanguageService['getCompletionEntrySymbol'] {
+	return (filePath, position, name, source) =>
+		rangeWorker(
+			getServiceScript,
+			filePath,
+			position,
+			position,
+			isCompletionEnabled,
+			(fileName, position) => getCompletionEntrySymbol(fileName, position, name, source),
+		);
 }
 function provideInlayHints(
 	getServiceScript: ServiceScriptReader,

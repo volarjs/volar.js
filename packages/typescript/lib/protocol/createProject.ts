@@ -171,7 +171,6 @@ export function createLanguageServiceHost(
 		);
 		const resolveModuleName = createResolveModuleName(
 			ts,
-			sys.getFileSize,
 			languageServiceHost,
 			languagePlugins,
 			fileName => getServiceScript(getScript(fileName))?.extension,
