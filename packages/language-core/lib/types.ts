@@ -34,8 +34,9 @@ export interface LanguagePlugin<K extends GeneratedCode = GeneratedCode> {
 	 * The result is never changed after it is returned: another text gives another result.
 	 *
 	 * `old` is a result of this plugin for an earlier text of the same file, if the host kept one. It only saves time: the result
-	 * equals the one without it. The plugin leaves `old` as it is, since a request may still read it, and does not refer to it
-	 * from the result.
+	 * equals the one without it. What others can read of `old` stays as it is, since a request may still read it. State that only
+	 * the plugin reads may move from `old` to the result; the same `old` can be passed again after that. The result does not refer
+	 * to `old`.
 	 */
 	createVirtualCode(fileName: string, text: string, old?: K): K;
 }

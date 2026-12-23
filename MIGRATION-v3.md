@@ -297,8 +297,8 @@ const plugin: LanguagePlugin<MyCode> = {
 - **A request works with one version of a file.** `updateVirtualCode` changed the code that a waiting request still read, so an
   edit during the request gave it places of another text. There is no `updateVirtualCode` now, and `old` takes its place: a
   result for an earlier text of the file, to take parts over from that did not change. It is an optimization only. Return what
-  you would return without it, leave `old` as it is, and do not refer to it from the result. A plugin that does not need it
-  leaves the parameter out.
+  you would return without it, change nothing that others can read of `old`, and do not refer to it from the result. A plugin
+  that does not need it leaves the parameter out.
 - **The first parameter is a file name**, a string with slashes, no longer the script ID. A document that is not a file has a name
   that begins with `^/`, such as `^/untitled/ts-nul-authority/Untitled-1`. `getFileName(uri)` of `@volar/language-service` gives
   the name of a URI.
