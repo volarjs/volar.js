@@ -16,6 +16,7 @@ import { NoneCancellationToken } from '../utils/cancellation';
 import { stringToSnapshot } from '../utils/common';
 import { createEmbeddedDocument } from '../utils/embeddedDocument';
 import { type DocumentsAndMap, getSourceRange, hasEmbeddedDocument } from '../utils/featureWorkers';
+import { getTextChanges } from '../utils/textChanges';
 
 export function register(context: LanguageServiceContext) {
 	return async (
@@ -172,16 +173,7 @@ export function register(context: LanguageServiceContext) {
 			return;
 		}
 
-		const editRange: vscode.Range = {
-			start: originalDocument.positionAt(0),
-			end: originalDocument.positionAt(originalDocument.getText().length),
-		};
-		const textEdit: vscode.TextEdit = {
-			range: editRange,
-			newText: document.getText(),
-		};
-
-		return [textEdit];
+		return getTextChanges(originalDocument, document.getText());
 
 		async function tryFormat(
 			document: TextDocument,
