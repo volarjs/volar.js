@@ -53,11 +53,19 @@ export function toEmbeddedDocument(
 	return embedded;
 }
 
-/**
- * With a document of its own, unless `document` is one with the same text: for a script that the host does not have, as one that a
- * request tries out. The documents of the script that the host has still lead to that one then.
- */
-export function createEmbeddedDocument(
+/** The document of `code` with another text, which a request makes of it. */
+export function toEmbeddedDocumentWithText(
+	context: LanguageServiceContext,
+	script: SourceScript<URI>,
+	code: VirtualCode,
+	text: string,
+): EmbeddedDocument {
+	return text === code.text
+		? toEmbeddedDocument(context, script, code)
+		: createEmbeddedDocument(context, script, code, createDocument(context, script, code, text));
+}
+
+function createEmbeddedDocument(
 	context: LanguageServiceContext,
 	script: SourceScript<URI>,
 	code: VirtualCode,
@@ -76,12 +84,17 @@ export function createEmbeddedDocument(
 	return embedded;
 }
 
-function createDocument(context: LanguageServiceContext, script: SourceScript<URI>, code: VirtualCode) {
+function createDocument(
+	context: LanguageServiceContext,
+	script: SourceScript<URI>,
+	code: VirtualCode,
+	text = code.text,
+) {
 	const uri = context.encodeEmbeddedDocumentUri(script.id, code.id);
 	const { versions } = getContextDocuments(context);
 	const version = versions.get(uri) ?? 0;
 	versions.set(uri, version + 1);
-	return TextDocument.create(uri.toString(), code.languageId, version, code.text);
+	return TextDocument.create(uri.toString(), code.languageId, version, text);
 }
 
 function getContextDocuments(context: LanguageServiceContext) {

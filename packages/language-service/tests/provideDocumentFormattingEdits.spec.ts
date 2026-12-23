@@ -1,5 +1,5 @@
 import type { CodeInformation, CodeMapping, IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { createLanguageService, createSourceScript, type LanguageServicePlugin } from '../index';
@@ -36,24 +36,23 @@ function createCode(snapshot: IScriptSnapshot): VirtualCode {
 }
 
 describe(`Test provideDocumentFormattingEdits()`, () => {
-	it(`generates each formatted text with the document's own file name, from the copy generated before it`, async () => {
+	it(`has one formatter for each character, and formats the codes that the document has`, async () => {
 		const uri = URI.parse('file:///a.vfile');
 		const text = 'let   a   =  1;';
 
-		const generated: { fileName: string; text: string; old: string | undefined }[] = [];
+		let generated = 0;
 		const languagePlugin: LanguagePlugin = {
 			languages: { vfile: ['.vfile'] },
-			createVirtualCode(fileName, _languageId, snapshot, _ctx, old) {
-				const code = createCode(snapshot);
-				generated.push({ fileName, text: code.text, old: old?.text });
-				return code;
+			createVirtualCode(_fileName, _languageId, snapshot) {
+				generated++;
+				return createCode(snapshot);
 			},
 		};
 		const servicePlugin: LanguageServicePlugin = {
 			capabilities: { documentFormattingProvider: true },
 			create() {
 				return {
-					// one space less at each level
+					// one space less at each place
 					provideDocumentFormattingEdits: document => [{
 						range: { start: document.positionAt(0), end: document.positionAt(document.getText().length) },
 						newText: document.getText().replace(/ ( +)/g, '$1'),
@@ -78,14 +77,9 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		);
 
 		expect(TextDocument.applyEdits(TextDocument.create(uri.toString(), 'vfile', 0, text), edits ?? []))
-			.toBe('let a = 1;');
+			.toBe('let  a  = 1;');
 		expect(sourceScript.generated!.root).toBe(root);
-		// The document's own code is not given as the old one: it is that of the document's next version.
-		expect(generated).toEqual([
-			{ fileName: '/a.vfile', text, old: undefined },
-			{ fileName: '/a.vfile', text: 'let  a  = 1;', old: undefined },
-			{ fileName: '/a.vfile', text: 'let a = 1;', old: 'let  a  = 1;' },
-		]);
+		expect(generated).toBe(1);
 	});
 
 	// formats `text` with `edits` of the document that the formatter sees
@@ -147,16 +141,20 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 	])('makes no edit over source text that is %s', async (_title, generated, mappings) => {
 		const text = 'a   b [code] c   d';
 		// one edit for the whole document, as js-beautify makes
-		expect(await format(text, generated, mappings, [[0, generated.length, 'a b c d']])).toBe(text);
+		expect(await format(text, generated, mappings, [[0, generated.length, 'a b c d']])).toBe('a b [code] c d');
 		// an edit on each side
 		const lastSpaces = generated.lastIndexOf('   ');
 		expect(await format(text, generated, mappings, [[1, 4, ' '], [lastSpaces, lastSpaces + 3, ' ']]))
 			.toBe('a b [code] c d');
 	});
 
-	it('makes an edit over white space that is generated in another way', async () => {
+	it('leaves white space that is generated in another way and that the formatter did not change', async () => {
 		expect(await format('a   b\r\nc   d', 'a   b\nc   d', [[0, 0, 5], [7, 6, 5]], [[0, 11, 'a b\nc d']]))
-			.toBe('a b\nc d');
+			.toBe('a b\r\nc d');
+	});
+
+	it('makes an edit of white space that starts in what is generated around the source', async () => {
+		expect(await format('\nb;', '() => \nb;', [[0, 6, 3]], [[0, 9, '() =>\n\tb;']])).toBe('\n\tb;');
 	});
 
 	describe('a code with an expression, blank elsewhere', () => {
@@ -207,8 +205,8 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		};
 
 		it.each<[title: string, start: number, end: number, formatted: string[]]>([
-			['the file', 0, text.length, ['html', 'expression']],
-			['the braces', 3, 8, ['html', 'expression']],
+			['the file', 0, text.length, ['expression', 'html']],
+			['the braces', 3, 8, ['expression', 'html']],
 			['the expression', 4, 7, ['expression']],
 			['the name in it', 5, 6, ['expression']],
 			['a tag', 0, 3, ['html']],
@@ -221,8 +219,6 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 	});
 
 	describe('codes in codes, `<a>{ code }</a>`', () => {
-		type Edit = [start: number, end: number, newText: string];
-
 		// each `<a>` holds a code `a`, which is generated between braces; of a code `x`, only the first character is formatted
 		const createCodes = (text: string, start: number, end: number): VirtualCode[] =>
 			[...text.slice(start, end).matchAll(/<(\w)>(.*?)(?:<\/\1>|$)/gs)].map(({ index, 1: id, 2: content }) => {
@@ -244,33 +240,42 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				};
 			});
 
-		// what each formatter is asked for, if some make edits: `[` and `]` are the ends of a range, `|` is a position
-		const getAsked = async (marked: string, edits: Record<string, Edit[]> = {}) => {
+		// `[` and `]` are the ends of a range, `|` is a position
+		const setup = (marked: string, servicePlugin: LanguageServicePlugin) => {
 			const uri = URI.parse('file:///a.vfile');
 			const text = marked.replace(/[[\]|]/g, '');
-			const asked: string[] = [];
 			const languagePlugin: LanguagePlugin = {
 				languages: { vfile: ['.vfile'] },
-				createVirtualCode(_fileName, _languageId, snapshot) {
-					const text = snapshot.getText(0, snapshot.getLength());
-					return {
-						id: 'root',
-						languageId: 'root',
-						text,
-						mappings: [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [text.length], data: { format: true } }],
-						embeddedCodes: createCodes(text, 0, text.length),
-					};
-				},
+				createVirtualCode: () => ({
+					id: 'root',
+					languageId: 'root',
+					text,
+					mappings: [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [text.length], data: { format: true } }],
+					embeddedCodes: createCodes(text, 0, text.length),
+				}),
 			};
 			const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
-			const getEdits = (document: TextDocument) =>
-				edits[document.languageId]?.map(([start, end, newText]) => ({
-					range: { start: document.positionAt(start), end: document.positionAt(end) },
-					newText,
-				}));
-			const service = createLanguageService(
-				() => script,
-				[{
+			const service = createLanguageService(() => script, [servicePlugin], { workspaceFolders: [] }, {});
+			const document = TextDocument.create(uri.toString(), 'vfile', 0, text);
+			const cursor = marked.indexOf('|');
+			return {
+				document,
+				edits: service.getDocumentFormattingEdits(
+					uri,
+					{ tabSize: 4, insertSpaces: false },
+					marked.includes('[')
+						? { start: document.positionAt(marked.indexOf('[')), end: document.positionAt(marked.indexOf(']') - 1) }
+						: undefined,
+					cursor >= 0 ? { ch: text[cursor - 1], position: document.positionAt(cursor) } : undefined,
+				),
+			};
+		};
+		const readable = (text: string) => text.replace(/\ua78f/g, '·').replace(/\v/g, '␣');
+
+		describe('the text and the range that a formatter is given', () => {
+			const getAsked = async (marked: string) => {
+				const asked: string[] = [];
+				await setup(marked, {
 					capabilities: {
 						documentFormattingProvider: true,
 						documentOnTypeFormattingProvider: { triggerCharacters: [';', '>', '\n'] },
@@ -278,164 +283,183 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 					create: () => ({
 						provideDocumentFormattingEdits(document, { start, end }) {
 							const text = document.getText();
-							const range = document.getText({ start, end });
-							const offset = document.offsetAt(start);
+							const [from, to] = [document.offsetAt(start), document.offsetAt(end)];
 							asked.push(
-								`${document.languageId}: ${text.slice(0, offset)}[${range}]${text.slice(offset + range.length)}`,
+								readable(`${document.languageId}: ${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`),
 							);
-							return getEdits(document);
+							return undefined;
 						},
 						provideOnTypeFormattingEdits(document, position) {
 							const offset = document.offsetAt(position);
 							const text = document.getText();
-							asked.push(`${document.languageId}: ${text.slice(0, offset)}|${text.slice(offset)}`);
-							return getEdits(document);
+							asked.push(readable(`${document.languageId}: ${text.slice(0, offset)}|${text.slice(offset)}`));
+							// would move the position of the next one
+							return [{ range: { start: document.positionAt(0), end: document.positionAt(0) }, newText: '    ' }];
 						},
 					}),
-				}],
-				{ workspaceFolders: [] },
-				{},
-			);
-			const document = TextDocument.create(uri.toString(), 'vfile', 0, text);
-			const cursor = marked.indexOf('|');
-			await service.getDocumentFormattingEdits(
-				uri,
-				{ tabSize: 4, insertSpaces: true },
-				marked.includes('[')
-					? { start: document.positionAt(marked.indexOf('[')), end: document.positionAt(marked.indexOf(']') - 1) }
-					: undefined,
-				cursor >= 0 ? { ch: text[cursor - 1], position: document.positionAt(cursor) } : undefined,
-			);
-			return asked;
-		};
+				}).edits;
+				return asked;
+			};
 
-		it.each<[title: string, text: string, edits: Record<string, Edit[]>, asked: string[]]>([
-			[
-				'the file, longer than it was',
-				'<a>b;c;</a>',
-				{ root: [[3, 3, '    ']] },
-				['root: [<a>b;c;</a>]', 'a: [{    b;c;}]'],
-			],
-			[
-				'the file, with text behind it',
-				'<a>b;c;',
-				{ root: [[7, 7, '\n']] },
-				['root: [<a>b;c;]', 'a: [{b;c;\n}]'],
-			],
-			[
-				'the file, over three levels',
-				'<a>b;<b>c;d;</b></a>',
-				{ root: [[3, 3, '  ']], a: [[8, 8, '    ']] },
-				['root: [<a>b;<b>c;d;</b></a>]', 'a: [{  b;<b>c;d;</b>}]', 'b: [{    c;d;}]'],
-			],
-			[
-				'a selection behind the edit',
-				'<a>b;[c;</a>]',
-				{ root: [[3, 3, '  ']] },
-				['root: <a>b;[c;</a>]', 'a: {  b;[c;}]'],
-			],
-			[
-				'a selection in front of the edit',
-				'[<a>b;]c;</a>',
-				{ root: [[7, 11, '</a>\n']] },
-				['root: [<a>b;]c;</a>', 'a: [{b;]c;}'],
-			],
-			[
-				'a selection around the edit',
-				'[<a>b;]c;</a>',
-				{ root: [[3, 3, '  ']] },
-				['root: [<a>b;]c;</a>', 'a: [{  b;]c;}'],
-			],
-			[
-				'a selection that gets shorter',
-				'[<a>    b;]c;</a>',
-				{ root: [[3, 7, '']] },
-				['root: [<a>    b;]c;</a>', 'a: [{b;]c;}'],
-			],
-			[
-				'text that is put at the start of a selection is not in it',
-				'<a>b;[c;</a>]',
-				{ root: [[5, 5, '\n']] },
-				['root: <a>b;[c;</a>]', 'a: {b;\n[c;}]'],
-			],
-			[
-				'text that is put at the end of a selection is not in it',
-				'[<a>b;]c;</a>',
-				{ root: [[5, 5, '\n']] },
-				['root: [<a>b;]c;</a>', 'a: [{b;]\nc;}'],
-			],
-			[
-				'text that is replaced up to the start of a selection is not in it',
-				'<a>b; [c;</a>]',
-				{ root: [[5, 6, '\n']] },
-				['root: <a>b; [c;</a>]', 'a: {b;\n[c;}]'],
-			],
-			[
-				'text that is replaced from the end of a selection is not in it',
-				'[<a>b;] c;</a>',
-				{ root: [[5, 6, '\n']] },
-				['root: [<a>b;] c;</a>', 'a: [{b;]\nc;}'],
-			],
-			[
-				'a selection in an edit of the whole code that changes white space',
-				'<a>b;[c;<b>d;]e;</b></a>',
-				{ a: [[1, 16, '\n b;\n c; <b>\n  d;\n  e;\n </b>\n']] },
-				['a: {b;[c;<b>d;]e;</b>}', 'b: [{\n  d;]\n  e;\n }'],
-			],
-			[
-				'a selection of lines that starts in an embedded code, in an edit of the whole code',
-				'<a><b>c;\n[d;\n</b>e;\n]f;</a>',
-				{ a: [[1, 19, '\n<b>\n  c;\n  d;\n</b>\ne;\nf;\n']] },
-				['a: {<b>c;\n[d;\n</b>e;\n]f;}', 'b: {\n  c;\n  [d;\n}]'],
-			],
-			[
-				'an edit across the start of a selection that changes more is in it as a whole',
-				'<a>b;[c;</a>]',
-				{ root: [[3, 7, 'b, c;']] },
-				['root: <a>b;[c;</a>]', 'a: [{b, c;}]'],
-			],
-			[
-				'an edit across the end of a selection that changes more is in it as a whole',
-				'[<a>b;]c;</a>',
-				{ root: [[3, 7, 'b, c;']] },
-				['root: [<a>b;]c;</a>', 'a: [{b, c;}]'],
-			],
-			[
-				'an empty code in the file',
-				'<a></a>',
-				{ root: [[0, 0, '\n']] },
-				['root: [<a></a>]', 'a: [{}]'],
-			],
-			[
-				'a cursor in a code',
-				'<a>b;[]c;</a>',
-				{},
-				['a: {b;[]c;}'],
-			],
-			[
-				'nothing of a code that a selection only touches',
-				'[<a>]b;</a>',
-				{},
-				['root: [<a>]b;</a>'],
-			],
-		])('is asked for in the text that the code around left: %s', async (_title, text, edits, asked) => {
-			expect(await getAsked(text, edits)).toEqual(asked);
+			it.each<[title: string, text: string, asked: string[]]>([
+				['the file', '<a>b;c;</a>', ['a: [{b;c;}]', 'root: [<a>····</a>]']],
+				['the file, over three levels', '<a>b;<b>c;d;</b></a>', [
+					'b: [{c;d;}]',
+					'a: [{b;<b>····</b>}]',
+					'root: [<a>·············</a>]',
+				]],
+				['the file, with a code of several lines', '<a> b; c;\n\td;\r\n\n e; </a>', [
+					'root: [<a>␣·····\n\t··\r\n\n ··␣</a>]',
+					'a: [{ b; c;\n\td;\r\n\n e; }]',
+				]],
+				['a selection that starts in a code', '<a>b;[c;</a>]', ['a: {b;[c;}]', 'root: <a>····[</a>]']],
+				['a selection that ends in a code', '[<a>b;]c;</a>', ['a: [{b;]c;}', 'root: [<a>]····</a>']],
+				['a selection of lines that starts in a code', '<a><b>c;\n[d;\n</b>e;\n]f;</a>', [
+					'a: {<b>··\n··\n[</b>e;]\nf;}',
+					'b: {c;\n[d;\n}]',
+				]],
+				['an empty code in the file', '<a></a>', ['a: [{}]', 'root: [<a></a>]']],
+				['a cursor in a code', '<a>b;[]c;</a>', ['a: {b;[]c;}']],
+				['nothing of a code that a selection only touches', '[<a>]b;</a>', ['root: [<a>]··</a>']],
+			])('%s', async (_title, text, asked) => {
+				expect(await getAsked(text)).toEqual(asked);
+			});
+
+			it.each<[title: string, text: string, asked: string[]]>([
+				['in a code', '<a>b;|c;</a>', ['a: {b;|c;}']],
+				['at the end of a code', '<a>b;|</a>', ['a: {b;|}']],
+				['in front of a code', '<a>|b;</a>', ['root: <a>|··</a>']],
+				['behind a line break in front of a code', '\n|<a>b;</a>', ['root: \n|<a>··</a>']],
+				['behind a line break in a code', '<a>\n|b;</a>', ['a: {\n|b;}']],
+				['behind a code', '<a>b;</a>;|', ['root: <a>··</a>;|']],
+				['in the innermost of three codes', '<a>b;<b>c;|d;</b></a>', ['b: {c;|d;}']],
+				['in the middle one of three codes', '<a>b;|<b>c;d;</b></a>', ['a: {b;|<b>····</b>}']],
+				['in a part of a code that is not formatted', '<x>b;|c;</x>', ['root: <x>·;|c;</x>']],
+			])('of the character that was typed: %s', async (_title, text, asked) => {
+				expect(await getAsked(text)).toEqual(asked);
+			});
 		});
 
-		it.each<[title: string, text: string, asked: string[]]>([
-			['in a code', '<a>b;|c;</a>', ['a: {b;|c;}']],
-			['at the end of a code', '<a>b;|</a>', ['a: {b;|}']],
-			['in front of a code', '<a>|b;</a>', ['root: <a>|b;</a>']],
-			['behind a line break in front of a code', '\n|<a>b;</a>', ['root: \n|<a>b;</a>']],
-			['behind a line break in a code', '<a>\n|b;</a>', ['a: {\n|b;}']],
-			['behind a code', '<a>b;</a>;|', ['root: <a>b;</a>;|']],
-			['in the innermost of three codes', '<a>b;<b>c;|d;</b></a>', ['b: {c;|d;}']],
-			['in the middle one of three codes', '<a>b;|<b>c;d;</b></a>', ['a: {b;|<b>c;d;</b>}']],
-			['in a part of a code that is not formatted', '<x>b;|c;</x>', ['root: <x>b;|c;</x>']],
-		])('asks for the code of the character that was typed: %s', async (_title, text, asked) => {
-			expect(await getAsked(text)).toEqual(asked);
-			// each code would move the position of the next one
-			expect(await getAsked(text, { root: [[0, 0, '    ']], a: [[1, 1, '    ']] })).toEqual(asked);
+		describe('what the formatters make of the file', () => {
+			// `formatters` make a new text, by the ID of the code; it is one edit for the whole text
+			const format = async (
+				marked: string,
+				formatters: Record<string, (text: string, indentLevel: number) => string>,
+			) => {
+				const { document, edits } = setup(marked, {
+					capabilities: { documentFormattingProvider: true },
+					create: () => ({
+						provideDocumentFormattingEdits: (document, _range, _options, codeOptions) =>
+							formatters[document.languageId] && [{
+								range: { start: document.positionAt(0), end: document.positionAt(document.getText().length) },
+								newText: formatters[document.languageId](document.getText(), codeOptions!.initialIndentLevel),
+							}],
+					}),
+				});
+				return TextDocument.applyEdits(document, await edits ?? []);
+			};
+			const oneBlank = (text: string) => text.replace(/ +/g, ' ');
+			// each line in as many tabs as it is deep in the lines `(` and `)`
+			const indent = (text: string) => {
+				let depth = 0;
+				return text.replace(/[ \t]*([^\s]*)[ \t]*(\r?\n|$)/g, (_match, line: string, lineBreak: string) => {
+					depth -= line === ')' ? 1 : 0;
+					const result = line && '\t'.repeat(depth) + line;
+					depth += line === '(' ? 1 : 0;
+					return result + lineBreak;
+				});
+			};
+
+			it('keeps the code that has no formatter', async () => {
+				expect(await format('<a>b;  c;\n  d;</a>  <a>e</a>', { root: oneBlank }))
+					.toBe('<a>b;  c;\n  d;</a> <a>e</a>');
+			});
+
+			// what the formatter of the text around an `<a>`, and the one of the code in it, make of the ends of the code
+			it.each<[title: string, text: string, root: string, a: string | undefined, formatted: string]>([
+				['blanks that only the outer one writes', '<a>b</a>', ' b ', undefined, '<a> b </a>'],
+				['blanks that the outer one writes in the place of others', '<a>   b</a>', ' b ', undefined, '<a> b </a>'],
+				['blanks that the outer one takes away', '<a>  b </a>', 'b', undefined, '<a>b</a>'],
+				['blanks that both write', '<a>b</a>', ' b ', '  b  ', '<a> b </a>'],
+				['blanks that only the inner one writes', '<a>b</a>', '=', ' b ', '<a> b </a>'],
+				['blanks that only the inner one takes away', '<a> b </a>', '=', 'b', '<a>b</a>'],
+				['line breaks that only the outer one writes', '<a>b</a>', '\nb\n', undefined, '<a>\nb\n</a>'],
+				['line breaks that the outer one writes, for an inner one without', '<a> b</a>', '\nb\n', 'b', '<a>\nb\n</a>'],
+				['line breaks that the inner one indents', '<a>b</a>', '\nb\n', '\n\tb\n', '<a>\n\tb\n</a>'],
+				['line breaks in the place of others', '<a>\n\n\nb</a>', '\nb\n', undefined, '<a>\nb\n</a>'],
+				['line breaks that the inner one leaves out', '<a>\nb\n</a>', '=', 'b', '<a>\nb\n</a>'],
+				['line breaks that the inner one makes blanks', '<a>\nb\n</a>', '=', ' b ', '<a> b </a>'],
+			])(
+				'has at the ends of a code, at the first run and at the second: %s',
+				async (_title, text, root, a, formatted) => {
+					const formatters = {
+						root: (text: string) =>
+							root === '=' ? text : text.replace(/<a>\s*(.*?)\s*<\/a>/, () => `<a>${root.replace('b', RegExp.$1)}</a>`),
+						a: (text: string) => a === undefined ? text : `{${a}}`,
+					};
+					expect(await format(text, formatters)).toBe(formatted);
+					expect(await format(formatted, formatters)).toBe(formatted);
+				},
+			);
+
+			it('leaves out any other text that the outer formatter puts at the ends of a code', async () => {
+				// as Prettier, which formats the content of a `<script>` too
+				const root = (text: string) => text.replace('</a>', ';\n</a>').replace('  ', ' ');
+				expect(await format('<a>b</a>  <b>c</b>', { root, a: text => text.replace('b', 'b;') }))
+					.toBe('<a>b;\n</a> <b>c</b>');
+			});
+
+			it('gives a formatter the code in its text as wide as it will be', async () => {
+				const addBlanks = (text: string) => text.replace(/ *\+ */, ' + ');
+				const widths: string[] = [];
+				const root = (text: string) => {
+					widths.push(readable(text));
+					return text;
+				};
+				expect(await format('<a>b  +  c</a> <b>d+e</b>', { root, a: addBlanks, b: addBlanks }))
+					.toBe('<a>b + c</a> <b>d + e</b>');
+				expect(widths).toEqual(['<a>·····</a> <b>·····</b>']);
+			});
+
+			it('gives a code that gets several lines the indentation that its line gets', async () => {
+				const a = (text: string, level: number) =>
+					text.replace(/b/, `\n${'\t'.repeat(level + 1)}b\n${'\t'.repeat(level)}`);
+				expect(await format('<b>\n<a>b</a>\n</b>', { b: text => text.replace('<a>', '\t\t<a>'), a }))
+					.toBe('<b>\n\t\t<a>\n\t\t\tb\n\t\t</a>\n</b>');
+			});
+
+			it('makes no change of a formatter that moves the code in its text', async () => {
+				const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+				expect(
+					await format('<a>b;</a>  <b>c;d;</b>', {
+						root: text => text.replace(/^(.*)  (.*)$/, '$2 $1'),
+						a: () => '{b ;}',
+					}),
+				)
+					.toBe('<a>b ;</a>  <b>c;d;</b>');
+				expect(warn).toHaveBeenCalledTimes(1);
+				warn.mockRestore();
+			});
+
+			it.each<[title: string, text: string, formatted: string]>([
+				['a line', '(\n(\n[b;]\nc;\n)\n)', '(\n(\n\t\tb;\nc;\n)\n)'],
+				['a line and its line break', '(\n(\n[b;\n]c;\n)\n)', '(\n(\n\t\tb;\nc;\n)\n)'],
+				['a line and its line break of two characters', '(\r\n[b;\r\n]c;\r\n)', '(\r\n\tb;\r\nc;\r\n)'],
+				['a line without its indentation', '(\n  [b;]\n  c;\n)', '(\n\tb;\n  c;\n)'],
+				['a line behind empty ones', '(\n  \n\n[b;]\nc;\n)', '(\n  \n\n\tb;\nc;\n)'],
+				[
+					'from one code to another one',
+					'(\n<a>\nb;\n[c;\n</a>\nd;]\ne;\n)',
+					'(\n<a>\nb;\n\t\tc;\n\t</a>\n\td;\ne;\n)',
+				],
+			])('changes white space in the selected lines only: %s', async (_title, text, formatted) => {
+				expect(await format(text, { root: indent, a: text => text.replace(/\n(?=.;)/g, '\n\t\t') })).toBe(formatted);
+			});
+
+			it('takes the changes of a formatter that changes more than white space elsewhere as a whole', async () => {
+				const root = (text: string) => text.replace(/'/g, '"').replace(/;/g, ' ;');
+				expect(await format(`['a;]\nb';`, { root })).toBe(`"a ;\nb" ;`);
+			});
 		});
 	});
 
@@ -576,7 +600,6 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				['  ', ''],
 			]],
 			['the indentation', '{\n\ta;\n\t\tb;\n}\n', '{\n\ta;\n\tb;\n}', [['\t', ''], ['\n', '']]],
-			['a line break of two characters', 'a;\r\nb;\r\n', 'a;\nb;\r\n', [['\r\n', '\n']]],
 			['characters at two places', `a = 'b'\n${lines}c = 'd'`, `a = "b";\n${lines}c = "d";`, [
 				["'b'", '"b";'],
 				["'d'", '"d";'],
@@ -592,7 +615,15 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			expect(await getEdits(text, newText)).toEqual({ edits, text: newText });
 		});
 
+		it('has the line breaks of the file', async () => {
+			expect(await getEdits('{\r\na;\r\n}\r\n', '{\n\ta;\n\n}')).toEqual({
+				edits: [['', '\t'], ['', '\r\n'], ['\r\n', '']],
+				text: '{\r\n\ta;\r\n\r\n}',
+			});
+		});
+
 		it('makes the text of the formatters, whatever that is', async () => {
+			const withoutCarriageReturns = (text: string) => text.replace(/\r\n/g, '\n');
 			let seed = 1;
 			const random = (count: number) => (seed = seed * 48271 % 2147483647) % count;
 			const parts = ['\r', '\n', '\r\n', ' ', '\t', 'a', 'b', '\u{1f600}', '\u{1f601}', '\ud83d', 'ab;ab;ab;ab;'];
@@ -603,7 +634,8 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				for (let count = random(4); count >= 0; count--) {
 					newText.splice(random(newText.length + 1), random(3), ...createText().slice(0, 2));
 				}
-				expect((await getEdits(text.join(''), newText.join(''))).text).toBe(newText.join(''));
+				expect(withoutCarriageReturns((await getEdits(text.join(''), newText.join(''))).text))
+					.toBe(withoutCarriageReturns(newText.join('')));
 			}
 		});
 	});
