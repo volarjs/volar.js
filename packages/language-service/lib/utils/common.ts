@@ -1,4 +1,5 @@
 import type * as vscode from 'vscode-languageserver-protocol';
+import type { TextDocument } from 'vscode-languageserver-textdocument';
 
 export function isInsideRange(parent: vscode.Range, child: vscode.Range) {
 	if (child.start.line < parent.start.line) {
@@ -37,6 +38,20 @@ export function getTextChange(oldText: string, newText: string) {
 		newEnd--;
 	}
 	return { start, oldEnd, newEnd };
+}
+
+/**
+ * Tells whether two documents have the same text in the same language, for what the editor keeps longer than a language service
+ * lives: a version counts in one language service only.
+ */
+export function hashDocument(document: TextDocument) {
+	let hash = 0;
+	for (const text of [document.languageId, document.getText()]) {
+		for (let i = 0; i < text.length; i++) {
+			hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+		}
+	}
+	return hash;
 }
 
 export function sleep(ms: number) {

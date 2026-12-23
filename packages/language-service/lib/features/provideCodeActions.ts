@@ -3,6 +3,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
+import { hashDocument } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
 import { getGeneratedRanges, languageFeatureWorker } from '../utils/featureWorkers';
 import { transformLocations, transformWorkspaceEdit } from '../utils/transform';
@@ -63,12 +64,11 @@ export function register(context: LanguageServiceContext) {
 					return;
 				}
 				const pluginIndex = context.plugins.indexOf(plugin);
+				let documentHash: number | undefined;
 				const diagnostics = codeActionContext.diagnostics.filter(diagnostic => {
 					const data: ServiceDiagnosticData | undefined = diagnostic.data;
-					if (data && data.version !== document.version) {
-						return false;
-					}
-					return data?.pluginIndex === pluginIndex;
+					return data?.pluginIndex === pluginIndex
+						&& data.documentHash === (documentHash ??= hashDocument(document));
 				}).map(diagnostic => {
 					const data: ServiceDiagnosticData = diagnostic.data;
 					return {

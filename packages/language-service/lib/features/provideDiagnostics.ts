@@ -3,14 +3,15 @@ import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getTextChange, sleep } from '../utils/common';
+import { getTextChange, hashDocument, sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
 import { documentFeatureWorker, getSourceRange } from '../utils/featureWorkers';
 import { createUriMap } from '../utils/uriMap';
 
 export interface ServiceDiagnosticData {
 	uri: string;
-	version: number;
+	/** `hashDocument` of the document that it is about. */
+	documentHash: number;
 	original: Pick<vscode.Diagnostic, 'data'>;
 	isFormat: boolean;
 	pluginIndex: number;
@@ -153,10 +154,11 @@ export function register(
 
 					const errors = await plugin[1].provideDiagnostics?.(document, token) || [];
 
+					const documentHash = errors.length ? hashDocument(document) : 0;
 					errors.forEach(error => {
 						error.data = {
 							uri: uri.toString(),
-							version: document.version,
+							documentHash,
 							pluginIndex: pluginIndex,
 							isFormat: false,
 							original: {
