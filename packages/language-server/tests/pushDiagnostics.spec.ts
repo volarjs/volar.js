@@ -26,6 +26,25 @@ test('documents opened at once each get their diagnostics', async () => {
 		.toEqual([['a'], ['b'], ['c']]);
 });
 
+test('files that are closed before their turn do not delay the others', async () => {
+	const { uri } = await server.openUntitledDocument('plaintext', 'waiting');
+	for (let i = 0; i < 20; i++) {
+		const closed = await server.openUntitledDocument('plaintext', 'closed');
+		await server.closeTextDocument(closed.uri);
+	}
+	// Each turn takes 250 ms.
+	await expect.poll(() => published.get(uri), { timeout: 4000 }).toEqual(['waiting']);
+});
+
+test('a file that is closed while its diagnostics are computed has none', async () => {
+	const asked = new Promise<void>(resolve => server.connection.onNotification('test/asked', resolve));
+	const { uri } = await server.openUntitledDocument('plaintext', 'slow');
+	await asked;
+	await server.closeTextDocument(uri);
+	await new Promise(resolve => setTimeout(resolve, 500));
+	expect(published.get(uri)).toEqual([]);
+});
+
 test('a document whose diagnostics are due after the shutdown gets none', async () => {
 	const server = startLanguageServer(path.join(__dirname, 'fixtures/diagnosticsServer.js'), __dirname);
 	try {

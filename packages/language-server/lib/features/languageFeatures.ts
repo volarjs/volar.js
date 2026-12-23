@@ -755,6 +755,7 @@ export function register(
 					}
 				});
 				documents.onDidClose(({ document }) => {
+					pendingDiagnostics.delete(document.uri);
 					server.connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
 				});
 
@@ -855,9 +856,8 @@ export function register(
 				break;
 			}
 			const document = documents.get(URI.parse(uri));
-			// closed since
+			// closed while it was the next
 			if (!document) {
-				batch.delete(uri);
 				continue;
 			}
 			try {
@@ -884,20 +884,25 @@ export function register(
 		project: LanguageServerProject,
 		uri: URI,
 		version: number,
-		token: vscode.CancellationToken,
+		batchToken: vscode.CancellationToken,
 	) {
 		const languageService = await getLanguageService(server.connection, project, uri);
 		if (!languageService) {
 			return;
 		}
-		const diagnostics = await languageService.getDiagnostics(
-			uri,
-			diagnostics => server.connection.sendDiagnostics({ uri: uri.toString(), diagnostics, version }),
-			token,
-		);
-		if (!token.isCancellationRequested) {
-			server.connection.sendDiagnostics({ uri: uri.toString(), diagnostics, version });
-		}
+		const token: vscode.CancellationToken = {
+			// The diagnostics of a file that is closed meanwhile are cleared, and must stay so.
+			get isCancellationRequested() {
+				return batchToken.isCancellationRequested || !documents.get(uri);
+			},
+			onCancellationRequested: vscode.Event.None,
+		};
+		const publish = (diagnostics: vscode.Diagnostic[]) => {
+			if (!token.isCancellationRequested) {
+				server.connection.sendDiagnostics({ uri: uri.toString(), diagnostics, version });
+			}
+		};
+		publish(await languageService.getDiagnostics(uri, publish, token));
 	}
 
 	/** The result of `cb` in a later macrotask, so that a cancellation that is on its way arrives before. */
