@@ -1,4 +1,5 @@
 import type * as ts from 'typescript';
+import { getPluginExtensions } from '../common';
 import { getPluginDiagnostics } from '../node/pluginDiagnostics';
 import { createProxyLanguageService } from '../node/proxyLanguageService';
 import {
@@ -77,8 +78,7 @@ export function createLanguageServicePlugin(
 				function createPlugin(languageService: ts.LanguageService) {
 					const pluginInfo = { ...info, languageService };
 					const { languagePlugins, setup } = createPluginCallback(ts, pluginInfo);
-					const extensions = languagePlugins
-						.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
+					const extensions = getPluginExtensions(languagePlugins);
 
 					const { proxy, initialize } = createProxyLanguageService(pluginInfo.languageService);
 					pluginInfo.languageService = proxy;

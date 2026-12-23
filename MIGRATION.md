@@ -19,7 +19,9 @@ keeps. A script, and the code generated from it, never changes.
   extension for VS Code and loads the language plugin of the user's project, neither works with one of the other version. A
   plugin of 2.4 stops a host of 2.5 with an error, which tsserver and a language server only write to their log. A plugin of 2.5 fails in a host of 2.4 without
   a word, in `.ts` files too, as 2.4 asks it for every file. Look at the version of what you load, and use your own copy if it is
-  another; until all have moved, keep `if (languageId !== 'foo') return;` in `createVirtualCode`.
+  another; until all have moved, keep `if (languageId !== 'foo') return;` in `createVirtualCode`. Or make it one plugin for both: with
+  `languages` and `getLanguageId`, `createVirtualCode` and `updateVirtualCode`, a `text` and a `snapshot` of each code, and
+  `extraFileExtensions` in the form of 2.4. The first parameter is a file name in 2.5, and what the host has as an ID in 2.4.
 - **What stays.** `decodeEmbeddedDocumentUri` and `encodeEmbeddedDocumentUri` are as they were: where you only need the URI of the
   file, leave them.
 
@@ -37,7 +39,7 @@ keeps. A script, and the code generated from it, never changes.
 | `LanguagePlugin<URI>`, `LanguagePlugin<string>`, `LanguagePlugin<URI, MyCode>` | `LanguagePlugin`, `LanguagePlugin<MyCode>` |
 | the first parameter, a URI or a file name as the host has it | `fileName: string`, from every host |
 | `ctx.getAssociatedScript(id)`, `associatedScriptMappings` by `script.id` | by file name: `ctx.getAssociatedScript(fileName)`, `script.fileName` |
-| `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot |
+| `typescript.extraFileExtensions: [{ extension: 'foo', isMixedContent: true, scriptKind: 7 }]` | `typescript.extraFileExtensions: ['.foo']`, with the dot. The form of 2.4 works too |
 | `typescript.resolveLanguageServiceHost(host)` | removed: the `setup({ project })` of the language server or checker can change the methods of `project.typescript.languageServiceHost` |
 
 `languages` lists all that a plugin takes. `createVirtualCode` is only called for those, with the ID from the list, so it need not

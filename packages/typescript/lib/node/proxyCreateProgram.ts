@@ -1,5 +1,6 @@
 import { FileMap, type LanguagePlugin } from '@volar/language-core';
 import type * as ts from 'typescript';
+import { getPluginExtensions } from '../common';
 import { createResolveModuleName } from '../resolveModuleName';
 import { decorateProgram } from './decorateProgram';
 import { getPluginDiagnostics } from './pluginDiagnostics';
@@ -106,8 +107,7 @@ export function proxyCreateProgram(
 
 			const { languagePlugins, getTargetScript, getServiceScript, moduleResolutionCache, versionSuffix } = state;
 			const originalHost = options.host;
-			const pluginExtensions = languagePlugins
-				.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
+			const pluginExtensions = getPluginExtensions(languagePlugins);
 
 			// TypeScript prefers `getSourceFileByPath` over `getSourceFile` when reusing an old
 			// program (e.g. `tsc --watch`), which would bypass the wrapper below.

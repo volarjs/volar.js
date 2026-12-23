@@ -2,6 +2,7 @@ import { FileMap, type LanguagePlugin, type SourceScript, type VirtualCode } fro
 import * as path from 'path-browserify';
 import type * as ts from 'typescript';
 import type { TypeScriptExtraServiceScript } from '../..';
+import { getPluginExtensions } from '../common';
 import { createTextSnapshot, fixupImpliedNodeFormatForFile, getTextVersion } from '../node/utils';
 import { createResolveModuleName } from '../resolveModuleName';
 import type { createSys } from './createSys';
@@ -40,8 +41,7 @@ export function createLanguageServiceHost(
 	getScript: (fileName: string) => SourceScript | undefined,
 	projectHost: TypeScriptProjectHost,
 ) {
-	const pluginExtensions = languagePlugins
-		.flatMap(plugin => plugin.typescript?.extraFileExtensions ?? []);
+	const pluginExtensions = getPluginExtensions(languagePlugins);
 
 	let lastProjectVersion: number | string | undefined;
 	let tsProjectVersion = 0;
