@@ -240,17 +240,26 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 				};
 			});
 
-		// `[` and `]` are the ends of a range, `|` is a position
-		const setup = (marked: string, servicePlugin: LanguageServicePlugin) => {
+		// `[` and `]` are the ends of a range, `|` is a position; the file is mapped in pieces of `mappingLength`
+		const setup = (marked: string, servicePlugin: LanguageServicePlugin, mappingLength = Infinity) => {
 			const uri = URI.parse('file:///a.vfile');
 			const text = marked.replace(/[[\]|]/g, '');
+			const mappings: CodeMapping[] = [];
+			for (let offset = 0; offset < text.length || !offset; offset += mappingLength) {
+				mappings.push({
+					sourceOffsets: [offset],
+					generatedOffsets: [offset],
+					lengths: [Math.min(mappingLength, text.length - offset)],
+					data: { format: true },
+				});
+			}
 			const languagePlugin: LanguagePlugin = {
 				languages: { vfile: ['.vfile'] },
 				createVirtualCode: () => ({
 					id: 'root',
 					languageId: 'root',
 					text,
-					mappings: [{ sourceOffsets: [0], generatedOffsets: [0], lengths: [text.length], data: { format: true } }],
+					mappings,
 					embeddedCodes: createCodes(text, 0, text.length),
 				}),
 			};
@@ -345,6 +354,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			const format = async (
 				marked: string,
 				formatters: Record<string, (text: string, indentLevel: number) => string>,
+				mappingLength?: number,
 			) => {
 				const { document, edits } = setup(marked, {
 					capabilities: { documentFormattingProvider: true },
@@ -355,7 +365,7 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 								newText: formatters[document.languageId](document.getText(), codeOptions!.initialIndentLevel),
 							}],
 					}),
-				});
+				}, mappingLength);
 				return TextDocument.applyEdits(document, await edits ?? []);
 			};
 			const oneBlank = (text: string) => text.replace(/ +/g, ' ');
@@ -426,6 +436,16 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 					text.replace(/b/, `\n${'\t'.repeat(level + 1)}b\n${'\t'.repeat(level)}`);
 				expect(await format('<b>\n<a>b</a>\n</b>', { b: text => text.replace('<a>', '\t\t<a>'), a }))
 					.toBe('<b>\n\t\t<a>\n\t\t\tb\n\t\t</a>\n</b>');
+			});
+
+			it('takes mappings that follow each other for one', async () => {
+				const texts: string[] = [];
+				const root = (text: string) => {
+					texts.push(readable(text));
+					return text.replace(/\s*(<\/?a>)\s*/g, ' $1 ');
+				};
+				expect(await format('b;  <a>\n\nc;\n</a>  d;', { root, a: () => '{ c; }' }, 1)).toBe('b; <a> c; </a> d;');
+				expect(texts).toEqual(['b;  <a>\n\n··\n</a>  d;']);
 			});
 
 			it('makes no change of a formatter that moves the code in its text', async () => {
