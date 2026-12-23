@@ -437,6 +437,19 @@ In other editors it is a client capability, the one that rust-analyzer reads:
 
 Without it, nothing is renamed after the refactoring, and the lens with the number of references opens no list.
 
+### The client of VS Code
+
+`@volar/vscode` came with `vscode-languageclient` 9, and an extension that uses a newer one had both, or an override. It now
+works with 9 to 12, and the extension chooses: the version decides which VS Code it runs in. Add it to `package.json`:
+
+| `vscode-languageclient` | VS Code | `moduleResolution` in `tsconfig.json` |
+| --- | --- | --- |
+| `^9.0.1` | 1.82 | any |
+| `^12.0.0` | 1.91 | `node16`, `nodenext` or `bundler` |
+
+Remove the override. Without an entry, npm and pnpm keep the version that the lock file has, and install the newest where there
+is none; Yarn installs none.
+
 ## TypeScript plugins and `runTsc`
 
 `setup` is given `{ getScript, getServiceScript }` instead of a `Language`, and so are the functions of
