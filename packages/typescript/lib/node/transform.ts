@@ -5,8 +5,6 @@ import type { TextChange } from 'typescript';
 import type { TypeScriptServiceScript } from '../..';
 import type { ServiceScriptReader, TargetScript } from './serviceScripts';
 
-// By the function that gives the scripts: each plugin of a project maps the files of its own.
-const transformedDiagnostics = new WeakMap<ServiceScriptReader, WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>>();
 const transformedSourceFile = new WeakSet<ts.SourceFile>();
 
 /**
@@ -36,62 +34,52 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 	diagnostic: T,
 	program: ts.Program | undefined,
 	isTsc: boolean,
+	/** Those that have this one in their related information, which leaves them out. */
+	parents: readonly ts.Diagnostic[] = [],
 ): T | undefined {
-	let transformed = transformedDiagnostics.get(getServiceScript);
-	if (!transformed) {
-		transformedDiagnostics.set(getServiceScript, transformed = new WeakMap());
+	const relatedInformation = diagnostic.relatedInformation
+		?.filter(d => d !== diagnostic && !parents.includes(d))
+		.map(d => transformDiagnostic(getServiceScript, d, program, isTsc, [...parents, diagnostic]))
+		.filter(d => !!d);
+	// TypeScript keeps the diagnostic, and gives it again, also after an edit that moved its place in the source file.
+	const result = relatedInformation ? { ...diagnostic, relatedInformation } : diagnostic;
+	if (
+		diagnostic.file === undefined
+		|| diagnostic.start === undefined
+		|| diagnostic.length === undefined
+	) {
+		return result;
 	}
-	if (!transformed.has(diagnostic)) {
-		// What refers to it from its own related information leaves it out.
-		transformed.set(diagnostic, undefined);
-		transformed.set(diagnostic, transform());
+	const [serviceScript, targetScript] = getServiceScript(diagnostic.file.fileName);
+	if (!serviceScript) {
+		return result;
 	}
-	return transformed.get(diagnostic) as T | undefined;
-
-	function transform(): ts.Diagnostic | undefined {
-		const relatedInformation = diagnostic.relatedInformation
-			?.map(d => transformDiagnostic(getServiceScript, d, program, isTsc))
-			.filter(d => !!d);
-		// TypeScript keeps the diagnostic, and gives it again: it stays as it is.
-		const result = relatedInformation ? { ...diagnostic, relatedInformation } : diagnostic;
-		if (
-			diagnostic.file === undefined
-			|| diagnostic.start === undefined
-			|| diagnostic.length === undefined
-		) {
-			return result;
+	const [sourceSpanFileName, sourceSpan] = transformTextSpan(
+		undefined,
+		serviceScript,
+		targetScript,
+		{
+			start: diagnostic.start,
+			length: diagnostic.length,
+		},
+		true,
+		data => shouldReportDiagnostics(data, String(diagnostic.source), String(diagnostic.code)),
+	) ?? [];
+	const actualDiagnosticFile = sourceSpanFileName
+		? diagnostic.file.fileName === sourceSpanFileName
+			? diagnostic.file
+			: program?.getSourceFile(sourceSpanFileName)
+		: undefined;
+	if (sourceSpan && actualDiagnosticFile) {
+		if (isTsc) {
+			fillSourceFileText(getServiceScript, diagnostic.file);
 		}
-		const [serviceScript, targetScript] = getServiceScript(diagnostic.file.fileName);
-		if (!serviceScript) {
-			return result;
-		}
-		const [sourceSpanFileName, sourceSpan] = transformTextSpan(
-			undefined,
-			serviceScript,
-			targetScript,
-			{
-				start: diagnostic.start,
-				length: diagnostic.length,
-			},
-			true,
-			data => shouldReportDiagnostics(data, String(diagnostic.source), String(diagnostic.code)),
-		) ?? [];
-		const actualDiagnosticFile = sourceSpanFileName
-			? diagnostic.file.fileName === sourceSpanFileName
-				? diagnostic.file
-				: program?.getSourceFile(sourceSpanFileName)
-			: undefined;
-		if (sourceSpan && actualDiagnosticFile) {
-			if (isTsc) {
-				fillSourceFileText(getServiceScript, diagnostic.file);
-			}
-			return {
-				...result,
-				file: actualDiagnosticFile,
-				start: sourceSpan.start,
-				length: sourceSpan.length,
-			};
-		}
+		return {
+			...result,
+			file: actualDiagnosticFile,
+			start: sourceSpan.start,
+			length: sourceSpan.length,
+		};
 	}
 }
 
