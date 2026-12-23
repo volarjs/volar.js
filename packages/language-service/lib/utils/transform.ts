@@ -1,9 +1,9 @@
-import { isDocumentLinkEnabled, SpanMapFeature, SpanMapFidelity } from '@volar/language-core';
+import { isDocumentLinkEnabled } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { LanguageServiceContext } from '../types';
-import { getSourcePosition, getSourceRange } from './featureWorkers';
+import type { EmbeddedDocument, LanguageServiceContext } from '../types';
+import { getSourceEditRange, getSourcePosition, getSourceRange } from './featureWorkers';
 
 export function transformDocumentLinkTarget(_target: string, context: LanguageServiceContext) {
 	let target = URI.parse(_target);
@@ -60,6 +60,7 @@ export function transformMarkdown(content: string, context: LanguageServiceConte
 	});
 }
 
+/** `item` without its `textEdit`, or without all of its `additionalTextEdits`, if an edit of them has no other range. */
 export function transformCompletionItem<T extends vscode.CompletionItem>(
 	item: T,
 	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
@@ -69,8 +70,7 @@ export function transformCompletionItem<T extends vscode.CompletionItem>(
 	return {
 		...item,
 		additionalTextEdits: item.additionalTextEdits
-			?.map(edit => transformTextEdit(edit, getOtherRange, document))
-			.filter(edit => !!edit),
+			&& transformTextEdits(item.additionalTextEdits, getOtherRange, document),
 		textEdit: item.textEdit
 			? transformTextEdit(item.textEdit, getOtherRange, document)
 			: undefined,
@@ -84,6 +84,7 @@ export function transformCompletionItem<T extends vscode.CompletionItem>(
 	};
 }
 
+/** `completionList` without the items that have an edit without another range: what they insert is not what they say. */
 export function transformCompletionList<T extends vscode.CompletionList>(
 	completionList: T,
 	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
@@ -105,7 +106,12 @@ export function transformCompletionList<T extends vscode.CompletionList>(
 					: undefined,
 			}
 			: undefined,
-		items: completionList.items.map(item => transformCompletionItem(item, getOtherRange, document, context)),
+		items: completionList.items
+			.map(item => ({ item, mapped: transformCompletionItem(item, getOtherRange, document, context) }))
+			.filter(({ item, mapped }) =>
+				!item.textEdit === !mapped.textEdit && !item.additionalTextEdits === !mapped.additionalTextEdits
+			)
+			.map(({ mapped }) => mapped),
 	} as T;
 }
 
@@ -219,6 +225,18 @@ export function transformSelectionRanges<T extends vscode.SelectionRange>(
 	return locations.map(location => transformSelectionRange(location, getOtherRange));
 }
 
+/** All of `textEdits`, which belong together; undefined if one of them has no other range. */
+export function transformTextEdits<T extends vscode.TextEdit>(
+	textEdits: T[],
+	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
+	document: vscode.TextDocument,
+): T[] | undefined {
+	const result = textEdits
+		.map(edit => transformTextEdit(edit, getOtherRange, document))
+		.filter(edit => !!edit);
+	return result.length === textEdits.length ? result : undefined;
+}
+
 export function transformTextEdit<T extends vscode.TextEdit | vscode.InsertReplaceEdit>(
 	textEdit: T,
 	getOtherRange: (range: vscode.Range) => vscode.Range | undefined,
@@ -318,6 +336,10 @@ export function transformWorkspaceSymbol(
 	};
 }
 
+/**
+ * `edit` in the source files. The places that a rename has no source range for are left out. Another edit that is applied
+ * partially can leave the document broken, so there is none if any part of it has no source range.
+ */
 export function transformWorkspaceEdit(
 	edit: vscode.WorkspaceEdit,
 	context: LanguageServiceContext,
@@ -325,10 +347,22 @@ export function transformWorkspaceEdit(
 	versions: Record<string, number> = {},
 ) {
 	const sourceResult: vscode.WorkspaceEdit = {};
-	// A code action applied partially can leave the document broken, so it is dropped
-	// as a whole when any of its edits has no source range.
-	const unmappedEdits = new Set<vscode.TextEdit>();
 	let hasResult = false;
+	let hasUnmappedEdit = false;
+
+	const transformEdits = <T extends vscode.TextEdit>(embedded: EmbeddedDocument, edits: T[]) => {
+		const result: T[] = [];
+		for (const edit of edits) {
+			const range = getSourceEditRange(embedded, edit.range);
+			if (range) {
+				result.push({ ...edit, range });
+			}
+			else {
+				hasUnmappedEdit = true;
+			}
+		}
+		return result;
+	};
 
 	for (const tsUri in edit.changeAnnotations) {
 		sourceResult.changeAnnotations ??= {};
@@ -350,33 +384,10 @@ export function transformWorkspaceEdit(
 		const embedded = context.getEmbeddedDocument(URI.parse(tsUri));
 
 		if (embedded) {
-			const tsEdits = edit.changes[tsUri];
-			for (const tsEdit of tsEdits) {
-				unmappedEdits.add(tsEdit);
-			}
-			for (const tsEdit of tsEdits) {
-				if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
-					const range = getSourceRange(embedded, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
-
-					if (range) {
-						unmappedEdits.delete(tsEdit);
-						sourceResult.changes[embedded.source.uri] ??= [];
-						sourceResult.changes[embedded.source.uri].push({
-							newText: tsEdit.newText,
-							range,
-						});
-						hasResult = true;
-					}
-				}
-				else {
-					const range = getSourceRange(embedded, tsEdit.range);
-					if (range) {
-						unmappedEdits.delete(tsEdit);
-						sourceResult.changes[embedded.source.uri] ??= [];
-						sourceResult.changes[embedded.source.uri].push({ newText: tsEdit.newText, range });
-						hasResult = true;
-					}
-				}
+			const edits = transformEdits(embedded, edit.changes[tsUri]);
+			if (edits.length) {
+				(sourceResult.changes[embedded.source.uri] ??= []).push(...edits);
+				hasResult = true;
 			}
 		}
 		else {
@@ -393,44 +404,15 @@ export function transformWorkspaceEdit(
 				const embedded = context.getEmbeddedDocument(URI.parse(tsDocEdit.textDocument.uri));
 
 				if (embedded) {
-					for (const tsEdit of tsDocEdit.edits) {
-						unmappedEdits.add(tsEdit);
-					}
-
-					sourceEdit = {
-						textDocument: {
-							uri: embedded.source.uri,
-							version: versions[embedded.source.uri] ?? null,
-						},
-						edits: [],
-					} satisfies vscode.TextDocumentEdit;
-					for (const tsEdit of tsDocEdit.edits) {
-						if (mode === 'rename' || mode === 'fileName' || mode === 'codeAction') {
-							// fix https://github.com/johnsoncodehk/volar/issues/1091
-							const range = getSourceRange(embedded, tsEdit.range, SpanMapFeature.Rename, SpanMapFidelity.Atom);
-							if (range) {
-								unmappedEdits.delete(tsEdit);
-								sourceEdit.edits.push({
-									annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
-									newText: tsEdit.newText,
-									range,
-								});
-							}
-						}
-						else {
-							const range = getSourceRange(embedded, tsEdit.range);
-							if (range) {
-								unmappedEdits.delete(tsEdit);
-								sourceEdit.edits.push({
-									annotationId: 'annotationId' in tsEdit ? tsEdit.annotationId : undefined,
-									newText: tsEdit.newText,
-									range,
-								});
-							}
-						}
-					}
-					if (!sourceEdit.edits.length) {
-						sourceEdit = undefined;
+					const edits = transformEdits(embedded, tsDocEdit.edits);
+					if (edits.length) {
+						sourceEdit = {
+							textDocument: {
+								uri: embedded.source.uri,
+								version: versions[embedded.source.uri] ?? null,
+							},
+							edits,
+						} satisfies vscode.TextDocumentEdit;
 					}
 				}
 				else {
@@ -479,7 +461,7 @@ export function transformWorkspaceEdit(
 			}
 		}
 	}
-	if (mode === 'codeAction' && unmappedEdits.size) {
+	if (hasUnmappedEdit && mode !== 'rename' && mode !== 'fileName') {
 		return;
 	}
 	if (hasResult) {

@@ -9,7 +9,7 @@ import type {
 	MappedDocument,
 } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getEmbeddedDocuments, getGeneratedPositions, getPlugins, getSourceRange } from '../utils/featureWorkers';
+import { getEmbeddedDocuments, getGeneratedPositions, getPlugins, getSourceEditRange } from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
@@ -104,7 +104,7 @@ export function register(context: LanguageServiceContext, state: State) {
 
 						cacheData.list = transformCompletionList(
 							cacheData.list,
-							range => getSourceRange(embedded, range),
+							range => getSourceEditRange(embedded, range),
 							embedded.document,
 							context,
 						);
@@ -179,7 +179,7 @@ export function register(context: LanguageServiceContext, state: State) {
 					if (docs) {
 						completionList = transformCompletionList(
 							completionList,
-							range => getSourceRange(docs, range, SpanMapFeature.Completion),
+							range => getSourceEditRange(docs, range),
 							document,
 							context,
 						);

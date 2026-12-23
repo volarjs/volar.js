@@ -6,6 +6,7 @@ export * from './lib/utils/embeddedDocumentUri';
 export {
 	getGeneratedPositions,
 	getGeneratedRanges,
+	getSourceEditRange,
 	getSourcePosition,
 	getSourceRange,
 } from './lib/utils/featureWorkers';

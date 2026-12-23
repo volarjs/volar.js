@@ -177,10 +177,38 @@ if (fidelity !== SpanMapFidelity.None) { /* ... */ }
 Results of service plugins are mapped by Volar.js, with two rules of its own on top:
 
 - The end of a segment is a place in the source, also if generated text follows it or the segment is the last one and an atom.
-  An inlay hint behind a word, or a completion that inserts at the cursor behind it, appears behind the word in the source.
-- A range over several segments maps only if it starts and ends at places in the source, inside a segment or at its edge. A
-  formatting or completion edit that starts or ends in generated text is dropped instead of applied at a guessed place.
-  Where generated text is in front of its end, it goes to the start of the segment there, not only to the end of the one before.
+  An inlay hint behind a word appears behind the word in the source.
+- A range over several segments maps only if it starts and ends at places in the source, inside a segment or at its edge. Where
+  generated text is in front of its end, it goes to the start of the segment there, not only to the end of the one before.
+
+### Text edits
+
+As in TypeScript 7.1, an edit of the generated code is written to the source only through one `Verbatim` segment that has all of
+its range, and the `features` of that segment do not matter: they say where a request starts and what it shows.
+
+```ts
+// before: no quick fix, as its edit needed the rename feature too
+{ ...segment, kind: SpanMapKind.Verbatim, features: SpanMapFeature.CodeActions | SpanMapFeature.Rename }
+
+// after
+{ ...segment, kind: SpanMapKind.Verbatim, features: SpanMapFeature.CodeActions }
+```
+
+What happens to an edit with no such place depends on the request:
+
+| Request | An edit without a place |
+|---|---|
+| rename, file rename | is left out, the others are made. A rename does not start at a name that it could not write |
+| code action, document drop | the whole action is left out |
+| completion | the item is left out. If the edit comes with `completionItem/resolve`, the item adds none of its `additionalTextEdits` |
+| inlay hint, color | the hint has no `textEdits`, the form of the color is not offered |
+| formatting | is left out, unless the source has the same text there apart from white space |
+
+- **A rename no longer writes through an `Atom`**, such as the name of a component in another case: the new name went there as it is. To
+  write it in the form of that place, add the edit in the service plugin that provides the rename.
+- **A rename also writes a place that is mapped without `SpanMapFeature.Rename`.** Leave that feature out to keep a rename from
+  starting at a place. To keep it from writing there, map the place as an `Atom`.
+- A service plugin that maps edits itself uses `getSourceEditRange` in place of `getSourceRange`.
 
 ### Linked mappings
 

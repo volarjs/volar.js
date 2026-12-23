@@ -3,7 +3,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getGeneratedRanges, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
+import { getGeneratedRanges, getSourceEditRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, color: vscode.Color, range: vscode.Range, token = NoneCancellationToken) => {
@@ -30,7 +30,7 @@ export function register(context: LanguageServiceContext) {
 				return data
 					.map(colorPresentation => {
 						if (colorPresentation.textEdit) {
-							const range = getSourceRange(docs, colorPresentation.textEdit.range);
+							const range = getSourceEditRange(docs, colorPresentation.textEdit.range);
 							if (!range) {
 								return undefined;
 							}
@@ -38,7 +38,7 @@ export function register(context: LanguageServiceContext) {
 						}
 						if (colorPresentation.additionalTextEdits) {
 							for (const textEdit of colorPresentation.additionalTextEdits) {
-								const range = getSourceRange(docs, textEdit.range);
+								const range = getSourceEditRange(docs, textEdit.range);
 								if (!range) {
 									return undefined;
 								}
