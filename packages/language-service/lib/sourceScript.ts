@@ -57,6 +57,16 @@ export function withText(script: SourceScript, text: string): SourceScript {
 	});
 }
 
+/** The document of a code with another text, which a request makes of it. It leads to the same code and script. */
+export function toDocumentWithText(embedded: EmbeddedDocument, text: string): TextDocument {
+	if (text === embedded.code.text) {
+		return embedded.document;
+	}
+	const document = createDocument(embedded.document.uri, embedded.document.languageId, text);
+	embeddedDocuments.set(document, { ...embedded, document });
+	return document;
+}
+
 function addEmbeddedDocuments(
 	script: SourceScript,
 	code: VirtualCode,
