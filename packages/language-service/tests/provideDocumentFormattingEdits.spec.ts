@@ -463,6 +463,62 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 		});
 	});
 
+	describe('text that is mapped twice, `a=1`', () => {
+		const text = 'a=1';
+		const map = (generatedOffsets: number[]): CodeMapping[] => [{
+			sourceOffsets: generatedOffsets.map(() => 0),
+			generatedOffsets,
+			lengths: generatedOffsets.map(() => text.length),
+			data: { format: true },
+		}];
+		const code = (id: string, text: string, mappings: CodeMapping[]): VirtualCode => ({
+			id,
+			languageId: 'code',
+			text,
+			mappings,
+		});
+
+		it.each<[title: string, embeddedCodes: VirtualCode[], formatted: string[]]>([
+			['by two codes', [code('one', text, map([0])), code('two', text, map([0]))], ['a=1']],
+			['by one code', [code('one', `${text};${text}`, map([0, 4]))], ['a=1;a=1']],
+		])('is formatted once: %s', async (_title, embeddedCodes, formatted) => {
+			const uri = URI.parse('file:///a.vfile');
+			const languagePlugin: LanguagePlugin = {
+				languages: { vfile: ['.vfile'] },
+				createVirtualCode: () => ({ id: 'root', languageId: 'root', text, embeddedCodes }),
+			};
+			const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
+			const texts: string[] = [];
+			const service = createLanguageService(
+				() => script,
+				[{
+					capabilities: { documentFormattingProvider: true },
+					create: () => ({
+						provideDocumentFormattingEdits(document) {
+							if (document.languageId === 'code') {
+								texts.push(document.getText());
+								return [...document.getText().matchAll(/=/g)].map(({ index }) => ({
+									range: { start: document.positionAt(index), end: document.positionAt(index + 1) },
+									newText: ' = ',
+								}));
+							}
+						},
+					}),
+				}],
+				{ workspaceFolders: [] },
+				{},
+			);
+			const edits = await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: true },
+				undefined,
+				undefined,
+			);
+			expect(TextDocument.applyEdits(TextDocument.create(uri.toString(), 'vfile', 0, text), edits!)).toBe('a = 1');
+			expect(texts).toEqual(formatted);
+		});
+	});
+
 	describe('codes of one level, `(code)`', () => {
 		// The formatter of a code indents its lines by the level that it is given, and all but the last one by one more. One that starts
 		// with `!` is put on one line.

@@ -396,7 +396,7 @@ const wrapped: LanguageServicePlugin = {
 ### Formatting
 
 A formatter changes the text of its own code only. Each character of a file belongs to the innermost virtual code that maps it with
-`format: true`, and what a formatter changes anywhere else is left out.
+`format: true`, and what a formatter changes anywhere else is left out. Text that is mapped twice is formatted in the first place only.
 
 White space at the ends of an inner code is changed by both formatters, one after the other: the outer one has the last word if the
 code and its ends are on one line, the inner one if there is a line break.

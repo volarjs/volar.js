@@ -13,6 +13,7 @@ import {
 	placeholder,
 	type TextPart,
 	toSourceChanges,
+	withoutRepeatedText,
 } from '../utils/ownText';
 import { applyChanges, getTextChanges, type TextChange } from '../utils/textChanges';
 
@@ -81,11 +82,14 @@ export function register(context: LanguageServiceContext) {
 		/** Adds the changes of `code` and of the codes in it to `changes`, which has those of the text around it. */
 		async function formatCode(code: VirtualCode, margins: TextChange[], level: number, changes: Set<TextChange>) {
 			// In the order of the source: a code may start on a line whose indentation is written by the formatter of the one in front.
-			const embeddedCodes = (code.embeddedCodes ?? [])
-				.filter(embedded => hasEmbeddedDocument(context, uri, root, embedded))
-				.sort((a, b) => getSourceStart(a) - getSourceStart(b))
-				.map(code => getEmbeddedCode(code, text, margins))
-				.filter(embedded => !!embedded);
+			const embeddedCodes = withoutRepeatedText(
+				(code.embeddedCodes ?? [])
+					.filter(embedded => hasEmbeddedDocument(context, uri, root, embedded))
+					.sort((a, b) => getSourceStart(a) - getSourceStart(b))
+					.map(code => getEmbeddedCode(code, text, margins))
+					.filter(embedded => !!embedded),
+				embedded => embedded.ranges,
+			);
 
 			// One that is on one line, and stays on it, needs no indentation. It is formatted first, for the width of the line around it.
 			for (const embedded of embeddedCodes) {

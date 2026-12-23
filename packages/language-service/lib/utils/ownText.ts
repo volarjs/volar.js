@@ -30,6 +30,26 @@ export interface TextPart {
 	isInner?: boolean;
 }
 
+/**
+ * `items` without those that have text of an earlier one: what is mapped twice is formatted in one place, the first. `items` are in
+ * order, or most of them.
+ */
+export function withoutRepeatedText<T>(items: T[], getRanges: (item: T) => [start: number, end: number][]) {
+	const taken: [start: number, end: number][] = [];
+	let lastEnd = 0;
+	return items.filter(item => {
+		const ranges = getRanges(item);
+		const isRepeated = ranges.some(([start, end]) =>
+			start < lastEnd && taken.some(range => Math.max(start, range[0]) < Math.min(end, range[1]))
+		);
+		if (!isRepeated) {
+			taken.push(...ranges);
+			lastEnd = ranges.reduce((lastEnd, [, end]) => Math.max(lastEnd, end), lastEnd);
+		}
+		return !isRepeated;
+	});
+}
+
 /** `margins` are those of the code around `code`: it has the same one where that starts or ends at the same place. */
 export function getEmbeddedCode(code: VirtualCode, source: string, margins: TextChange[]): EmbeddedCode | undefined {
 	const ranges = [...forEachEmbeddedCode(code)].flatMap(getFormattedMappings).sort((a, b) => a.source - b.source);
@@ -73,9 +93,12 @@ export function getOwnText(code: VirtualCode, source: string, margins: TextChang
 			}))
 		),
 	].sort((a, b) => a.start - b.start || a.end - b.end);
-	const mappings = getFormattedMappings(code)
-		.filter(({ source, sourceEnd, generated, generatedEnd }) => sourceEnd - source === generatedEnd - generated)
-		.sort((a, b) => a.generated - b.generated);
+	const mappings = withoutRepeatedText(
+		getFormattedMappings(code)
+			.filter(({ source, sourceEnd, generated, generatedEnd }) => sourceEnd - source === generatedEnd - generated)
+			.sort((a, b) => a.generated - b.generated),
+		({ source, sourceEnd }) => [[source, sourceEnd]],
+	);
 
 	const parts: TextPart[] = [];
 	const shownMargins = new Set<TextChange>();
