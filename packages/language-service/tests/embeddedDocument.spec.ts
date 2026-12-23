@@ -216,7 +216,7 @@ describe('getEmbeddedDocument', () => {
 			undefined,
 		);
 
-		expect(edits?.map(({ newText }) => newText)).toEqual([' a  b']);
+		expect(TextDocument.applyEdits(TextDocument.create(uri.toString(), 'nested', 0, 'a b'), edits!)).toBe(' a  b');
 		expect(found).toEqual([
 			{ code: 'a b', script: 'a b', source: 'a b', sourceAtStart: 'a b' },
 			{ code: 'b', script: ' a b', source: ' a b', sourceAtStart: 'b' },

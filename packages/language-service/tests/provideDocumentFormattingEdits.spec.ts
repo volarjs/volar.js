@@ -438,4 +438,173 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			expect(await getAsked(text, { root: [[0, 0, '    ']], a: [[1, 1, '    ']] })).toEqual(asked);
 		});
 	});
+
+	describe('codes of one level, `(code)`', () => {
+		// The formatter of a code indents its lines by the level that it is given, and all but the last one by one more. One that starts
+		// with `!` is put on one line.
+		const format = async (marked: string, reverse = false) => {
+			const uri = URI.parse('file:///a.vfile');
+			const text = marked.replace(/[[\]]/g, '');
+			const languagePlugin: LanguagePlugin = {
+				languages: { vfile: ['.vfile'] },
+				createVirtualCode(_fileName, _languageId, snapshot) {
+					const text = snapshot.getText(0, snapshot.getLength());
+					const embeddedCodes = [...text.matchAll(/(?<=\()[^()]+/g)].map(({ index, 0: code }): VirtualCode => ({
+						id: `code_${index}`,
+						languageId: 'code',
+						text: code,
+						mappings: [{
+							sourceOffsets: [index],
+							generatedOffsets: [0],
+							lengths: [code.length],
+							data: { format: true },
+						}],
+					}));
+					return {
+						id: 'root',
+						languageId: 'root',
+						text,
+						embeddedCodes: reverse ? embeddedCodes.reverse() : embeddedCodes,
+					};
+				},
+			};
+			const script = createSourceScript([languagePlugin], { id: uri, fileName: uri.path, snapshot: snapshotOf(text) });
+			const service = createLanguageService(
+				() => script,
+				[{
+					capabilities: { documentFormattingProvider: true },
+					create: () => ({
+						provideDocumentFormattingEdits(document, range, _options, codeOptions) {
+							if (document.languageId !== 'code') {
+								return;
+							}
+							const text = document.getText();
+							return [...text.matchAll(/\n\t*/g)]
+								.filter(({ index }) => document.offsetAt(range.start) <= index && index < document.offsetAt(range.end))
+								.map(({ index, 0: indent }) => {
+									const isLast = index + indent.length === text.length;
+									return {
+										range: { start: document.positionAt(index), end: document.positionAt(index + indent.length) },
+										newText: text[0] === '!'
+											? ' '
+											: '\n' + '\t'.repeat(codeOptions!.initialIndentLevel + (isLast ? 0 : 1)),
+									};
+								});
+						},
+					}),
+				}],
+				{ workspaceFolders: [] },
+				{},
+			);
+			const document = TextDocument.create(uri.toString(), 'vfile', 0, text);
+			const edits = await service.getDocumentFormattingEdits(
+				uri,
+				{ tabSize: 4, insertSpaces: false },
+				marked.includes('[')
+					? { start: document.positionAt(marked.indexOf('[')), end: document.positionAt(marked.indexOf(']') - 1) }
+					: undefined,
+				undefined,
+			);
+			return TextDocument.applyEdits(document, edits ?? []);
+		};
+
+		it.each<[title: string, text: string, formatted: string]>([
+			[
+				'on the line on which the one in front ends',
+				'\t(\na\n) (\nb\n) (\nc\n)\n(\nd\n)',
+				'\t(\n\t\ta\n\t) (\n\t\tb\n\t) (\n\t\tc\n\t)\n(\n\td\n)',
+			],
+			[
+				'on a line that the one in front takes to its own',
+				'\t(!\na\n) (!b) (\nc\n)',
+				'\t(! a ) (!b) (\n\t\tc\n\t)',
+			],
+			[
+				'in a selection that starts in the one in front',
+				'\t(\n[a\n) (\nb\n)]',
+				'\t(\na\n\t) (\n\t\tb\n\t)',
+			],
+			[
+				'in a selection that starts behind the one in front',
+				'\t(\na\n) [(\nb\n)]',
+				'\t(\na\n) (\n\tb\n)',
+			],
+		])('are indented like the line that the ones in front leave: %s', async (_title, text, formatted) => {
+			expect(await format(text)).toBe(formatted);
+			// in the order of the source, not in that of the codes
+			expect(await format(text, true)).toBe(formatted);
+		});
+	});
+
+	describe('its answer', () => {
+		const getEdits = async (text: string, newText: string) => {
+			const uri = URI.parse('file:///a.vfile');
+			const script = createSourceScript(
+				[{ languages: { vfile: ['.vfile'] }, createVirtualCode: () => ({ id: 'root', languageId: 'root', text }) }],
+				{ id: uri, fileName: uri.path, snapshot: snapshotOf(text) },
+			);
+			const service = createLanguageService(
+				() => script,
+				[{
+					capabilities: { documentFormattingProvider: true },
+					create: () => ({
+						provideDocumentFormattingEdits: document => [{
+							range: { start: document.positionAt(0), end: document.positionAt(text.length) },
+							newText,
+						}],
+					}),
+				}],
+				{ workspaceFolders: [] },
+				{},
+			);
+			const document = TextDocument.create(uri.toString(), 'vfile', 0, text);
+			const edits =
+				await service.getDocumentFormattingEdits(uri, { tabSize: 4, insertSpaces: true }, undefined, undefined)
+					?? [];
+			return {
+				edits: edits.map(({ range, newText }) => [document.getText(range), newText]),
+				text: TextDocument.applyEdits(document, edits),
+			};
+		};
+		const lines = Array.from({ length: 20 }, (_, i) => `const name${i} = ${i};\n`).join('');
+
+		it.each<[title: string, text: string, newText: string, edits: [text: string, newText: string][]]>([
+			['nothing', 'a = 1;', 'a = 1;', []],
+			['white space at two places', `a=1;\n${lines}b =   2;\n`, `a = 1;\n${lines}b = 2;\n`, [
+				['', ' '],
+				['', ' '],
+				['  ', ''],
+			]],
+			['the indentation', '{\n\ta;\n\t\tb;\n}\n', '{\n\ta;\n\tb;\n}', [['\t', ''], ['\n', '']]],
+			['a line break of two characters', 'a;\r\nb;\r\n', 'a;\nb;\r\n', [['\r\n', '\n']]],
+			['characters at two places', `a = 'b'\n${lines}c = 'd'`, `a = "b";\n${lines}c = "d";`, [
+				["'b'", '"b";'],
+				["'d'", '"d";'],
+			]],
+			['a long text that is left out', `a;\n${lines}b;`, 'a;\nb;', [[lines, '']]],
+			['a line that is put elsewhere', `${lines}import a;\n`, `import a;\n${lines}`, [
+				['', 'import a;\n'],
+				[';\nimport a', ''],
+			]],
+			['one of two halves of a character', '\u{1f600} a', '\u{1f601} a', [['\u{1f600}', '\u{1f601}']]],
+			['all', 'a b c', '(d)\n', [['a b c', '(d)\n']]],
+		])('is about what changes: %s', async (_title, text, newText, edits) => {
+			expect(await getEdits(text, newText)).toEqual({ edits, text: newText });
+		});
+
+		it('makes the text of the formatters, whatever that is', async () => {
+			let seed = 1;
+			const random = (count: number) => (seed = seed * 48271 % 2147483647) % count;
+			const parts = ['\r', '\n', '\r\n', ' ', '\t', 'a', 'b', '\u{1f600}', '\u{1f601}', '\ud83d', 'ab;ab;ab;ab;'];
+			const createText = () => Array.from({ length: random(12) }, () => parts[random(parts.length)]);
+			for (let i = 0; i < 1000; i++) {
+				const text = createText();
+				const newText = [...text];
+				for (let count = random(4); count >= 0; count--) {
+					newText.splice(random(newText.length + 1), random(3), ...createText().slice(0, 2));
+				}
+				expect((await getEdits(text.join(''), newText.join(''))).text).toBe(newText.join(''));
+			}
+		});
+	});
 });
