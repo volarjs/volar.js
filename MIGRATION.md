@@ -214,6 +214,22 @@ const mappings = [
 With the first alone, "Go to Definition" leads to the start of the file; with the second alone, a rename leaves the first letter out.
 This works in 2.4 too, but there `findReferences` lists such a name twice.
 
+### Your own code in front of that of the file
+
+TypeScript adds the first import of a file at the start of its text. If your code is there, an import that the user accepts from
+a completion or a quick fix is left out, because the file has no such place. Put your code after that of the file, or say where the
+import goes, with a mapping without a length:
+
+```ts
+const mappings = [
+	{ sourceOffsets: [0], generatedOffsets: [header.length], lengths: [text.length], data },
+	{ sourceOffsets: [0], generatedOffsets: [0], lengths: [0], data }, // the last one
+];
+```
+
+In a file that starts with a directive as `'use client'`, take the start of the next statement as the source offset. As the first
+mapping, it would take the requests at the start of the file, such as "Expand selection".
+
 ### Errors that the plugin finds
 
 A file that your parser or compiler could not read can say so with its code. TypeScript then has these errors as syntax errors
@@ -536,7 +552,7 @@ What we found in their published code. All of them return `text` instead of the 
 | Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; in `ember-tsc`, the errors of the transform → `diagnostics`, with `diagnosticSource: 'glint'`, instead of the patches of `decorateProgram` and of `program.emit`; `scripts.get` in the tsserver plugin; the extension and the project of the user can have different versions, see [Before you start](#before-you-start); `resolveLanguageServiceHost`, which nothing calls there, can go |
 | CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors can be `diagnostics`, with `diagnosticSource: 'css-modules-kit'`; `mapperFactory` can go, see [A name with quotes](#a-name-with-quotes-in-the-generated-code), and so can what `findReferences` merges |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
-| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go |
+| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go. For a macro that puts code at the start, see [Your own code in front](#your-own-code-in-front-of-that-of-the-file) |
 | Twoslash | `createLanguage` and `scripts.set` → `createSourceScript` |
 | MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode`; the errors of its `diagnostics` → `diagnostics` of the code, so that `tsc` reports them too, and its warnings stay in the service plugin |
 | Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go; `errors` of the template can be `diagnostics`, if `tsc` should report what the build does |
