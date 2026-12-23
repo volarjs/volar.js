@@ -11,7 +11,7 @@ import type { URI } from 'vscode-uri';
 import { withText } from '../sourceScript';
 import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext, SourceScript } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getPlugins, getSourceRange } from '../utils/featureWorkers';
+import { getPlugins, getSourceRange, safeCall } from '../utils/featureWorkers';
 import { getTextChanges } from '../utils/textChanges';
 
 export function register(context: LanguageServiceContext) {
@@ -163,32 +163,20 @@ export function register(context: LanguageServiceContext) {
 					break;
 				}
 
-				let edits: vscode.TextEdit[] | null | undefined;
-
-				try {
-					if (onTypeParams) {
-						edits = await plugin[1].provideOnTypeFormattingEdits?.(
-							document,
-							range.end,
-							onTypeParams.ch,
-							options,
-							codeOptions,
-							token,
-						);
-					}
-					else {
-						edits = await plugin[1].provideDocumentFormattingEdits?.(
-							document,
-							range,
-							options,
-							codeOptions,
-							token,
-						);
-					}
-				}
-				catch (err) {
-					console.warn(err);
-				}
+				const edits = await safeCall(
+					() =>
+						onTypeParams
+							? plugin[1].provideOnTypeFormattingEdits?.(
+								document,
+								range.end,
+								onTypeParams.ch,
+								options,
+								codeOptions,
+								token,
+							)
+							: plugin[1].provideDocumentFormattingEdits?.(document, range, options, codeOptions, token),
+					`Language service plugin "${plugin[0].name}" failed to format ${document.uri}.`,
+				);
 
 				if (!edits) {
 					continue;

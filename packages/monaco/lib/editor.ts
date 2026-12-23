@@ -93,12 +93,11 @@ export function activateMarkers(
 
 		const token = createTokenForModelChange(model);
 		const languageService = await worker.withSyncedResources(getSyncUris());
-		const diagnostics = await languageService.getDiagnostics(
-			getRequestId(token.token, languageService),
-			model.uri,
+		const diagnostics = await unlessChanged(
+			token,
+			languageService.getDiagnostics(getRequestId(token.token, languageService), model.uri),
 		);
-		token.dispose();
-		if (token.token.isCancellationRequested) {
+		if (!diagnostics) {
 			return;
 		}
 		const result = diagnostics.map(error => {
@@ -189,23 +188,22 @@ export function activateAutoInsertion(
 					return;
 				}
 				const languageService = await worker.withSyncedResources(getSyncUris());
-				const edit = await languageService.getAutoInsertSnippet(
-					getRequestId(token.token, languageService),
-					model.uri,
-					fromPosition({
-						lineNumber: lastChange.range.startLineNumber,
-						column: lastChange.range.startColumn + lastChange.text.length,
-					}),
-					{
-						text: lastChange.text,
-						rangeOffset: lastChange.rangeOffset,
-						rangeLength: lastChange.rangeLength,
-					},
+				const edit = await unlessChanged(
+					token,
+					languageService.getAutoInsertSnippet(
+						getRequestId(token.token, languageService),
+						model.uri,
+						fromPosition({
+							lineNumber: lastChange.range.startLineNumber,
+							column: lastChange.range.startColumn + lastChange.text.length,
+						}),
+						{
+							text: lastChange.text,
+							rangeOffset: lastChange.rangeOffset,
+							rangeLength: lastChange.rangeLength,
+						},
+					),
 				);
-				token.dispose();
-				if (token.token.isCancellationRequested) {
-					return;
-				}
 				const codeEditor = editor.getEditors().find(e => e.getModel() === model);
 				if (codeEditor && edit) {
 					if (typeof edit === 'string') {
@@ -220,6 +218,25 @@ export function activateAutoInsertion(
 			})();
 			timeout = undefined;
 		}, 100);
+	}
+}
+
+/** `answer`, or nothing if the model changed in the meantime: then neither the answer nor an error is about the text it has now. */
+async function unlessChanged<T>(
+	{ token, dispose }: ReturnType<typeof createTokenForModelChange>,
+	answer: Promise<T>,
+): Promise<T | undefined> {
+	try {
+		const result = await answer;
+		return token.isCancellationRequested ? undefined : result;
+	}
+	catch (error) {
+		if (!token.isCancellationRequested) {
+			throw error;
+		}
+	}
+	finally {
+		dispose();
 	}
 }
 

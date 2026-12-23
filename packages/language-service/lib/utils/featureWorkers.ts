@@ -2,12 +2,13 @@ import { type MappedPosition, type Mapper, type SpanMapFeature, SpanMapFidelity 
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import type {
-	LanguageServiceContext,
-	LanguageServicePlugin,
-	LanguageServicePluginInstance,
-	MappedDocument,
-	SourceScript,
+import {
+	isContentModified,
+	type LanguageServiceContext,
+	type LanguageServicePlugin,
+	type LanguageServicePluginInstance,
+	type MappedDocument,
+	type SourceScript,
 } from '../types';
 
 /**
@@ -161,6 +162,9 @@ export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) 
 		return await cb();
 	}
 	catch (err) {
+		if (isContentModified(err)) {
+			throw err;
+		}
 		console.warn(errorMsg, err);
 	}
 }
