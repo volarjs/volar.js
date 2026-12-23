@@ -43,7 +43,7 @@ export function register(context: LanguageServiceContext) {
 			};
 
 		if (!sourceScript.generated) {
-			return await tryFormat(document, undefined, 0, range);
+			return await tryFormat(document, undefined, undefined, range);
 		}
 
 		// Each level is formatted in the text that the levels before it left, and `start` and `end` are offsets in that text.
@@ -59,7 +59,8 @@ export function register(context: LanguageServiceContext) {
 		) {
 			let edits: vscode.TextEdit[] = [];
 
-			for (const docs of current) {
+			// In the order of the source: a code may start on a line whose indentation is written by the formatter of the one in front.
+			for (const docs of current.sort((a, b) => getSourceStart(a) - getSourceStart(b))) {
 				const { code } = docs;
 				const formattedRanges = getFormattedRanges(code, start, end);
 				if (!formattedRanges.length) {
@@ -90,7 +91,10 @@ export function register(context: LanguageServiceContext) {
 					}
 				}
 
-				const embeddedEdits = await tryFormat(document, docs, depth, {
+				const embeddedEdits = await tryFormat(document, docs, {
+					level: depth,
+					initialIndentLevel: getIndentLevel(docs.source, getSourceStart(docs), edits, options),
+				}, {
 					start: document.positionAt(embeddedRange.start),
 					end: document.positionAt(embeddedRange.end),
 				});
@@ -114,6 +118,7 @@ export function register(context: LanguageServiceContext) {
 						});
 					}
 				}
+				edits.sort((a, b) => docs.source.offsetAt(a.range.start) - docs.source.offsetAt(b.range.start));
 			}
 
 			if (edits.length > 0) {
@@ -138,31 +143,15 @@ export function register(context: LanguageServiceContext) {
 		async function tryFormat(
 			document: TextDocument,
 			embedded: EmbeddedDocument | undefined,
-			embeddedLevel: number,
+			codeOptions: EmbeddedCodeFormattingOptions | undefined,
 			range: vscode.Range,
 		) {
 			if (context.disabledEmbeddedDocumentUris.has(document.uri)) {
 				return;
 			}
 
-			let codeOptions: EmbeddedCodeFormattingOptions | undefined;
-
-			if (embedded) {
-				const { script, code, source, map } = embedded;
-				const firstSegment = map.segments[0];
-				codeOptions = {
-					level: embeddedLevel,
-					initialIndentLevel: 0,
-				};
-				if (firstSegment) {
-					const startOffset = firstSegment.originalStart;
-					const startPosition = source.positionAt(startOffset);
-					codeOptions.initialIndentLevel = computeInitialIndent(
-						source.getText(),
-						source.offsetAt({ line: startPosition.line, character: 0 }),
-						options,
-					);
-				}
+			if (embedded && codeOptions) {
+				const { script, code } = embedded;
 				for (const plugin of getPlugins(context, capabilities => capabilities.documentFormattingProvider)) {
 					codeOptions = await plugin[1].resolveEmbeddedCodeFormattingOptions?.(script, code, codeOptions, token)
 						?? codeOptions;
@@ -238,6 +227,39 @@ function getEmbeddedDocumentsAt(
 			);
 	}
 	return codes.map(({ id }) => generated!.embeddedDocuments.get(id)!);
+}
+
+function getSourceStart({ map }: EmbeddedDocument) {
+	return map.segments[0]?.originalStart ?? 0;
+}
+
+/** The indentation of the line that `offset` is on after those of `edits` that are in front of it. The edits are in order. */
+function getIndentLevel(
+	document: TextDocument,
+	offset: number,
+	edits: vscode.TextEdit[],
+	options: vscode.FormattingOptions,
+) {
+	const position = document.positionAt(offset);
+	let start = position;
+	let text = '';
+	for (let i = edits.length - 1; i >= 0; i--) {
+		const { range, newText } = edits[i];
+		if (document.offsetAt(range.end) > offset) {
+			continue;
+		}
+		if (range.end.line < start.line) {
+			break;
+		}
+		text = newText + document.getText({ start: range.end, end: start }) + text;
+		start = range.start;
+	}
+	text = document.getText({ start: { line: start.line, character: 0 }, end: start }) + text;
+	return computeInitialIndent(
+		text + document.getText({ start: position, end: { line: position.line + 1, character: 0 } }),
+		Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r')) + 1,
+		options,
+	);
 }
 
 function computeInitialIndent(content: string, i: number, options: vscode.FormattingOptions) {
