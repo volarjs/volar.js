@@ -31,11 +31,15 @@ export function register(context: LanguageServiceContext) {
 			},
 			edit => {
 				if (edit.additionalEdit) {
-					edit.additionalEdit = transformWorkspaceEdit(
+					const additionalEdit = transformWorkspaceEdit(
 						edit.additionalEdit,
 						context,
 						undefined,
 					);
+					if (!additionalEdit) {
+						return;
+					}
+					edit.additionalEdit = additionalEdit;
 				}
 				return edit;
 			},

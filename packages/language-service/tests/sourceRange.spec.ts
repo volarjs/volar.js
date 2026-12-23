@@ -12,7 +12,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { createLanguageService, type LanguageServicePluginInstance, type MappedDocument } from '../index';
 import { NoneCancellationToken } from '../lib/utils/cancellation';
-import { getSourcePosition, getSourceRange } from '../lib/utils/featureWorkers';
+import { getSourceEditRange, getSourcePosition, getSourceRange } from '../lib/utils/featureWorkers';
 import { createHost } from './host';
 
 const { SpanMap: TypeScriptSpanMap } = require('typescript-7/ast') as typeof import('typescript-7/ast', {
@@ -85,6 +85,22 @@ for (const [name, Map] of Object.entries({ SpanMap, TypeScriptSpanMap })) {
 			expect(getSourceRange(docs, range, undefined, SpanMapFidelity.Atom)).toBeUndefined();
 		});
 
+		it('inserts at the end of a text, not at an atom that starts there', () => {
+			// `b` is generated as `B`
+			const docs: MappedDocument = {
+				source: TextDocument.create('file:///source', 'source', 0, 'a b'),
+				document: TextDocument.create('file:///generated', 'generated', 0, 'aB'),
+				map: new Map([
+					{ virtualStart: 0, virtualEnd: 1, originalStart: 0, originalEnd: 1, kind: SpanMapKind.Verbatim },
+					{ virtualStart: 1, virtualEnd: 2, originalStart: 2, originalEnd: 3, kind: SpanMapKind.Atom },
+				]),
+			};
+			const emptyRangeAt = (character: number) => ({ start: { line: 0, character }, end: { line: 0, character } });
+			expect(getSourceEditRange(docs, emptyRangeAt(1))).toEqual(emptyRangeAt(1));
+			expect(getSourceRange(docs, emptyRangeAt(1))).toEqual(emptyRangeAt(2));
+			expect(getSourceEditRange(docs, emptyRangeAt(2))).toBeUndefined();
+		});
+
 		it('maps a range up to the text of the source that generated text is in front of', () => {
 			// `_` stands for a content that the generator left out
 			const element: MappedDocument = {
@@ -155,7 +171,7 @@ describe('at the end of a file that ends with an atom', () => {
 		expect(hints?.map(hint => hint.position)).toEqual([sourceEnd.start]);
 	});
 
-	it('inserts a completion behind the atom', async () => {
+	it('offers no completion that inserts behind the atom', async () => {
 		const service = createService({
 			provideCompletionItems: document => ({
 				isIncomplete: false,
@@ -165,6 +181,6 @@ describe('at the end of a file that ends with an atom', () => {
 			}),
 		});
 		const list = await service.getCompletionItems(uri, sourceEnd.start);
-		expect(list.items.map(item => item.textEdit)).toEqual([{ newText: '.member', range: sourceEnd }]);
+		expect(list.items).toEqual([]);
 	});
 });

@@ -3,7 +3,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getGeneratedPositions, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
+import { getGeneratedPositions, getSourceEditRange, languageFeatureWorker } from '../utils/featureWorkers';
 
 export function register(context: LanguageServiceContext) {
 	return (uri: URI, position: vscode.Position, token = NoneCancellationToken) => {
@@ -24,7 +24,7 @@ export function register(context: LanguageServiceContext) {
 					return item;
 				}
 				if ('start' in item && 'end' in item) {
-					return getSourceRange(docs, item);
+					return getSourceEditRange(docs, item);
 				}
 				return item;
 			},

@@ -182,20 +182,20 @@ export function getSourceRange(
 	{ source, document, map }: MappedDocument,
 	range: vscode.Range,
 	feature?: SpanMapFeature,
-	fidelity = SpanMapFidelity.Approximate,
+	fidelity: Exclude<SpanMapFidelity, SpanMapFidelity.None> = SpanMapFidelity.Approximate,
 ): vscode.Range | undefined {
 	const pos = document.offsetAt(range.start);
 	const end = document.offsetAt(range.end);
 	if (pos >= end) {
-		const mapped = toOriginalPosition(map, pos, feature);
-		if (mapped.fidelity !== SpanMapFidelity.None && mapped.fidelity <= fidelity) {
+		const mapped = toOriginalPosition(map, pos, feature, fidelity);
+		if (mapped.fidelity <= fidelity) {
 			const position = source.positionAt(mapped.position);
 			return { start: position, end: position };
 		}
 		return;
 	}
 	const mapped = map.virtualToOriginalSpan({ pos, end });
-	if (mapped.fidelity === SpanMapFidelity.None || mapped.fidelity > fidelity) {
+	if (mapped.fidelity > fidelity) {
 		return;
 	}
 	const places = mapped.fidelity === SpanMapFidelity.Approximate
@@ -211,6 +211,16 @@ export function getSourceRange(
 			),
 		};
 	}
+}
+
+/**
+ * The source range of a text edit; none unless one verbatim segment has all of `range`. Only there is an edit of the generated
+ * text the same edit of the source.
+ *
+ * The features of the segment do not count, as in TypeScript 7.1: they say where a request starts and what it shows.
+ */
+export function getSourceEditRange(docs: MappedDocument, range: vscode.Range) {
+	return getSourceRange(docs, range, undefined, SpanMapFidelity.Exact);
 }
 
 export function getSourcePosition(
@@ -251,17 +261,25 @@ export function* getGeneratedPositions(
 
 /**
  * The map counts the end of a segment as generated text, or as the start of the last segment if that is an atom. Here it is
- * the end of the segment, where the cursor is behind a word: an empty edit, or an inlay hint, goes there.
+ * the end of the segment, where the cursor is behind a word: an empty edit, or an inlay hint, goes there. If another segment
+ * starts at `position`, that one comes first, unless it maps with less than `fidelity`.
  */
-function toOriginalPosition(map: Mapper, position: number, feature: SpanMapFeature | undefined): MappedPosition {
+function toOriginalPosition(
+	map: Mapper,
+	position: number,
+	feature: SpanMapFeature | undefined,
+	fidelity = SpanMapFidelity.Approximate,
+): MappedPosition {
 	const mapped = lookUp(map, position, feature);
 	const last = map.segments[map.segments.length - 1];
 	const isLastEnd = position === last?.virtualEnd && position !== last.virtualStart;
-	if (mapped.fidelity !== SpanMapFidelity.None && !isLastEnd) {
+	if (mapped.fidelity <= fidelity && !isLastEnd) {
 		return mapped;
 	}
-	const { fidelity } = lookUp(map, position - 1, feature);
-	return { position: map.virtualToOriginalSpan({ pos: position - 1, end: position }).range.end, fidelity };
+	return {
+		position: map.virtualToOriginalSpan({ pos: position - 1, end: position }).range.end,
+		fidelity: lookUp(map, position - 1, feature).fidelity,
+	};
 }
 
 function lookUp(map: Mapper, position: number, feature: SpanMapFeature | undefined) {

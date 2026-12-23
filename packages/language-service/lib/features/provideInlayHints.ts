@@ -3,8 +3,8 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getSourcePosition, getSourceRange, languageFeatureWorker } from '../utils/featureWorkers';
-import { transformTextEdit } from '../utils/transform';
+import { getSourceEditRange, getSourcePosition, languageFeatureWorker } from '../utils/featureWorkers';
+import { transformTextEdits } from '../utils/transform';
 
 export interface InlayHintData {
 	uri: string;
@@ -66,16 +66,17 @@ export function register(context: LanguageServiceContext) {
 				}
 				return inlayHints
 					.map((_inlayHint): vscode.InlayHint | undefined => {
-						const edits = _inlayHint.textEdits
-							?.map(textEdit => transformTextEdit(textEdit, range => getSourceRange(docs, range), docs.document))
-							.filter(textEdit => !!textEdit);
-
 						const position = getSourcePosition(docs, _inlayHint.position, SpanMapFeature.InlayHints);
 						if (position) {
 							return {
 								..._inlayHint,
 								position,
-								textEdits: edits,
+								textEdits: _inlayHint.textEdits
+									&& transformTextEdits(
+										_inlayHint.textEdits,
+										range => getSourceEditRange(docs, range),
+										docs.document,
+									),
 							};
 						}
 					})
