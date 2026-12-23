@@ -161,6 +161,15 @@ return { id: 'root', languageId: 'foo', text, embeddedCodes };
 Without `mappings`, each position is the same in the file and in the code, for every feature. That is only for a code with the
 text of the file: for another text without `mappings` there is an error. A code that has nothing to do with the text of the file has `mappings: []`, as before.
 
+Where you read the mappings of a code, also of your own, use `getMappings(code)` of `@volar/language-core` instead of `code.mappings`.
+
+If other packages can add codes to yours, as the macros of ts-macro do, those written for 2.4 still give a `snapshot`. Convert them after
+such a package ran:
+
+```ts
+code.text ??= code.snapshot.getText(0, code.snapshot.getLength());
+```
+
 ### What a plugin keeps
 
 There is no `disposeVirtualCode`, and `getAssociatedScript` gives a file without the code generated from it. Keep what you found out
@@ -429,6 +438,9 @@ code and its ends are on one line, the inner one if there is a line break.
   selected lines only. If your formatter changes more than that, let it keep to `range`: such an answer is applied as a whole.
 - `\n` in an edit becomes the line break that the file has.
 
+The answer to the editor has one edit for each place that changes, no longer one that replaces the file. A test that compares the edits
+should compare the text after they are applied.
+
 All codes are formatted in the file as it is. `createVirtualCode` is not called for copies of it any more, and
 `context.getEmbeddedDocument(document)` gives the code and the script of the file.
 
@@ -552,11 +564,11 @@ What we found in their published code. All of them return `text` instead of the 
 | Glint | `languages: { 'glimmer-ts': ['.gts'], 'glimmer-js': ['.gjs'], 'typescript.glimmer': [], 'javascript.glimmer': [] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`; in `ember-tsc`, the errors of the transform → `diagnostics`, with `diagnosticSource: 'glint'`, instead of the patches of `decorateProgram` and of `program.emit`; `scripts.get` in the tsserver plugin; the extension and the project of the user can have different versions, see [Before you start](#before-you-start); `resolveLanguageServiceHost`, which nothing calls there, can go |
 | CSS Modules Kit | `languages: { css: ['.css'] }`; `language.scripts.get` → `getScript`, and the `CSSModule` kept by snapshot, as it is read of files that are not open; its parse errors can be `diagnostics`, with `diagnosticSource: 'css-modules-kit'`; `mapperFactory` can go, see [A name with quotes](#a-name-with-quotes-in-the-generated-code), and so can what `findReferences` merges |
 | Angular (JetBrains) | `languages: { typescript: ['.ts', '.mts', '.cts'], html: ['.html'] }`; `updateVirtualCode` → return a new code; `mapperFactory` → `createMapper`; `getServiceScript(language, file)` → `getServiceScript(file)`; the range functions without `language` |
-| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go. For a macro that puts code at the start, see [Your own code in front](#your-own-code-in-front-of-that-of-the-file) |
+| ts-macro | `languages: { typescript: ['.ts', '.mts', '.cts'], typescriptreact: ['.tsx'] }`; its patch of `toSourceRanges` can go. A macro of another package, such as `vue-jsx-vapor`, may still add a code with a `snapshot`: see [The text of a code](#the-text-of-a-code). For a macro that puts code at the start, see [Your own code in front](#your-own-code-in-front-of-that-of-the-file) |
 | Twoslash | `createLanguage` and `scripts.set` → `createSourceScript` |
 | MDsveX | `languages: { pfm: ['.pfm', '.svx'] }`, as a getter if the config adds others; the cache kept by snapshot instead of `updateVirtualCode` and `disposeVirtualCode`; the errors of its `diagnostics` → `diagnostics` of the code, so that `tsc` reports them too, and its warnings stay in the service plugin |
 | Mpx | the `sfc` of `app.mpx` and the registry of files kept by snapshot; `ctx.getAssociatedScript` for the files that it watches itself; `targetIds` and `isAssociationDirty` can go; `errors` of the template can be `diagnostics`, if `tsc` should report what the build does |
-| unplugin-dts, vue-sfc-transformer | `scripts.delete` can go. The language plugin is the one of the installed `@vue/language-core`: both have to be for the same version of Volar, so ask for a version of Vue that is |
+| unplugin-dts, vue-sfc-transformer | `scripts.delete` can go. The language plugin is the one of the installed `@vue/language-core`: both have to be for the same version of Volar, so ask for a version of Vue that is. An adapter for a Vue made for 2.4 also gives each code a `text`, see [The text of a code](#the-text-of-a-code) |
 | TSRX | `getLanguageId` → `languages`; `updateVirtualCode` → return a new code; `setup` of `createLanguageServicePlugin` instead of the copy of it, whose internal functions changed. The compile errors stay in the patches of `decorateProgram` and `process.exit`, as they have warnings and codes with letters: keep them by snapshot, or each file is compiled twice |
 | Vue Vine | `languages: { typescript: ['.vine.ts'] }`; `createLanguage` of the server; `decodeEmbeddedDocumentUri` and what follows → `context.getEmbeddedDocument(document)`, whose `map` replaces `language.maps.get`; `vineCompileErrs` → `diagnostics`. Its warnings stay in the service plugin |
 | golar | `getLanguageId` → `languages`; `createSourceScript` instead of calling the plugins; `getVirtualCodeErrors` → `diagnostics` |
