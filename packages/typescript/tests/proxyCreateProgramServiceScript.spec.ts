@@ -102,6 +102,23 @@ describe('proxyCreateProgram with the code of a plugin', () => {
 		expect(getErrors(program)).toEqual(['comp.vfile:13:5', 'index.ts:51:4']);
 	});
 
+	// `tsc -b` and `tsc --watch` ask with `getBindAndCheckDiagnostics`, which the declarations of TypeScript leave out.
+	it.each(['getSemanticDiagnostics', 'getBindAndCheckDiagnostics'] as const)(
+		'answers %s with an error that has no file',
+		name => {
+			fs.writeFileSync(`${root}/using.vfile`, `using value = null;\nconst wrong: string = 1;\n`);
+			const program = proxyCreateProgram(ts, ts.createProgram, () => [new VfilePlugin()])({
+				rootNames: [`${root}/using.vfile`],
+				options: { lib: ['lib.es5.d.ts'], types: [], target: ts.ScriptTarget.ES2022 },
+				host: ts.createCompilerHost({}),
+			}) as ts.Program & { getBindAndCheckDiagnostics: ts.Program['getSemanticDiagnostics'] };
+			const errors = program[name](program.getSourceFile(`${root}/using.vfile`))
+				.map(({ file, code }) => `${file ? path.basename(file.fileName) : 'no file'}: ${code}`);
+			expect(errors).toContain('no file: 2318');
+			expect(errors).toContain('using.vfile: 2322');
+		},
+	);
+
 	it('takes a file of a plugin as a root file', () => {
 		const program = proxyCreateProgram(ts, ts.createProgram, () => [new VfilePlugin()])({
 			rootNames: [`${root}/comp.vfile`],
