@@ -24,57 +24,15 @@ export function decorateProgram(getServiceScript: ServiceScriptReader, program: 
 				.filter(d => !!d),
 		};
 	};
-	program.getSyntacticDiagnostics = (sourceFile, cancellationToken) => {
-		if (!sourceFile) {
-			return getSyntacticDiagnostics(undefined, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d);
-		}
-		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
-			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
-			return getSyntacticDiagnostics(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d)
-				.filter(d => !serviceScript || !d.file || getServiceScript(d.file.fileName)[2] === sourceScript);
-		}
-	};
-	program.getSemanticDiagnostics = (sourceFile, cancellationToken) => {
-		if (!sourceFile) {
-			return getSemanticDiagnostics(undefined, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d);
-		}
-		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
-			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
-			return getSemanticDiagnostics(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d)
-				.filter(d => !serviceScript || !d.file || getServiceScript(d.file.fileName)[2] === sourceScript);
-		}
-	};
+	program.getSyntacticDiagnostics = decorateGetDiagnostics(getSyntacticDiagnostics);
+	program.getSemanticDiagnostics = decorateGetDiagnostics(getSemanticDiagnostics);
 	program.getGlobalDiagnostics = cancellationToken => {
 		return getGlobalDiagnostics(cancellationToken)
 			.map(d => transformDiagnostic(getServiceScript, d, program, true))
 			.filter(d => !!d);
 	};
 	// @ts-ignore
-	program.getBindAndCheckDiagnostics = (sourceFile, cancellationToken) => {
-		if (!sourceFile) {
-			return (getBindAndCheckDiagnostics as typeof getSyntacticDiagnostics)(undefined, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d);
-		}
-		else {
-			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
-			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
-			return (getBindAndCheckDiagnostics as typeof getSyntacticDiagnostics)(actualSourceFile, cancellationToken)
-				.map(d => transformDiagnostic(getServiceScript, d, program, true))
-				.filter(d => !!d)
-				.filter(d => !serviceScript || getServiceScript(d.file.fileName)[2] === sourceScript);
-		}
-	};
+	program.getBindAndCheckDiagnostics = decorateGetDiagnostics(getBindAndCheckDiagnostics);
 
 	// fix https://github.com/vuejs/language-tools/issues/4099 with `incremental`
 	program.getSourceFileByPath = path => {
@@ -84,4 +42,23 @@ export function decorateProgram(getServiceScript: ServiceScriptReader, program: 
 		}
 		return sourceFile;
 	};
+
+	function decorateGetDiagnostics<T extends ts.Diagnostic>(
+		getDiagnostics: (sourceFile?: ts.SourceFile, cancellationToken?: ts.CancellationToken) => readonly T[],
+	): typeof getDiagnostics {
+		return (sourceFile, cancellationToken) => {
+			if (!sourceFile) {
+				return getDiagnostics(undefined, cancellationToken)
+					.map(d => transformDiagnostic(getServiceScript, d, program, true))
+					.filter(d => !!d);
+			}
+			const [serviceScript, targetScript, sourceScript] = getServiceScript(sourceFile.fileName);
+			const actualSourceFile = targetScript ? program.getSourceFile(targetScript.id) : sourceFile;
+			return getDiagnostics(actualSourceFile, cancellationToken)
+				.map(d => transformDiagnostic(getServiceScript, d, program, true))
+				.filter(d => !!d)
+				// An error that belongs to no file, such as a global type that is missing, is found by the check of a file.
+				.filter(d => !serviceScript || !d.file || getServiceScript(d.file.fileName)[2] === sourceScript);
+		};
+	}
 }
