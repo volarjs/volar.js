@@ -158,17 +158,18 @@ describe('proxyCreateProgram diagnostics', () => {
 				fs.writeFileSync(fileName, `using value = null;\nconst wrong: string = 1;\n`);
 				const plugin: LanguagePlugin<string> = {
 					getLanguageId: id => id.endsWith('.vfile') ? 'vfile' : undefined,
-					createVirtualCode: (_id, languageId, snapshot) => languageId !== 'vfile' ? undefined : {
-						id: 'root',
-						languageId: 'typescript',
-						snapshot,
-						mappings: [{
-							sourceOffsets: [0],
-							generatedOffsets: [0],
-							lengths: [snapshot.getLength()],
-							data: { verification: true },
-						}],
-					},
+					createVirtualCode: (_id, languageId, snapshot) =>
+						languageId !== 'vfile' ? undefined : {
+							id: 'root',
+							languageId: 'typescript',
+							snapshot,
+							mappings: [{
+								sourceOffsets: [0],
+								generatedOffsets: [0],
+								lengths: [snapshot.getLength()],
+								data: { verification: true },
+							}],
+						},
 					typescript: {
 						extraFileExtensions: [
 							{ extension: 'vfile', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred },

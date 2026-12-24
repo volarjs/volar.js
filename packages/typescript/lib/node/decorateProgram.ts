@@ -73,7 +73,7 @@ export function decorateProgram(language: Language<string>, program: ts.Program)
 			return (getBindAndCheckDiagnostics as typeof getSyntacticDiagnostics)(actualSourceFile, cancellationToken)
 				.map(d => transformDiagnostic(language, d, program, true))
 				.filter(d => !!d)
-				.filter(d => !serviceScript || language.scripts.get(d.file.fileName) === sourceScript);
+				.filter(d => !serviceScript || !d.file || language.scripts.get(d.file.fileName) === sourceScript);
 		}
 	};
 
