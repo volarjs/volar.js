@@ -38,12 +38,7 @@ export function createScriptReader<T>(
 	const readFile = (fileName: string) => read(asId(fileName));
 	return id => {
 		const input = read(id);
-		const old = scripts.get(id);
-		const script = input && (
-			old
-				? updateSourceScript(plugins, old, input, readFile)
-				: createSourceScript(plugins, input, readFile)
-		);
+		const script = input && createSourceScript(plugins, input, readFile, scripts.get(id));
 		if (script) {
 			scripts.set(id, script);
 		}
@@ -73,36 +68,20 @@ export function assertLanguagePlugins(plugins: LanguagePlugin[]) {
  * Makes a version of a script, with the code that the first plugin to take it generates.
  *
  * `readFile` gives the scripts that a plugin asks for to generate the code from them too.
+ *
+ * `old` is an earlier version of the same script, made with the same plugins, if the host kept one. It only saves time, and
+ * gives the `id` and the `fileName`: it is returned itself if nothing changed since, and else given to the plugin that generated
+ * it. It is not changed: a request that is not answered yet can still read it.
  */
 export function createSourceScript<T>(
 	plugins: LanguagePlugin[],
 	input: ScriptInput<T>,
 	readFile?: (fileName: string) => ScriptInput<T> | undefined,
+	old?: SourceScript<T>,
 ): SourceScript<T> {
-	return generateSourceScript(plugins, input, readFile, undefined);
-}
-
-/**
- * Makes the version of a script that follows `old`, an earlier one that was made with the same plugins. It equals what
- * `createSourceScript` makes of the same input, except that it keeps the `id` and the `fileName` of `old`, and takes less time.
- *
- * Returns `old` itself if nothing changed since. Else `old` can still be read, as by a request that is not answered yet.
- */
-export function updateSourceScript<T>(
-	plugins: LanguagePlugin[],
-	old: SourceScript<T>,
-	input: ScriptInput<T>,
-	readFile?: (fileName: string) => ScriptInput<T> | undefined,
-): SourceScript<T> {
-	return isUpToDate(old, plugins, input, readFile) ? old : generateSourceScript(plugins, input, readFile, old);
-}
-
-function generateSourceScript<T>(
-	plugins: LanguagePlugin[],
-	input: ScriptInput<T>,
-	readFile: ((fileName: string) => ScriptInput<T> | undefined) | undefined,
-	old: SourceScript<T> | undefined,
-): SourceScript<T> {
+	if (old && isUpToDate(old, plugins, input, readFile)) {
+		return old;
+	}
 	const { snapshot } = input;
 	const { id, fileName } = old ?? input;
 	const listedId = findListedId(plugins, input);
@@ -173,7 +152,7 @@ function assertCodes(codes: Iterable<VirtualCode>, fileName: string, snapshot: S
 }
 
 /**
- * Whether `updateSourceScript` returns `script` itself: nothing that it was made from changed.
+ * Whether `createSourceScript`, given `script` as the old version, returns it itself: nothing that it was made from changed.
  */
 export function isUpToDate<T>(
 	script: Omit<SourceScript<T>, 'generated'> & { generated?: unknown },

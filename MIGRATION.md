@@ -293,7 +293,7 @@ projects with the same options one plugin object instead of keeping codes in the
 
 | 2.4 | 2.5 |
 | --- | --- |
-| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`. For a single version `createSourceScript(plugins, input)`, and for the one after it `updateSourceScript(plugins, old, input)` |
+| `createLanguage(plugins, scripts, sync)` | `createScriptReader(plugins, read, asId, scripts)`, or `createSourceScript(plugins, input)` for a single version, and with an earlier version as `old` for the one after it |
 | `createLanguageService(language, …)` | `createLanguageService(getScript, …)` |
 | `context.language.scripts.get(uri)`, `language.scripts.get(id)` | `context.getScript(uri)`, `getScript(id)` |
 | `context.decodeEmbeddedDocumentUri(URI.parse(document.uri))`, and the lookups after it | `context.getEmbeddedDocument(document)`, see [The code behind a document](#the-code-behind-a-document) |
