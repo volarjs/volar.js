@@ -21,49 +21,31 @@ export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
 }
 
-/** Makes a version of a document, with the code that `languagePlugin` generates from it. */
+/**
+ * Makes a version of a document, with the code that `languagePlugin` generates from it.
+ *
+ * `old` is an earlier version of the same document. It is returned itself if nothing changed. Else its code is given to the
+ * plugin, and a text that did not change keeps its `TextDocument`, by which the service plugins find what they made of it.
+ */
 export function createSourceScript(
 	uri: URI,
 	languageId: string,
 	text: string,
 	languagePlugin: LanguagePlugin | undefined,
+	old?: SourceScript,
 ): SourceScript {
-	return generateSourceScript(uri, createDocument(uri.toString(), languageId, text), languagePlugin, undefined);
-}
-
-/**
- * Makes the version of a document that follows `old`. Returns `old` itself if nothing changed. Else its code is given to the
- * plugin, and a text that did not change keeps its `TextDocument`, by which the service plugins find what they made of it.
- * `old` can still be read, as by a request that is not answered yet.
- */
-export function updateSourceScript(
-	old: SourceScript,
-	languageId: string,
-	text: string,
-	languagePlugin: LanguagePlugin | undefined,
-): SourceScript {
-	const { uri } = old;
-	const document = keepDocument(old.document, languageId, text) ?? createDocument(uri.toString(), languageId, text);
-	const isSamePlugin = old.generated?.languagePlugin === languagePlugin;
-	return isSamePlugin && document === old.document
-		? old
-		: generateSourceScript(uri, document, languagePlugin, isSamePlugin ? old : undefined);
-}
-
-/** `old` is an earlier version with code of the same plugin. */
-function generateSourceScript(
-	uri: URI,
-	document: TextDocument,
-	languagePlugin: LanguagePlugin | undefined,
-	old: SourceScript | undefined,
-): SourceScript {
+	const document = keepDocument(old?.document, languageId, text) ?? createDocument(uri.toString(), languageId, text);
+	if (old?.document === document && old.generated?.languagePlugin === languagePlugin) {
+		return old;
+	}
+	const oldVersion = old?.generated?.languagePlugin === languagePlugin ? old : undefined;
 	const documents = new Map<string | undefined, EmbeddedDocument>();
 	const script: SourceScript = {
 		uri,
 		document,
 		generated: languagePlugin && {
 			languagePlugin,
-			root: languagePlugin.createVirtualCode(getFileName(uri), document.getText(), old?.generated?.root),
+			root: languagePlugin.createVirtualCode(getFileName(uri), text, oldVersion?.generated?.root),
 		},
 		documents,
 	};
@@ -75,7 +57,7 @@ function generateSourceScript(
 					+ 'is a document without it. Leave them out if they are those of the file, else put the code into "embeddedCodes".',
 			);
 		}
-		addEmbeddedDocuments(script, root.embeddedCodes, documents, old?.documents);
+		addEmbeddedDocuments(script, root.embeddedCodes, documents, oldVersion?.documents);
 	}
 	addDocument(documents, { script, code: undefined, ...mapToItself(document) });
 	return script;
