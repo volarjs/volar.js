@@ -9,7 +9,6 @@ import {
 	type ScriptInput,
 	type ScriptVersion,
 	type SourceScript,
-	updateSourceScript,
 	type VirtualCode,
 } from '@volar/language-core';
 import type { TypeScriptServiceScript } from '../..';
@@ -184,9 +183,12 @@ export function createServiceScripts(
 	}
 
 	function createScript(input: ScriptInput<string>, old: StoredScript | undefined) {
-		const script = old?.root
-			? updateSourceScript(languagePlugins, old.script, input, read)
-			: createSourceScript(languagePlugins, input, read);
+		const script = createSourceScript(
+			languagePlugins,
+			input,
+			read,
+			old?.root ? old.script : undefined,
+		);
 		const stored = storeScript(languagePlugins, script);
 		if (isOpen(input.id)) {
 			stored.root = script.generated?.root;

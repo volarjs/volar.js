@@ -5,7 +5,6 @@ import {
 	type IScriptSnapshot,
 	type LanguagePlugin,
 	type ScriptInput,
-	updateSourceScript,
 } from '../index';
 
 function createSnapshot(text = ''): IScriptSnapshot {
@@ -161,12 +160,12 @@ describe('LanguagePlugin.languages', () => {
 		];
 		for (const input of inputs) {
 			const script = createSourceScript(plugins, input);
-			expect(updateSourceScript(plugins, script, input)).toBe(script);
+			expect(createSourceScript(plugins, input, undefined, script)).toBe(script);
 		}
 
 		for (const old of inputs) {
 			for (const input of inputs.filter(({ id }) => id === old.id)) {
-				const script = updateSourceScript(plugins, createSourceScript(plugins, old), input);
+				const script = createSourceScript(plugins, input, undefined, createSourceScript(plugins, old));
 				const { languageId, generated } = createSourceScript(plugins, input);
 				expect([script.languageId, script.generated?.root.id]).toEqual([languageId, generated?.root.id]);
 			}
@@ -183,7 +182,12 @@ describe('LanguagePlugin.languages', () => {
 			},
 		};
 		const old = createSourceScript([plugin], { id: 1, fileName: '/App.vue', snapshot: createSnapshot() });
-		const script = updateSourceScript([plugin], old, { id: 2, fileName: '/app.vue', snapshot: createSnapshot() });
+		const script = createSourceScript(
+			[plugin],
+			{ id: 2, fileName: '/app.vue', snapshot: createSnapshot() },
+			undefined,
+			old,
+		);
 
 		expect([script.id, script.fileName]).toEqual([1, '/App.vue']);
 		expect(names).toEqual(['/App.vue', '/App.vue']);
@@ -206,10 +210,10 @@ describe('LanguagePlugin.languages', () => {
 		};
 		const script = createSourceScript([plugin], read('/a.ts')!, read);
 		expect(script.generated?.root.text).toBe('1');
-		expect(updateSourceScript([plugin], script, read('/a.ts')!, read)).toBe(script);
+		expect(createSourceScript([plugin], read('/a.ts')!, read, script)).toBe(script);
 
 		files.set('/a.tpl', createSnapshot('2'));
-		const changed = updateSourceScript([plugin], script, read('/a.ts')!, read);
+		const changed = createSourceScript([plugin], read('/a.ts')!, read, script);
 		expect(changed.generated?.root.text).toBe('2');
 	});
 
