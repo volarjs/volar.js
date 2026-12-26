@@ -11,9 +11,9 @@ keeps. A script, and the code generated from it, never changes.
 
 ## Before you start
 
-- **Your published range.** `^2.4.x` takes 2.5.0 too, and what is written for 2.4 does not work with it. Publish a version with
-  `~2.4.x` first.
-- **`volar-service-*`.** All of them need a version after 0.0.72. Those of `typescript`, `html`, `css`, `markdown` and `pug` then
+- **The version to ask for.** 2.5 is published as an alpha, with the npm tag `alpha`. No range for 2.4 takes it, neither `^2.4.x`
+  nor `~2.4.x`: name one alpha exactly, such as `2.5.0-alpha.3`.
+- **`volar-service-*`.** Take all of them from the tag `alpha` too. Those of `typescript`, `html`, `css`, `markdown` and `pug` then
   need 2.5, the others take 2.4 as well.
 - **One version for the host and its language plugins.** If they are installed apart, as a TypeScript plugin that comes with an
   extension for VS Code and loads the language plugin of the user's project, neither works with one of the other version. A
@@ -577,4 +577,4 @@ What we found in their published code. All of them return `text` instead of the 
 | golar | `getLanguageId` → `languages`; `createSourceScript` instead of calling the plugins; `getVirtualCodeErrors` → `diagnostics` |
 | TSSLint | `createLanguage` → `createServiceScripts`, and its `getServiceScript` instead of `language` for `initialize` and the functions of `lib/node/transform`; `decorateLanguageServiceHost(ts, plugins, getTargetScript, host)`; the plugin with `resolveFileLanguageId` can go |
 | storybook-solidjs-vite | `createLanguage` → `createScriptReader` without plugins; `createLanguageServiceHost(ts, sys, [], getScript, projectHost)` |
-| prettify-ts, Vue plugin of JetBrains | not language plugins: they read `project.__vue__.language` of the Vue plugin, which has `getServiceScript` instead. `toGeneratedOffset` and `toSourceRanges` of `lib/node/transform` replace their own mapping |
+| prettify-ts, Vue plugin of JetBrains | not language plugins: they read `project.__vue__.language` of the Vue plugin, which that plugin still gives. `toGeneratedOffset` and `toSourceRanges` of `lib/node/transform` replace their own mapping |
