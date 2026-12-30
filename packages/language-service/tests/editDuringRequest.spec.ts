@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguageService, createUriMap, type LanguageServicePlugin } from '../index';
+import { createLanguageService, createUriMap, type LanguageService, type LanguageServicePlugin } from '../index';
 
 function snapshotOf(text: string): IScriptSnapshot {
 	return {
@@ -168,5 +168,98 @@ describe('a file that changes while a request waits for a plugin', () => {
 		await service.getCompletionItems(uri, position, { triggerKind: 3 });
 
 		expect(asked).toEqual(['aa', 'aa']);
+	});
+});
+
+describe('two requests that wait, for versions with the same text of a code', () => {
+	const uri = URI.parse('file:///a.lines');
+	/** Generates a code of the last line. */
+	const lastLinePlugin: LanguagePlugin = {
+		languages: { lines: ['.lines'] },
+		createVirtualCode(_id, _languageId, snapshot) {
+			const source = snapshot.getText(0, snapshot.getLength());
+			const start = source.indexOf('\n') + 1;
+			const text = source.slice(start);
+			return {
+				id: 'root',
+				languageId: 'lines',
+				text: source,
+				mappings: [],
+				embeddedCodes: [{
+					id: 'last',
+					languageId: 'line',
+					text,
+					mappings: [{
+						sourceOffsets: [start],
+						generatedOffsets: [0],
+						lengths: [text.length],
+						data: {
+							completion: true,
+							verification: true,
+							structure: true,
+							navigation: true,
+							semantic: true,
+							format: true,
+						},
+					}],
+				}],
+			};
+		},
+	};
+
+	it.each<[feature: string, ask: (service: LanguageService, token: vscode.CancellationToken) => Promise<unknown>]>([
+		['folding ranges', (service, token) => service.getFoldingRanges(uri, token)],
+		['completion', (service, token) => service.getCompletionItems(uri, { line: 1, character: 1 }, undefined, token)],
+		['diagnostics', (service, token) => service.getDiagnostics(uri, undefined, token)],
+		['code lenses', (service, token) => service.getCodeLenses(uri, token)],
+		[
+			'formatting',
+			(service, token) =>
+				service.getDocumentFormattingEdits(uri, { tabSize: 4, insertSpaces: true }, undefined, undefined, token),
+		],
+	])('give each plugin the version of its own: %s', async (_feature, ask) => {
+		const asked = new Map<unknown, string[]>();
+		const plugin: LanguageServicePlugin = {
+			capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },
+			create(context) {
+				const provide = async (document: TextDocument, ...args: unknown[]) => {
+					const { code, source } = context.getEmbeddedDocument(document)!;
+					if (code.id === 'last') {
+						asked.get(args[args.length - 1])!.push(source.getText());
+					}
+					await Promise.resolve();
+					return undefined;
+				};
+				return {
+					provideFoldingRanges: provide,
+					provideCompletionItems: provide,
+					provideDiagnostics: provide,
+					provideCodeLenses: provide,
+					provideReferencesCodeLensRanges: provide,
+					provideDocumentFormattingEdits: provide,
+				};
+			},
+		};
+		let snapshot = snapshotOf('a\nbb');
+		const service = createLanguageService(
+			createScriptReader([lastLinePlugin], () => ({ id: uri, fileName: uri.path, snapshot }), URI.file, createUriMap()),
+			[plugin, plugin, plugin],
+			{ workspaceFolders: [] },
+			{},
+		);
+		const tokens = [0, 1].map(() => ({
+			isCancellationRequested: false,
+			onCancellationRequested: () => ({ dispose() {} }),
+		}));
+		tokens.forEach(token => asked.set(token, []));
+
+		const first = ask(service, tokens[0]);
+		snapshot = snapshotOf('aa\nbb');
+		await Promise.all([first, ask(service, tokens[1])]);
+
+		expect(asked.get(tokens[0])!.length).toBeGreaterThanOrEqual(3);
+		expect(new Set(asked.get(tokens[0]))).toEqual(new Set(['a\nbb']));
+		expect(asked.get(tokens[1])!.length).toBe(asked.get(tokens[0])!.length);
+		expect(new Set(asked.get(tokens[1]))).toEqual(new Set(['aa\nbb']));
 	});
 });

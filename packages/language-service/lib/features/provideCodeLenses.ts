@@ -3,6 +3,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
+import { leadToVersion } from '../utils/embeddedDocument';
 import { documentFeatureWorker, getSourceRange } from '../utils/featureWorkers';
 
 export interface ServiceCodeLensData {
@@ -30,6 +31,7 @@ export function register(context: LanguageServiceContext) {
 				if (token.isCancellationRequested) {
 					return;
 				}
+				const embedded = context.getEmbeddedDocument(document);
 				let codeLens = await plugin[1].provideCodeLenses?.(document, token);
 
 				const pluginIndex = context.plugins.indexOf(plugin);
@@ -50,6 +52,7 @@ export function register(context: LanguageServiceContext) {
 					}
 				});
 
+				leadToVersion(embedded);
 				const ranges = await plugin[1].provideReferencesCodeLensRanges?.(document, token);
 				const referencesCodeLens = ranges?.map<vscode.CodeLens>(range => ({
 					range,

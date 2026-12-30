@@ -2,9 +2,9 @@ import { getMappings, type VirtualCode } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import type { EmbeddedCodeFormattingOptions, LanguageServiceContext } from '../types';
+import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { toEmbeddedDocumentWithText } from '../utils/embeddedDocument';
+import { leadToVersion, toEmbeddedDocumentWithText } from '../utils/embeddedDocument';
 import { hasEmbeddedDocument } from '../utils/featureWorkers';
 import {
 	type EmbeddedCode,
@@ -148,11 +148,12 @@ export function register(context: LanguageServiceContext) {
 			if (!range) {
 				return;
 			}
-			const { document } = toEmbeddedDocumentWithText(context, sourceScript!, code, ownText);
+			const embedded = toEmbeddedDocumentWithText(context, sourceScript!, code, ownText);
+			const { document } = embedded;
 			const edits = await tryFormat(document, await getCodeOptions(code, margins, level, changes), {
 				start: document.positionAt(range[0]),
 				end: document.positionAt(range[1] ?? ownText.length),
-			});
+			}, embedded);
 			const ownChanges = (edits ?? []).flatMap(({ range, newText }) =>
 				getTextChanges(document.getText(range), newText, document.offsetAt(range.start))
 			);
@@ -223,6 +224,7 @@ export function register(context: LanguageServiceContext) {
 			document: TextDocument,
 			codeOptions: EmbeddedCodeFormattingOptions | undefined,
 			range: vscode.Range,
+			embedded?: EmbeddedDocument,
 		) {
 			if (context.disabledEmbeddedDocumentUris.get(URI.parse(document.uri))) {
 				return;
@@ -231,6 +233,7 @@ export function register(context: LanguageServiceContext) {
 				if (token.isCancellationRequested) {
 					break;
 				}
+				leadToVersion(embedded);
 				let edits: vscode.TextEdit[] | null | undefined;
 				try {
 					if (!onTypeParams) {
