@@ -945,7 +945,7 @@ export function register(
 			return;
 		}
 		const languageService = await getLanguageService(server.connection, server.project, source);
-		if (!languageService) {
+		if (!languageService || token.isCancellationRequested) {
 			return;
 		}
 		const isEdited = version && getVersion(source) !== version;

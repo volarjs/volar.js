@@ -174,3 +174,16 @@ test('a request about the generated code', async () => {
 	await server.updateTextDocument(uri, [replaceAll(text + 'sixth')]);
 	expect(await answer).toEqual(expected);
 });
+
+test('nothing is generated for a request that is cancelled before the edit', async () => {
+	const { uri } = await server.openUntitledDocument('reversed', text);
+	await server.connection.sendNotification('test/waitForEdits', 1);
+	const cancellation = new protocol.CancellationTokenSource();
+	const answer = server.connection.sendRequest(...requests.hover({ uri }), cancellation.token);
+	// a round trip, so that the server is waiting for the language service
+	const count = await server.connection.sendRequest('test/countGenerated');
+	cancellation.cancel();
+	await server.updateTextDocument(uri, [edits['behind the place']]);
+	expect(await answer).toBeNull();
+	expect(await server.connection.sendRequest('test/countGenerated')).toBe(count);
+});

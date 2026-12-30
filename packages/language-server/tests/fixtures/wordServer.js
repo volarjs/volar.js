@@ -8,8 +8,11 @@ const server = createServer(connection);
 
 connection.listen();
 
+let generated = 0;
+
 const reversePlugin = {
 	createVirtualCode(_fileName, source) {
+		generated++;
 		let text = '';
 		const mappings = [];
 		for (const { index, 0: word } of [...source.matchAll(/\w+/g)].reverse()) {
@@ -43,6 +46,8 @@ connection.onNotification('test/waitForEdits', count => {
 		);
 	});
 });
+
+connection.onRequest('test/countGenerated', () => generated);
 
 const triggerCharacters = ['.'];
 const legend = { tokenTypes: ['variable'], tokenModifiers: [] };
