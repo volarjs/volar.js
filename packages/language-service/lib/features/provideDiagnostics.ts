@@ -1,6 +1,7 @@
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
+import { leadToVersion } from '../sourceScript';
 import type { LanguageServiceContext, MappedDocument } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { getTextChange, hashDocument, sleep } from '../utils/common';
@@ -138,7 +139,7 @@ export function register(
 				capabilities => capabilities.diagnosticProvider?.interFileDependencies === interFileDependencies,
 				uri,
 				docs => docs.map.segments.length > 0,
-				async (plugin, document) => {
+				async (plugin, document, docs) => {
 					if (Date.now() - lastCheckCancelAt >= 10) {
 						await sleep(10); // waiting LSP event polling
 						lastCheckCancelAt = Date.now();
@@ -155,6 +156,7 @@ export function register(
 						return cache.errors;
 					}
 
+					leadToVersion(docs);
 					const errors = await plugin[1].provideDiagnostics?.(document, token) || [];
 
 					const documentHash = errors.length ? hashDocument(document) : 0;

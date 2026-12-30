@@ -1,6 +1,7 @@
 import { isCodeLensEnabled, SpanMapFeature } from '@volar/language-core';
 import type * as vscode from 'vscode-languageserver-protocol';
 import { type URI } from 'vscode-uri';
+import { leadToVersion } from '../sourceScript';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { documentFeatureWorker, getSourceRange } from '../utils/featureWorkers';
@@ -27,7 +28,7 @@ export function register(context: LanguageServiceContext) {
 			capabilities => capabilities.codeLensProvider,
 			uri,
 			docs => docs.map.segments.some(segment => isCodeLensEnabled(segment.features)),
-			async (plugin, document) => {
+			async (plugin, document, docs) => {
 				if (token.isCancellationRequested) {
 					return;
 				}
@@ -51,6 +52,7 @@ export function register(context: LanguageServiceContext) {
 					}
 				});
 
+				leadToVersion(docs);
 				const ranges = await plugin[1].provideReferencesCodeLensRanges?.(document, token);
 				const referencesCodeLens = ranges?.map<vscode.CodeLens>(range => ({
 					range,

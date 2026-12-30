@@ -95,7 +95,8 @@ export interface LanguageServiceContext {
 	 * code that this document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version
 	 * now.
 	 *
-	 * Two versions of a file share the document of a code whose text did not change: it leads to the one that was asked about last.
+	 * Two versions of a file share the document of a code whose text did not change. When a plugin is asked about it, it leads to the
+	 * version of that request, but while the plugin waits, another request can be for the other version: call this before that.
 	 * Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI of one that it was
 	 * given.
 	 */

@@ -8,7 +8,13 @@ import type {
 	MappedDocument,
 } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getDocuments, getGeneratedPositions, getPlugins, getSourceEditRange, safeCall } from '../utils/featureWorkers';
+import {
+	askPlugin,
+	getDocuments,
+	getGeneratedPositions,
+	getPlugins,
+	getSourceEditRange,
+} from '../utils/featureWorkers';
 import { transformCompletionList } from '../utils/transform';
 
 export interface ServiceCompletionData {
@@ -127,7 +133,8 @@ export function register(context: LanguageServiceContext, state: State) {
 		) {
 			const { document } = docs;
 			const pluginIndex = context.plugins.indexOf(plugin);
-			const list = await safeCall(
+			const list = await askPlugin(
+				docs,
 				() => plugin[1].provideCompletionItems?.(document, position, completionContext, token),
 				`Language service plugin "${
 					plugin[0].name

@@ -2,7 +2,7 @@ import { type MappedPosition, type Mapper, type SpanMapFeature, SpanMapFidelity 
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
-import { mapToItself } from '../sourceScript';
+import { leadToVersion, mapToItself } from '../sourceScript';
 import {
 	isContentModified,
 	type LanguageServiceContext,
@@ -32,6 +32,7 @@ export function documentFeatureWorker<T>(
 	worker: (
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
+		docs: MappedDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
 	transformResult: (result: T, docs: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
@@ -45,7 +46,7 @@ export function documentFeatureWorker<T>(
 				yield;
 			}
 		},
-		worker,
+		(plugin, document, _params, docs) => worker(plugin, document, docs),
 		transformResult,
 		combineResult,
 	);
@@ -60,6 +61,7 @@ export async function languageFeatureWorker<T, K>(
 		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
 		document: TextDocument,
 		params: K,
+		docs: MappedDocument,
 	) => Thenable<T | null | undefined> | T | null | undefined,
 	transformResult: (result: T, docs: MappedDocument) => T | undefined,
 	combineResult?: (results: T[]) => T,
@@ -70,8 +72,9 @@ export async function languageFeatureWorker<T, K>(
 	for (const docs of getDocuments(context, uri)) {
 		for (const params of eachDocumentParams(docs)) {
 			for (const plugin of plugins) {
-				const result = await safeCall(
-					() => worker(plugin, docs.document, params),
+				const result = await askPlugin(
+					docs,
+					() => worker(plugin, docs.document, params, docs),
 					`Language service plugin "${plugin[0].name}" (${
 						context.plugins.indexOf(plugin)
 					}) failed to provide document feature for ${docs.document.uri}.`,
@@ -93,7 +96,17 @@ export async function languageFeatureWorker<T, K>(
 	}
 }
 
-export async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg?: string) {
+/**
+ * Calls a plugin about the document of `docs`, which leads to the version of this request: another request may have asked about it for
+ * another version while the plugin before this one waited. A worker that waits before it calls its plugin does the same with
+ * `leadToVersion`.
+ */
+export function askPlugin<T>(docs: MappedDocument, cb: () => Thenable<T> | T, errorMsg: string) {
+	leadToVersion(docs);
+	return safeCall(cb, errorMsg);
+}
+
+async function safeCall<T>(cb: () => Thenable<T> | T, errorMsg: string) {
 	try {
 		return await cb();
 	}

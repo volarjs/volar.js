@@ -37,7 +37,7 @@ import * as completionResolve from './features/resolveCompletionItem';
 import * as documentLinkResolve from './features/resolveDocumentLink';
 import * as inlayHintResolve from './features/resolveInlayHint';
 import * as workspaceSymbolResolve from './features/resolveWorkspaceSymbol';
-import { createSourceScript, getEmbeddedDocumentOf, toScriptWithOwnDocuments } from './sourceScript';
+import { createSourceScript, getEmbeddedDocumentOf } from './sourceScript';
 import type {
 	EmbeddedDocument,
 	HostDocument,
@@ -107,7 +107,7 @@ export function createLanguageService(
 		const script = createScript(
 			uri,
 			version,
-			known ? toScriptWithOwnDocuments(known) : isNext || isVersionOf(last, version) ? last : undefined,
+			known ?? (isNext || isVersionOf(last, version) ? last : undefined),
 		);
 		scripts.set(version, script);
 		if (isNext) {
