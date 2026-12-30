@@ -230,35 +230,15 @@ describe.each(typescriptVersions)('runTsc source maps of plugin files on %s', ty
 		expectPlainFilesAsStock(root, ['virtual.js', 'virtual.js.map', 'virtual.d.ts', 'virtual.d.ts.map']);
 	});
 
-	// Build mode fills the source text into the parsed plugin file (`fillSourceFileText`), which changes the
-	// comments and some positions tsc emits for it, so this case checks the names instead of every entry.
-	function expectNames(map: any, outputText: string) {
-		expect(map.sources).toEqual(['../comp.vfile']);
-		const outputLines = outputText.split('\n');
-		const entryAt = (name: string) => {
-			const line = outputLines.findIndex(text => text.includes(` ${name}`));
-			const column = outputLines[line].indexOf(` ${name}`) + 1;
-			return decodeMappings(map.mappings).find(entry => entry[0] === line && entry[1] === column);
-		};
-		const sourceLine = source.split('\n').findIndex(text => text.includes(' value'));
-		const sourceColumn = source.split('\n')[sourceLine].indexOf(' value') + 1;
-		const extraLine = outputLines.findIndex(text => text.includes(' extra'));
-		expect(entryAt('value')?.slice(2)).toEqual([sourceLine, sourceColumn]);
-		expect(entryAt('extra')).toBeDefined();
-		expect(decodeMappings(map.mappings).filter(entry => entry[0] === extraLine && entry.length > 2)).toEqual([]);
-	}
-
 	it('maps inline source maps to the source file and its text in build mode', { timeout: 60_000 }, () => {
 		const root = createProject({ composite: true, inlineSourceMap: true, inlineSources: true });
 		build(root, '-b');
 
+		const readMap = (file: string) => JSON.parse(fs.readFileSync(`${root}/out/${file}`, 'utf8'));
 		const map = readInlineSourceMap(`${root}/out/comp.vfile.js`);
-		expectNames(map, fs.readFileSync(`${root}/out/comp.vfile.js`, 'utf8'));
+		expectPluginMap(map, readInlineSourceMap(`${root}/out/virtual.js`));
 		expect(map.sourcesContent).toEqual([source]);
-		expectNames(
-			JSON.parse(fs.readFileSync(`${root}/out/comp.vfile.d.ts.map`, 'utf8')),
-			fs.readFileSync(`${root}/out/comp.vfile.d.ts`, 'utf8'),
-		);
+		expectPluginMap(readMap('comp.vfile.d.ts.map'), readMap('virtual.d.ts.map'));
 		expectPlainFilesAsStock(root, ['virtual.js', 'virtual.d.ts', 'virtual.d.ts.map']);
 	});
 });

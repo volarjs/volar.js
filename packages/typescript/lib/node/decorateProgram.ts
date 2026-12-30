@@ -1,6 +1,6 @@
 import type { Language } from '@volar/language-core';
 import type * as ts from 'typescript';
-import { fillSourceFileText, transformDiagnostic } from './transform';
+import { getCheckedFile, getDiagnosticFile, transformDiagnostic } from './transform';
 import { getServiceScript } from './utils';
 
 export function decorateProgram(language: Language<string>, program: ts.Program) {
@@ -10,14 +10,15 @@ export function decorateProgram(language: Language<string>, program: ts.Program)
 	const getSyntacticDiagnostics = program.getSyntacticDiagnostics;
 	const getSemanticDiagnostics = program.getSemanticDiagnostics;
 	const getGlobalDiagnostics = program.getGlobalDiagnostics;
+	const getDeclarationDiagnostics = program.getDeclarationDiagnostics;
 	const getSourceFileByPath = program.getSourceFileByPath;
 
 	// for tsc --noEmit --watch
 	// @ts-ignore
 	const getBindAndCheckDiagnostics = program.getBindAndCheckDiagnostics;
 
-	program.emit = (...args) => {
-		const result = emit(...args);
+	program.emit = (targetSourceFile, ...rest) => {
+		const result = emit(targetSourceFile && getCheckedFile(targetSourceFile), ...rest);
 		return {
 			...result,
 			diagnostics: result.diagnostics
@@ -77,12 +78,13 @@ export function decorateProgram(language: Language<string>, program: ts.Program)
 		}
 	};
 
-	// fix https://github.com/vuejs/language-tools/issues/4099 with `incremental`
+	program.getDeclarationDiagnostics = (sourceFile, cancellationToken) =>
+		getDeclarationDiagnostics(sourceFile && getCheckedFile(sourceFile), cancellationToken);
+
+	// TypeScript looks up the files of the diagnostics in the build info with this, whose positions are those of the source file.
+	// It asks for the files to check and emit in the same way, and gives them to the functions of the program.
 	program.getSourceFileByPath = path => {
 		const sourceFile = getSourceFileByPath(path);
-		if (sourceFile) {
-			fillSourceFileText(language, sourceFile);
-		}
-		return sourceFile;
+		return sourceFile && getDiagnosticFile(language, sourceFile);
 	};
 }

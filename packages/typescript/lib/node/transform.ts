@@ -6,6 +6,9 @@ import type { TypeScriptServiceScript } from '../..';
 import { getServiceScript } from './utils';
 
 const transformedDiagnostics = new WeakMap<ts.Diagnostic, ts.Diagnostic | undefined>();
+/** The file that `getDiagnosticFile` gives for each source file that TypeScript checks, and the other way round. */
+const diagnosticFiles = new WeakMap<ts.SourceFile, ts.SourceFile>();
+const checkedFiles = new WeakMap<ts.SourceFile, ts.SourceFile>();
 const transformedSourceFile = new WeakSet<ts.SourceFile>();
 
 /**
@@ -70,12 +73,9 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 						: program?.getSourceFile(sourceSpanFileName)
 					: undefined;
 				if (sourceSpan && actualDiagnosticFile) {
-					if (isTsc) {
-						fillSourceFileText(language, diagnostic.file);
-					}
 					transformedDiagnostics.set(diagnostic, {
 						...diagnostic,
-						file: actualDiagnosticFile,
+						file: isTsc ? getDiagnosticFile(language, actualDiagnosticFile) : actualDiagnosticFile,
 						start: sourceSpan.start,
 						length: sourceSpan.length,
 					});
@@ -92,7 +92,45 @@ export function transformDiagnostic<T extends ts.Diagnostic>(
 	return transformedDiagnostics.get(diagnostic) as T | undefined;
 }
 
-// fix https://github.com/vuejs/language-tools/issues/4099 without `incremental`
+/**
+ * The file for the diagnostics of `sourceFile`, whose positions are those of the source file: tsc shows the text at them.
+ *
+ * In the file that TypeScript checks, blank text is in that place. It has to stay blank as long as the file is used, which can be
+ * for later programs too: TypeScript finds the start of the first statement by skipping it. So the source text is in an object of
+ * its own, which is in all else the file that is checked.
+ */
+export function getDiagnosticFile(language: Language<string>, sourceFile: ts.SourceFile) {
+	const checkedFile = getCheckedFile(sourceFile);
+	let diagnosticFile = diagnosticFiles.get(checkedFile);
+	if (!diagnosticFile) {
+		const [serviceScript, , sourceScript] = getServiceScript(language, checkedFile.fileName);
+		if (serviceScript && !serviceScript.preventLeadingOffset) {
+			const { snapshot } = sourceScript;
+			const text = snapshot.getText(0, snapshot.getLength()) + checkedFile.text.substring(snapshot.getLength());
+			diagnosticFile = Object.create(checkedFile, {
+				text: { value: text, writable: true, enumerable: true, configurable: true },
+				// TypeScript keeps the start of each line here.
+				lineMap: { value: undefined, writable: true, enumerable: true, configurable: true },
+			}) as ts.SourceFile;
+			checkedFiles.set(diagnosticFile, checkedFile);
+		}
+		else {
+			diagnosticFile = checkedFile;
+		}
+		diagnosticFiles.set(checkedFile, diagnosticFile);
+	}
+	return diagnosticFile;
+}
+
+/** The file that TypeScript checks, for one that may come from `getDiagnosticFile`. */
+export function getCheckedFile(sourceFile: ts.SourceFile) {
+	return checkedFiles.get(sourceFile) ?? sourceFile;
+}
+
+/**
+ * @deprecated Not used here any more, and gone in 2.5: it changes the text of a file that TypeScript may still check. It stays for
+ * the tools that import it from this file. `getDiagnosticFile` gives a file with the source text.
+ */
 export function fillSourceFileText(language: Language<string>, sourceFile: ts.SourceFile) {
 	if (transformedSourceFile.has(sourceFile)) {
 		return;
