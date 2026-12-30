@@ -175,6 +175,29 @@ test('a request about the generated code', async () => {
 	expect(await answer).toEqual(expected);
 });
 
+test('the requests that a client sends together after an edit share what is generated', async () => {
+	const { uri } = await server.openUntitledDocument('reversed', text);
+	const names = [
+		'inlay hints',
+		'semantic tokens',
+		'links',
+		'folding ranges',
+		'code lenses',
+		'diagnostics',
+		'completion',
+	];
+	const askAll = () => Promise.all(names.map(name => ask(...requests[name]({ uri }))));
+	await server.updateTextDocument(uri, [edits['before the place']]);
+	const count = await server.connection.sendRequest<number>('test/countGenerated');
+	await server.connection.sendNotification('test/waitForEdits', 1);
+	const answers = askAll();
+	await server.updateTextDocument(uri, [edits['behind the place']]);
+	await answers;
+	expect(await server.connection.sendRequest('test/countGenerated')).toBe(count + 1);
+	await askAll();
+	expect(await server.connection.sendRequest('test/countGenerated')).toBe(count + 2);
+});
+
 test('nothing is generated for a request that is cancelled before the edit', async () => {
 	const { uri } = await server.openUntitledDocument('reversed', text);
 	await server.connection.sendNotification('test/waitForEdits', 1);
