@@ -192,6 +192,7 @@ function createLanguageServiceBase(
 	const diagnosticsState = diagnostics.createState();
 	context.env.onDidChangeConfiguration?.(diagnosticsState.clear);
 	const perRequest = createRequestFactory(context);
+	const createContext = () => createRequestContext(context);
 	return {
 		semanticTokenLegend: {
 			tokenModifiers: [...new Set(tokenModifiers)],
@@ -241,8 +242,8 @@ function createLanguageServiceBase(
 				diagnostics.createState(),
 			);
 		},
-		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
-		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
+		getWorkspaceDiagnostics: workspaceDiagnostics.register(createContext),
+		getWorkspaceSymbols: workspaceSymbol.register(createContext),
 
 		resolveCodeAction: perRequest(codeActionResolve.register),
 		resolveCompletionItem: perRequest(completionResolve.register),
@@ -308,31 +309,33 @@ function createDocumentRequests(
 	};
 }
 
-/**
- * A request reads a file once, however long it waits for the plugins: they answer for the version they were given, which can
- * only be mapped back through the code of that version.
- */
 function createRequestFactory(context: LanguageServiceContext) {
 	return <Args extends unknown[], Result>(
 		register: (context: LanguageServiceContext) => (...args: Args) => Result,
 	) =>
-	(...args: Args) => {
-		const read = createUriMap<SourceScript<URI>>();
-		const getScript = (uri: URI) => {
-			let script = read.get(uri);
-			if (!script) {
-				script = context.getScript(uri);
-				if (script) {
-					read.set(uri, script);
-				}
+	(...args: Args) => register(createRequestContext(context))(...args);
+}
+
+/**
+ * A request reads a file once, however long it waits for the plugins: they answer for the version they were given, which can
+ * only be mapped back through the code of that version.
+ */
+function createRequestContext(context: LanguageServiceContext) {
+	const read = createUriMap<SourceScript<URI>>();
+	const getScript = (uri: URI) => {
+		let script = read.get(uri);
+		if (!script) {
+			script = context.getScript(uri);
+			if (script) {
+				read.set(uri, script);
 			}
-			return script;
-		};
-		const requestContext: LanguageServiceContext = {
-			...context,
-			getScript,
-			getEmbeddedDocument: document => findEmbeddedDocument(requestContext, document),
-		};
-		return register(requestContext)(...args);
+		}
+		return script;
 	};
+	const requestContext: LanguageServiceContext = {
+		...context,
+		getScript,
+		getEmbeddedDocument: document => findEmbeddedDocument(requestContext, document),
+	};
+	return requestContext;
 }

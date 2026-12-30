@@ -9,6 +9,7 @@ import {
 	type LanguageServiceContext,
 	type LanguageServicePlugin,
 	type LanguageServicePluginInstance,
+	type NullableProviderResult,
 } from '../types';
 import { getEmbeddedDocumentOf, leadToVersion, toEmbeddedDocument } from './embeddedDocument';
 
@@ -155,6 +156,40 @@ export async function languageFeatureWorker<T, K>(
 					results.push(embeddedResult);
 				}
 			}
+		}
+	}
+}
+
+/**
+ * Asks each plugin about the whole workspace, and gives its answer to `cb` with the context to map it in.
+ *
+ * No plugin is given a version of a file here. Each reads the files when it gets to them, and its places are in the texts that they
+ * have when it answers: each answer gets a context of its own, and `cb` does not wait.
+ */
+export async function workspaceFeatureWorker<T>(
+	createContext: () => LanguageServiceContext,
+	token: vscode.CancellationToken,
+	worker: (instance: LanguageServicePluginInstance) => NullableProviderResult<T>,
+	cb: (
+		result: T,
+		context: LanguageServiceContext,
+		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
+	) => void,
+) {
+	const context = createContext();
+	for (const [pluginIndex, plugin] of context.plugins.entries()) {
+		if (context.disabledServicePlugins.has(plugin[1])) {
+			continue;
+		}
+		if (token.isCancellationRequested) {
+			break;
+		}
+		const result = await safeCall(
+			() => worker(plugin[1]),
+			`Language service plugin "${plugin[0].name}" (${pluginIndex}) failed to provide a feature for the workspace.`,
+		);
+		if (result) {
+			cb(result, createContext(), plugin);
 		}
 	}
 }
