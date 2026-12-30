@@ -101,11 +101,14 @@ export function createLanguageService(
 			return script;
 		}
 		// The current version was not generated yet: it is made with the last one, which this is now. Once it was, an earlier version
-		// takes neither its place nor its documents.
+		// takes neither its place nor its documents, but one with the same text is the same.
 		const known = scripts.get(version);
-		const isNext = !known
-			&& (last?.document.languageId !== current.languageId || last.document.getText() !== current.getText());
-		const script = createScript(uri, version, known ? toScriptWithOwnDocuments(known) : isNext ? last : undefined);
+		const isNext = !known && !isVersionOf(last, current);
+		const script = createScript(
+			uri,
+			version,
+			known ? toScriptWithOwnDocuments(known) : isNext || isVersionOf(last, version) ? last : undefined,
+		);
 		scripts.set(version, script);
 		if (isNext) {
 			scripts.set(current, script);
@@ -116,6 +119,10 @@ export function createLanguageService(
 	function createScript(uri: URI, document: HostDocument, old: SourceScript | undefined) {
 		return createSourceScript(uri, document.languageId, document.getText(), host.getLanguagePlugin(document), old);
 	}
+}
+
+function isVersionOf(script: SourceScript | undefined, document: HostDocument) {
+	return script?.document.languageId === document.languageId && script.document.getText() === document.getText();
 }
 
 function createLanguageServiceBase(

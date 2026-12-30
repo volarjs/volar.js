@@ -84,6 +84,15 @@ it('each version is generated once, with the one before it', async () => {
 	expect(generated).toEqual([['css 1', undefined], ['css 2', 'css 1'], ['css 3', 'css 2']]);
 });
 
+it('a version with the text of the current one is not generated again', async () => {
+	const { uri, service, edit, generated } = setup(() => ({}));
+	const version = edit('css 1');
+	await service.getHover(uri, start);
+	await service.forVersion(uri, version).getHover(uri, start);
+	await service.forVersion(uri, { ...version }).getHover(uri, start);
+	expect(generated).toEqual([['css 1', undefined]]);
+});
+
 describe('after a request about an earlier version', () => {
 	it.each(['before', 'after'])('nothing holds that version, if the current one is read %s it', async order => {
 		setFlagsFromString('--expose-gc');
