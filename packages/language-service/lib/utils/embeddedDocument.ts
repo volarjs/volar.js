@@ -7,8 +7,11 @@ import { createUriMap, type UriMap } from './uriMap';
 interface ContextDocuments {
 	/** Of each version of a script, by its codes. */
 	scripts: WeakMap<SourceScript<URI>, Map<VirtualCode, EmbeddedDocument>>;
-	/** The document that was made last for a code, by its URI, as long as something has it. */
-	last: UriMap<WeakRef<TextDocument>>;
+	/**
+	 * The document that was made last for a code, by its URI, as long as something has it. Undefined for a request about an
+	 * earlier version: no document leads to that version after the request.
+	 */
+	last: UriMap<WeakRef<TextDocument>> | undefined;
 	/** The version of the next document, by its URI. */
 	versions: UriMap<number>;
 }
@@ -22,6 +25,13 @@ export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
 }
 
+/** The `documents` for the context of a request about an earlier version of a script. */
+export function createDocumentsOfEarlierVersion(context: LanguageServiceContext): LanguageServiceContext['documents'] {
+	const documents = { ...context.documents };
+	contextDocuments.set(documents, { ...getContextDocuments(context), last: undefined });
+	return documents;
+}
+
 /**
  * The document of `code`, which was generated from `script`. A text that did not change since an earlier version of the script
  * keeps its document, by which the service plugins find what they made of it.
@@ -31,15 +41,21 @@ export function toEmbeddedDocument(
 	script: SourceScript<URI>,
 	code: VirtualCode,
 ): EmbeddedDocument {
-	const documents = getContextDocuments(context);
-	let codes = documents.scripts.get(script);
+	const { scripts, last: lastDocuments } = getContextDocuments(context);
+	let codes = scripts.get(script);
 	if (!codes) {
-		documents.scripts.set(script, codes = new Map());
+		scripts.set(script, codes = new Map());
 	}
 	let embedded = codes.get(code);
+	if (!lastDocuments) {
+		if (!embedded || embeddedDocuments.get(embedded.document) !== embedded) {
+			codes.set(code, embedded = createEmbeddedDocument(context, script, code));
+		}
+		return embedded;
+	}
 	if (!embedded) {
 		const uri = context.encodeEmbeddedDocumentUri(script.id, code.id);
-		const last = documents.last.get(uri)?.deref();
+		const last = lastDocuments.get(uri)?.deref();
 		embedded = createEmbeddedDocument(
 			context,
 			script,
@@ -47,7 +63,7 @@ export function toEmbeddedDocument(
 			last?.languageId === code.languageId && last.getText() === code.text ? last : undefined,
 		);
 		codes.set(code, embedded);
-		documents.last.set(uri, new WeakRef(embedded.document));
+		lastDocuments.set(uri, new WeakRef(embedded.document));
 	}
 	embeddedDocuments.set(embedded.document, embedded);
 	return embedded;
