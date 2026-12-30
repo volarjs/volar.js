@@ -168,15 +168,8 @@ describe.each([false, true])('`emit` with `noEmitOnError` and `preventLeadingOff
 	});
 });
 
-it.each([
-	['a declaration file', 'export const Base = class { private value = 1 };\n', 4094],
-	['a file that is not in the project', `export { outside } from './outside';\n`, 6307],
-])('reports an error about %s at the start of the source file if only the code has it', (_name, header, code) => {
-	const root = createRoot({
-		'lib.d.ts': lib,
-		'comp.vfile': '\nexport {};\n',
-		'outside.ts': 'export const outside = 1;\n',
-	});
+function getErrors(source: string, header: string) {
+	const root = createRoot({ 'lib.d.ts': lib, 'comp.vfile': source, 'outside.ts': 'export const outside = 1;\n' });
 	const options: ts.CompilerOptions = {
 		noEmit: true,
 		composite: true,
@@ -193,8 +186,25 @@ it.each([
 		}),
 		host,
 	);
-	const errors = [...program.getSemanticDiagnostics(), ...program.getDeclarationDiagnostics()];
-	expect(errors.map(({ file, start, length, code }) => ({ fileName: file!.fileName, start, length, code }))).toEqual([
-		{ fileName: `${root}/comp.vfile`, start: 0, length: 0, code },
-	]);
+	return [...program.getSemanticDiagnostics(), ...program.getDeclarationDiagnostics()].map(
+		({ file, start, length, code }) => {
+			expect(file!.fileName).toBe(`${root}/comp.vfile`);
+			return { start, length, code };
+		},
+	);
+}
+
+it.each([
+	['a declaration file', 'export const Base = class { private value = 1 };\n', 4094],
+	['a file that is not in the project', `export { outside } from './outside';\n`, 6307],
+])('reports an error about %s at the start of the source file if only the code has it', (_name, header, code) => {
+	expect(getErrors('\nexport {};\n', header)).toEqual([{ start: 0, length: 0, code }]);
+});
+
+// TypeScript looks for the comment by the lines of two files, that of the program and that of the error.
+it('finds the comment above an import also without a line break at the end of the file', () => {
+	const statement = `export { outside } from './outside';`;
+	expect(getErrors(`// @ts-nothing\n${statement}`, '')).toEqual([{ start: 39, length: 11, code: 6307 }]);
+	expect(getErrors(`// @ts-ignore\n${statement}`, '')).toEqual([]);
+	expect(getErrors(`${statement} // @ts-ignore\nexport {};`, header)).toEqual([{ start: 24, length: 11, code: 6307 }]);
 });

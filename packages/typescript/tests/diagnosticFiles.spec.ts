@@ -81,7 +81,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 }, () => [(${createLanguagePlugin})(${JSON.stringify(header)})]);
 `;
 
-	it('reports the same errors with build info as without', { timeout: 60_000 }, () => {
+	function createProject(source: string) {
 		const root = createRoot({
 			'run.js': runner,
 			'tsconfig.json': JSON.stringify({
@@ -90,7 +90,7 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 			}),
 			'lib.d.ts': lib,
 			'types.ts': 'export type T = 1;\n',
-			'comp.vfile': 'export const value: string = "";\n',
+			'comp.vfile': source,
 		});
 		const tsc = () => {
 			const { stdout, stderr } = spawnSync(process.execPath, [`${root}/run.js`, '-p', root, '--pretty'], {
@@ -101,6 +101,11 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 			// Without the colors and the number of errors, and with the same line breaks on all platforms.
 			return stdout.replace(/\x1b\[\d+m/g, '').replace(/\r\n/g, '\n').replace(/\n\nFound [^]*/, '');
 		};
+		return { root, tsc };
+	}
+
+	it('reports the same errors with build info as without', { timeout: 60_000 }, () => {
+		const { root, tsc } = createProject('export const value: string = "";\n');
 		expect(tsc()).toBe('');
 
 		const errors = `comp.vfile:1:1 - error TS6133: 'T' is declared but its value is never read.
@@ -120,6 +125,22 @@ comp.vfile:2:14 - error TS2322: Type 'number' is not assignable to type 'string'
 		expect(tsc(), 'a file that it imports changed').toBe(errors);
 		fs.rmSync(`${root}/tsconfig.tsbuildinfo`);
 		expect(tsc(), 'there is no build info').toBe(errors);
+	});
+
+	it('shows only the source text of a last line without a line break', { timeout: 60_000 }, () => {
+		const { tsc } = createProject('export const a = 1;\nexport const b: string = a, c = nope');
+		const errors = `comp.vfile:2:14 - error TS2322: Type 'number' is not assignable to type 'string'.
+
+2 export const b: string = a, c = nope
+               ~
+
+comp.vfile:2:33 - error TS2304: Cannot find name 'nope'.
+
+2 export const b: string = a, c = nope
+                                  ~~~~
+`;
+		expect(tsc()).toBe(errors);
+		expect(tsc(), 'the errors are in the build info').toBe(errors);
 	});
 });
 
