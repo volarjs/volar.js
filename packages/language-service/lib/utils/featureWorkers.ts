@@ -9,6 +9,7 @@ import {
 	type LanguageServicePlugin,
 	type LanguageServicePluginInstance,
 	type MappedDocument,
+	type NullableProviderResult,
 } from '../types';
 
 /**
@@ -93,6 +94,35 @@ export async function languageFeatureWorker<T, K>(
 
 	if (combineResult && results.length) {
 		return combineResult(results);
+	}
+}
+
+/**
+ * Asks each plugin about the whole workspace, and gives its answer to `cb` with the context to map it in.
+ *
+ * No plugin is given a version of a file here. Each reads the files when it gets to them, and its places are in the texts that they
+ * have when it answers: each answer gets a context of its own, and `cb` does not wait.
+ */
+export async function workspaceFeatureWorker<T>(
+	createContext: () => LanguageServiceContext,
+	declares: Parameters<typeof getPlugins>[1],
+	token: vscode.CancellationToken,
+	worker: (instance: LanguageServicePluginInstance) => NullableProviderResult<T>,
+	cb: (
+		result: T,
+		context: LanguageServiceContext,
+		plugin: [LanguageServicePlugin, LanguageServicePluginInstance],
+	) => void,
+) {
+	const context = createContext();
+	for (const plugin of getPlugins(context, declares)) {
+		if (token.isCancellationRequested) {
+			break;
+		}
+		const result = await worker(plugin[1]);
+		if (result) {
+			cb(result, createContext(), plugin);
+		}
 	}
 }
 

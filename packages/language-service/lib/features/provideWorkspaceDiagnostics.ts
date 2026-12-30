@@ -3,30 +3,39 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
-import { getPlugins } from '../utils/featureWorkers';
+import { workspaceFeatureWorker } from '../utils/featureWorkers';
 import { transformDiagnostic } from './provideDiagnostics';
 
-export function register(context: LanguageServiceContext) {
+export function register(createContext: () => LanguageServiceContext) {
 	return async (token = NoneCancellationToken) => {
 		const reports: vscode.WorkspaceFullDocumentDiagnosticReport[] = [];
 
-		for (const plugin of getPlugins(context, capabilities => capabilities.diagnosticProvider?.workspaceDiagnostics)) {
-			if (token.isCancellationRequested) {
-				break;
-			}
-			for (const report of await plugin[1].provideWorkspaceDiagnostics?.(token) ?? []) {
-				const embedded = context.getEmbeddedDocument(URI.parse(report.uri));
-				reports.push({
-					...report,
-					uri: embedded?.source.uri ?? report.uri,
-					// the version of an embedded document is not one that the editor knows
-					version: embedded ? null : report.version,
-					items: report.items
-						.map(error => transformDiagnostic(context, error, embedded))
-						.filter(error => !!error),
-				});
-			}
-		}
+		await workspaceFeatureWorker(
+			createContext,
+			capabilities => capabilities.diagnosticProvider?.workspaceDiagnostics,
+			token,
+			plugin => plugin.provideWorkspaceDiagnostics?.(token),
+			(embeddedReports, context) => {
+				for (const report of embeddedReports) {
+					const uri = URI.parse(report.uri);
+					const embedded = context.getEmbeddedDocument(uri);
+
+					// of a code that the file does not have any more
+					if (!embedded && context.decodeEmbeddedDocumentUri(uri)) {
+						continue;
+					}
+					reports.push({
+						...report,
+						uri: embedded?.source.uri ?? report.uri,
+						// the version of an embedded document is not one that the editor knows
+						version: embedded ? null : report.version,
+						items: report.items
+							.map(error => transformDiagnostic(context, error, embedded))
+							.filter(error => !!error),
+					});
+				}
+			},
+		);
 
 		return mergeWorkspaceDiagnostics(reports);
 	};
