@@ -253,7 +253,7 @@ export function register(
 						languageServiceToId.set(languageService, languageServiceId);
 						languageServiceById.set(languageServiceId, new WeakRef(languageService));
 					}
-					for (const symbol of await languageService.getWorkspaceSymbols(params.query, token)) {
+					for (const symbol of await answer(() => languageService.getWorkspaceSymbols(params.query, token))) {
 						symbols.push({ ...symbol, data: { languageServiceId, originalData: symbol.data } });
 					}
 				}
@@ -268,7 +268,7 @@ export function register(
 						return symbol;
 					}
 					symbol.data = symbol.data?.originalData;
-					return await languageService.resolveWorkspaceSymbol(symbol, token);
+					return await answer(() => languageService.resolveWorkspaceSymbol(symbol, token));
 				});
 			}
 		}

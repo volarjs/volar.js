@@ -2,6 +2,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { type LanguageServerHandle, startLanguageServer } from '../../test-utils';
 import {
+	LSPErrorCodes,
 	WorkspaceDiagnosticRequest,
 	type WorkspaceSymbol,
 	WorkspaceSymbolRequest,
@@ -58,4 +59,12 @@ test('a file that several projects have gets one report', async () => {
 			{ range: rangeOfLine(1, 6), message: 'second in project 2' },
 		],
 	}]);
+});
+
+test('a plugin that cannot answer because of an edit ends the request with that', async () => {
+	await server.openUntitledDocument('plaintext', 'edited');
+	await expect(getSymbols('edited')).rejects.toMatchObject({ code: LSPErrorCodes.ContentModified });
+	const [symbol] = await getSymbols('edit');
+	await expect(server.connection.sendRequest(WorkspaceSymbolResolveRequest.type, symbol)).rejects
+		.toMatchObject({ code: LSPErrorCodes.ContentModified });
 });

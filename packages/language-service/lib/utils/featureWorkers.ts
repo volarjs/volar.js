@@ -177,14 +177,17 @@ export async function workspaceFeatureWorker<T>(
 	) => void,
 ) {
 	const context = createContext();
-	for (const plugin of context.plugins) {
+	for (const [pluginIndex, plugin] of context.plugins.entries()) {
 		if (context.disabledServicePlugins.has(plugin[1])) {
 			continue;
 		}
 		if (token.isCancellationRequested) {
 			break;
 		}
-		const result = await worker(plugin[1]);
+		const result = await safeCall(
+			() => worker(plugin[1]),
+			`Language service plugin "${plugin[0].name}" (${pluginIndex}) failed to provide a feature for the workspace.`,
+		);
 		if (result) {
 			cb(result, createContext(), plugin);
 		}
