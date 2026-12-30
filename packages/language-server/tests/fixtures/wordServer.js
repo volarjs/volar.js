@@ -7,9 +7,12 @@ const server = createServer(connection);
 
 connection.listen();
 
+let generated = 0;
+
 const project = createSimpleProject([{
 	languages: { reversed: [] },
 	createVirtualCode(_fileName, _languageId, snapshot) {
+		generated++;
 		const words = [...snapshot.getText(0, snapshot.getLength()).matchAll(/\w+/g)].reverse();
 		let text = '';
 		const mappings = words.map(({ index, 0: word }) => {
@@ -41,6 +44,8 @@ connection.onNotification('test/waitForEdits', count => {
 		);
 	});
 });
+
+connection.onRequest('test/countGenerated', () => generated);
 
 const triggerCharacters = ['.'];
 const legend = { tokenTypes: ['variable'], tokenModifiers: [] };
