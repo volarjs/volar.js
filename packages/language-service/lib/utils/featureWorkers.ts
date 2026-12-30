@@ -119,7 +119,12 @@ export async function workspaceFeatureWorker<T>(
 		if (token.isCancellationRequested) {
 			break;
 		}
-		const result = await worker(plugin[1]);
+		const result = await safeCall(
+			() => worker(plugin[1]),
+			`Language service plugin "${plugin[0].name}" (${
+				context.plugins.indexOf(plugin)
+			}) failed to provide a feature for the workspace.`,
+		);
 		if (result) {
 			cb(result, createContext(), plugin);
 		}

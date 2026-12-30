@@ -1,5 +1,5 @@
 import { type LanguagePlugin, SpanMapFeature, SpanMapKind, type SpanMapSegment } from '@volar/language-core';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -151,4 +151,26 @@ it('gives a symbol that gets its range when it is resolved a place in the file',
 			})),
 		);
 	}
+});
+
+it('has the answers of the other plugins if one throws', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	const { service } = setup(
+		'aa',
+		() => {
+			const fail = () => {
+				throw new Error('broken');
+			};
+			return { provideWorkspaceSymbols: fail, provideWorkspaceDiagnostics: fail };
+		},
+		context => ({
+			provideWorkspaceSymbols: () => toSymbols(getGenerated(context)),
+			provideWorkspaceDiagnostics: () => toReports(getGenerated(context)),
+		}),
+	);
+	expect((await service.getWorkspaceSymbols('')).map(({ name }) => name)).toEqual(['aa']);
+	expect((await service.getWorkspaceDiagnostics()).flatMap(({ items }) => items).map(({ message }) => message))
+		.toEqual(['aa']);
+	expect(warn).toHaveBeenCalledTimes(2);
+	warn.mockRestore();
 });

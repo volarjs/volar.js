@@ -1,8 +1,8 @@
-// A server with two projects that have the same files, as two that share some do. Each line of a file is a code of its own. Its
-// plugin answers for all of them: each line is a symbol and an error.
+// A server with two projects that have the same files, as two that share some do. Each line of a file is a code of its own. A plugin
+// answers for all of them: each line is a symbol and an error. It cannot answer when `edited` is searched for or resolved.
 const { SpanMapFeature, SpanMapKind } = require('@volar/language-service');
 const { URI } = require('vscode-uri');
-const { createConnection, createServer, createSimpleProject } = require('../../node');
+const { createConnection, createServer, createSimpleProject, LSPErrorCodes } = require('../../node');
 
 const connection = createConnection();
 const server = createServer(connection);
@@ -64,6 +64,11 @@ function createLinePlugin(context) {
 		start: document.positionAt(1),
 		end: document.positionAt(document.getText().length - 1),
 	});
+	const assertNotEdited = text => {
+		if (text === 'edited') {
+			throw Object.assign(new Error('edited after the request'), { code: LSPErrorCodes.ContentModified });
+		}
+	};
 	return {
 		provideWorkspaceDiagnostics: () =>
 			getLines().map(({ document, line, range }) => ({
@@ -72,13 +77,18 @@ function createLinePlugin(context) {
 				version: document.version,
 				items: [{ range, message: line }, { range, message: `${line} in ${project}` }],
 			})),
-		provideWorkspaceSymbols: query =>
-			getLines().filter(({ line }) => line.includes(query)).map(({ document, line, range }) => ({
+		provideWorkspaceSymbols(query) {
+			assertNotEdited(query);
+			return getLines().filter(({ line }) => line.includes(query)).map(({ document, line, range }) => ({
 				name: line,
 				kind: 12,
 				location: { uri: document.uri, range },
 				data: `data of ${project}`,
-			})),
-		resolveWorkspaceSymbol: symbol => ({ ...symbol, containerName: `${symbol.data}, resolved by ${project}` }),
+			}));
+		},
+		resolveWorkspaceSymbol(symbol) {
+			assertNotEdited(symbol.name);
+			return { ...symbol, containerName: `${symbol.data}, resolved by ${project}` };
+		},
 	};
 }
