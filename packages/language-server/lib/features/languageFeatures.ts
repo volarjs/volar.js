@@ -3,6 +3,7 @@ import {
 	decodeEmbeddedDocumentUri,
 	isContentModified,
 	type LanguageService,
+	mergeWorkspaceDiagnostics,
 	mergeWorkspaceEdits,
 } from '@volar/language-service';
 import * as vscode from 'vscode-languageserver';
@@ -802,15 +803,14 @@ export function register(
 					}
 					languageServices = await project.getExistingLanguageServices();
 				}
-				const items: vscode.WorkspaceDocumentDiagnosticReport[] = [];
+				const reports: vscode.WorkspaceDocumentDiagnosticReport[] = [];
 				for (const languageService of languageServices) {
 					if (token.isCancellationRequested) {
 						break;
 					}
-					const result = await languageService.getWorkspaceDiagnostics(token).catch(askForDiagnosticsAgain);
-					items.push(...result);
+					reports.push(...await languageService.getWorkspaceDiagnostics(token).catch(askForDiagnosticsAgain));
 				}
-				return { items };
+				return { items: mergeWorkspaceDiagnostics(reports) };
 			});
 		}
 	});

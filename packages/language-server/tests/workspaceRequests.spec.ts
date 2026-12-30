@@ -1,7 +1,12 @@
 import * as path from 'path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { type LanguageServerHandle, startLanguageServer } from '../../test-utils';
-import { type WorkspaceSymbol, WorkspaceSymbolRequest, WorkspaceSymbolResolveRequest } from '../node';
+import {
+	WorkspaceDiagnosticRequest,
+	type WorkspaceSymbol,
+	WorkspaceSymbolRequest,
+	WorkspaceSymbolResolveRequest,
+} from '../node';
 
 let server: LanguageServerHandle;
 
@@ -35,4 +40,22 @@ test('a symbol is resolved by the plugin of the project that found it', async ()
 		'data of project 1, resolved by project 1',
 		'data of project 2, resolved by project 2',
 	]);
+});
+
+test('a file that several projects have gets one report', async () => {
+	const { uri } = await server.openUntitledDocument('plaintext', 'first\nsecond');
+	const { items } = await server.connection.sendRequest(WorkspaceDiagnosticRequest.type, { previousResultIds: [] });
+	expect(items).toEqual([{
+		kind: 'full',
+		uri,
+		version: null,
+		items: [
+			{ range: rangeOfLine(0, 5), message: 'first' },
+			{ range: rangeOfLine(0, 5), message: 'first in project 1' },
+			{ range: rangeOfLine(1, 6), message: 'second' },
+			{ range: rangeOfLine(1, 6), message: 'second in project 1' },
+			{ range: rangeOfLine(0, 5), message: 'first in project 2' },
+			{ range: rangeOfLine(1, 6), message: 'second in project 2' },
+		],
+	}]);
 });
