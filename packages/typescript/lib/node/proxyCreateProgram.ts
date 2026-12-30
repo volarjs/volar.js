@@ -145,7 +145,7 @@ export function proxyCreateProgram(
 							// Unless the plugin prevents it, the code is preceded by blank text as long as the source file.
 							const leadingLength = serviceScript.preventLeadingOffset ? 0 : originalSourceFile.text.length;
 							// The source file parsed for an earlier state is used again if the code is the same. Only the code
-							// is compared: the text before it is filled in with the source text once diagnostics are reported.
+							// is compared: the text before it is blank, and as long as before.
 							if (
 								parsed?.sourceFile
 								&& parsed.sourceFile.text.length === leadingLength + code.length
