@@ -8,8 +8,7 @@ import { transformDiagnostic } from './provideDiagnostics';
 
 export function register(context: LanguageServiceContext) {
 	return async (token = NoneCancellationToken) => {
-		// one for each file: of two reports for the same file, an editor shows the last one only
-		const reports = new Map<string, vscode.WorkspaceFullDocumentDiagnosticReport>();
+		const reports: vscode.WorkspaceFullDocumentDiagnosticReport[] = [];
 
 		for (const plugin of getPlugins(context, capabilities => capabilities.diagnosticProvider?.workspaceDiagnostics)) {
 			if (token.isCancellationRequested) {
@@ -17,21 +16,33 @@ export function register(context: LanguageServiceContext) {
 			}
 			for (const report of await plugin[1].provideWorkspaceDiagnostics?.(token) ?? []) {
 				const embedded = context.getEmbeddedDocument(URI.parse(report.uri));
-				const uri = embedded?.source.uri ?? report.uri;
-				const items = report.items
-					.map(error => transformDiagnostic(context, error, embedded))
-					.filter(error => !!error);
-				const other = reports.get(uri);
-				reports.set(
-					uri,
-					other
-						? { ...other, items: dedupe.withDiagnostics([...other.items, ...items]) }
-						// the version of an embedded document is not one that the editor knows
-						: { ...report, uri, version: embedded ? null : report.version, items },
-				);
+				reports.push({
+					...report,
+					uri: embedded?.source.uri ?? report.uri,
+					// the version of an embedded document is not one that the editor knows
+					version: embedded ? null : report.version,
+					items: report.items
+						.map(error => transformDiagnostic(context, error, embedded))
+						.filter(error => !!error),
+				});
 			}
 		}
 
-		return [...reports.values()];
+		return mergeWorkspaceDiagnostics(reports);
 	};
+}
+
+/** One report for each file: of two reports for the same file, an editor shows the last one only. */
+export function mergeWorkspaceDiagnostics(reports: vscode.WorkspaceFullDocumentDiagnosticReport[]) {
+	const merged = new Map<string, vscode.WorkspaceFullDocumentDiagnosticReport>();
+	for (const report of reports) {
+		const other = merged.get(report.uri);
+		merged.set(
+			report.uri,
+			other
+				? { ...other, items: dedupe.withDiagnostics([...other.items, ...report.items]) }
+				: report,
+		);
+	}
+	return [...merged.values()];
 }
