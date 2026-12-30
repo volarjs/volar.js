@@ -140,9 +140,10 @@ export function getOwnText(code: VirtualCode, source: string, margins: TextChang
 		const part: TextPart = { start, end: start + partText.length, source, sourceEnd, margin, isInner };
 		const previous = parts[parts.length - 1];
 		if (previous && previous.sourceEnd !== source && !text.slice(previous.end).trim()) {
-			// White space around what only the source has is one here: nobody can tell on which side it is changed.
+			// White space around what only the source has is one here: nobody can tell on which side it is changed, but for the
+			// indentation behind a line break.
 			const blanks = previous.end - previous.start - text.slice(previous.start, previous.end).trimEnd().length;
-			const nextBlanks = partText.length - partText.trimStart().length;
+			const nextBlanks = /^\s*[\r\n]|^\s*/.exec(partText)![0].length;
 			if (blanks && nextBlanks) {
 				previous.end -= blanks;
 				previous.sourceEnd -= blanks;
