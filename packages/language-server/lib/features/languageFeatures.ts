@@ -181,8 +181,8 @@ export function register(
 			serverCapabilities.callHierarchyProvider = true;
 			server.connection.languages.callHierarchy.onPrepare(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, languageService => {
-					lastCallHierarchyLs = languageService;
+				return await worker(uri, token, (languageService, latest) => {
+					lastCallHierarchyLs = latest;
 					return languageService.getCallHierarchyItems(uri, params.position, token);
 				}) ?? [];
 			});
@@ -198,8 +198,8 @@ export function register(
 			serverCapabilities.typeHierarchyProvider = true;
 			server.connection.languages.typeHierarchy.onPrepare(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, languageService => {
-					lastTypeHierarchyLs = languageService;
+				return await worker(uri, token, (languageService, latest) => {
+					lastTypeHierarchyLs = latest;
 					return languageService.getTypeHierarchyItems(uri, params.position, token);
 				}) ?? [];
 			});
@@ -304,8 +304,8 @@ export function register(
 			serverCapabilities.documentLinkProvider = {};
 			server.connection.onDocumentLinks(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, languageService => {
-					lastDocumentLinkLs = languageService;
+				return await worker(uri, token, (languageService, latest) => {
+					lastDocumentLinkLs = latest;
 					return languageService.getDocumentLinks(uri, token);
 				});
 			});
@@ -321,8 +321,8 @@ export function register(
 			serverCapabilities.codeLensProvider = {};
 			server.connection.onCodeLens(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, languageService => {
-					lastCodeLensLs = languageService;
+				return await worker(uri, token, (languageService, latest) => {
+					lastCodeLensLs = latest;
 					return languageService.getCodeLenses(uri, token);
 				});
 			});
@@ -338,8 +338,8 @@ export function register(
 			serverCapabilities.inlayHintProvider = {};
 			server.connection.languages.inlayHint.on(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, languageService => {
-					lastInlayHintLs = languageService;
+				return await worker(uri, token, (languageService, latest) => {
+					lastInlayHintLs = latest;
 					return languageService.getInlayHints(uri, params.range, token);
 				});
 			});
@@ -396,9 +396,9 @@ export function register(
 			};
 			server.connection.onCompletion(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, async languageService => {
+				return await worker(uri, token, async (languageService, latest) => {
 					lastCompleteUri = params.textDocument.uri;
-					lastCompleteLs = languageService;
+					lastCompleteLs = latest;
 					const list = await languageService.getCompletionItems(
 						uri,
 						params.position,
@@ -493,8 +493,8 @@ export function register(
 			};
 			server.connection.onCodeAction(async (params, token) => {
 				const uri = URI.parse(params.textDocument.uri);
-				return await worker(uri, token, async languageService => {
-					lastCodeActionLs = languageService;
+				return await worker(uri, token, async (languageService, latest) => {
+					lastCodeActionLs = latest;
 					let codeActions = await languageService.getCodeActions(uri, params.range, params.context, token) ?? [];
 					if (
 						!initializeParams.capabilities.textDocument?.codeAction?.disabledSupport
@@ -709,8 +709,9 @@ export function register(
 				}
 
 				const uri = URI.parse(textDocument.uri);
-				const languageService = await getLanguageService(server.connection, project, uri);
-				return languageService?.getDocumentDropEdits(uri, position, dataTransferMap, token);
+				return await worker(uri, token, languageService => {
+					return languageService.getDocumentDropEdits(uri, position, dataTransferMap, token);
+				});
 			});
 		}
 
@@ -906,21 +907,32 @@ export function register(
 		publish(await languageService.getDiagnostics(uri, publish, token));
 	}
 
-	/** The result of `cb` in a later macrotask, so that a cancellation that is on its way arrives before. */
-	async function worker<T>(uri: URI, token: vscode.CancellationToken, cb: (languageService: LanguageService) => T) {
+	/**
+	 * The result of `cb` in a later macrotask, so that a cancellation that is on its way arrives before.
+	 *
+	 * An edit can arrive before too, but the request is about the text before it: `cb` asks the first language service about
+	 * the document, which has that text. `latest` is for the requests that follow, as those to resolve an item.
+	 */
+	async function worker<T>(
+		uri: URI,
+		token: vscode.CancellationToken,
+		cb: (languageService: ReturnType<LanguageService['forVersion']>, latest: LanguageService) => T,
+	) {
+		const source = decodeEmbeddedDocumentUri(uri)?.[0] ?? uri;
+		const document = documents.get(source);
+		const version = document && { snapshot: document.getSnapshot(), languageId: document.languageId };
 		await new Promise<void>(resolve => server.env.timer.setImmediate(resolve));
 		if (token.isCancellationRequested) {
 			return;
 		}
-		const languageService = await getLanguageService(
-			server.connection,
-			server.project,
-			decodeEmbeddedDocumentUri(uri)?.[0] ?? uri,
-		);
+		const languageService = await getLanguageService(server.connection, server.project, source);
 		if (!languageService) {
 			return;
 		}
-		const result = await answer(() => cb(languageService));
+		const isEdited = version && documents.get(source)?.getSnapshot() !== version.snapshot;
+		const result = await answer(() =>
+			cb(isEdited ? languageService.forVersion(source, version) : languageService, languageService)
+		);
 		if (token.isCancellationRequested) {
 			return;
 		}
