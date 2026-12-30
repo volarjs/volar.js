@@ -137,6 +137,7 @@ function createLanguageServiceBase(
 	const diagnosticsState = diagnostics.createState();
 	context.env.onDidChangeConfiguration?.(diagnosticsState.clear);
 	const perRequest = createRequestFactory(context);
+	const createContext = () => createRequestContext(context);
 	return {
 		semanticTokenLegend: {
 			tokenModifiers: [...new Set(tokenModifiers)],
@@ -183,8 +184,8 @@ function createLanguageServiceBase(
 				diagnostics.createState(),
 			);
 		},
-		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
-		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
+		getWorkspaceDiagnostics: workspaceDiagnostics.register(createContext),
+		getWorkspaceSymbols: workspaceSymbol.register(createContext),
 
 		resolveCodeAction: perRequest(codeActionResolve.register),
 		resolveCompletionItem: perRequest(completionResolve.register),
@@ -254,31 +255,33 @@ function createDocumentRequests(
 	};
 }
 
-/**
- * A request reads a document once, however long it waits for the plugins: they answer for the version that they were given,
- * which only the code of that version maps back.
- */
 function createRequestFactory(context: LanguageServiceContext) {
 	return <Args extends unknown[], Result>(
 		register: (context: LanguageServiceContext) => (...args: Args) => Result,
 	) =>
-	(...args: Args) => {
-		const scripts = new Map<string, SourceScript | undefined>();
-		const requestContext: LanguageServiceContext = {
-			...context,
-			getScript(uri) {
-				const key = uri.toString();
-				if (!scripts.has(key)) {
-					scripts.set(key, context.getScript(uri));
-				}
-				return scripts.get(key);
-			},
-			getEmbeddedDocument(document) {
-				return findEmbeddedDocument(requestContext, document);
-			},
-		};
-		return register(requestContext)(...args);
+	(...args: Args) => register(createRequestContext(context))(...args);
+}
+
+/**
+ * A request reads a document once, however long it waits for the plugins: they answer for the version that they were given,
+ * which only the code of that version maps back.
+ */
+function createRequestContext(context: LanguageServiceContext) {
+	const scripts = new Map<string, SourceScript | undefined>();
+	const requestContext: LanguageServiceContext = {
+		...context,
+		getScript(uri) {
+			const key = uri.toString();
+			if (!scripts.has(key)) {
+				scripts.set(key, context.getScript(uri));
+			}
+			return scripts.get(key);
+		},
+		getEmbeddedDocument(document) {
+			return findEmbeddedDocument(requestContext, document);
+		},
 	};
+	return requestContext;
 }
 
 function findEmbeddedDocument(

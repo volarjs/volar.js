@@ -416,7 +416,8 @@ const plugin: LanguageServicePlugin = {
 ### Workspace diagnostics
 
 `provideWorkspaceDiagnostics` returns reports of the kind `full` only: it is not told the results that the editor has, so it cannot know
-what is unchanged. Volar.js makes one report for a file from those of all plugins and of all documents that are generated from the file.
+what is unchanged. Volar.js makes one report for a file from those of all plugins, of all documents that are generated from the file, and of
+all projects that have it.
 
 ### Completion of several plugins
 

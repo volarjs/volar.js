@@ -4,6 +4,7 @@ import {
 	type HostDocument,
 	isContentModified,
 	type LanguageService,
+	mergeWorkspaceDiagnostics,
 	mergeWorkspaceEdits,
 } from '@volar/language-service';
 import * as vscode from 'vscode-languageserver';
@@ -253,18 +254,13 @@ export function register(
 					}
 					let languageServiceId = languageServiceToId.get(languageService);
 					if (languageServiceId === undefined) {
-						languageServiceId = currentLanguageServiceId;
+						languageServiceId = currentLanguageServiceId++;
 						languageServiceToId.set(languageService, languageServiceId);
 						languageServiceById.set(languageServiceId, new WeakRef(languageService));
 					}
-					const languageServiceResult = await languageService.getWorkspaceSymbols(params.query, token);
-					for (const symbol of languageServiceResult) {
-						symbol.data = {
-							languageServiceId,
-							originalData: symbol.data,
-						};
+					for (const symbol of await answer(() => languageService.getWorkspaceSymbols(params.query, token))) {
+						symbols.push({ ...symbol, data: { languageServiceId, originalData: symbol.data } });
 					}
-					symbols.push(...await languageService.getWorkspaceSymbols(params.query, token));
 				}
 				return symbols;
 			});
@@ -277,7 +273,7 @@ export function register(
 						return symbol;
 					}
 					symbol.data = symbol.data?.originalData;
-					return await languageService.resolveWorkspaceSymbol?.(symbol, token);
+					return await answer(() => languageService.resolveWorkspaceSymbol(symbol, token));
 				});
 			}
 		}
@@ -812,15 +808,14 @@ export function register(
 					}
 					languageServices = await project.getExistingLanguageServices();
 				}
-				const items: vscode.WorkspaceDocumentDiagnosticReport[] = [];
+				const reports: vscode.WorkspaceFullDocumentDiagnosticReport[] = [];
 				for (const languageService of languageServices) {
 					if (token.isCancellationRequested) {
 						break;
 					}
-					const result = await languageService.getWorkspaceDiagnostics(token).catch(askForDiagnosticsAgain);
-					items.push(...result);
+					reports.push(...await languageService.getWorkspaceDiagnostics(token).catch(askForDiagnosticsAgain));
 				}
-				return { items };
+				return { items: mergeWorkspaceDiagnostics(reports) };
 			});
 		}
 	});
