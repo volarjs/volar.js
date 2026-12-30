@@ -3,7 +3,12 @@ import { expect, it } from 'vitest';
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { createLanguageService, type LanguageServicePlugin, type LanguageServicePluginInstance } from '../index';
+import {
+	createLanguageService,
+	type LanguageService,
+	type LanguageServicePlugin,
+	type LanguageServicePluginInstance,
+} from '../index';
 import { createHost } from './host';
 
 const uri = URI.parse('file:///a.test');
@@ -145,3 +150,72 @@ it('gives a plugin the code of the document that it is asked about, also if an e
 	await createLanguageService(host, [first, second], { workspaceFolders: [] }).getFoldingRanges(uri);
 	expect(texts).toEqual([['bb aa ', 'bb aa ', 'aa bb', 'aa bb'], ['aa bb', undefined, 'aa bb', 'aa bb']]);
 });
+
+it.each<[feature: string, ask: (service: LanguageService, token: vscode.CancellationToken) => Promise<unknown>]>([
+	['folding ranges', (service, token) => service.getFoldingRanges(uri, token)],
+	['completion', (service, token) => service.getCompletionItems(uri, { line: 1, character: 1 }, undefined, token)],
+	['diagnostics', (service, token) => service.getDiagnostics(uri, undefined, token)],
+	['code lenses', (service, token) => service.getCodeLenses(uri, token)],
+	[
+		'formatting',
+		(service, token) =>
+			service.getDocumentFormattingEdits(uri, { tabSize: 4, insertSpaces: true }, undefined, undefined, token),
+	],
+])(
+	'gives each plugin the version of its request, if two that wait are for versions with the same code: %s',
+	async (_feature, ask) => {
+		const host = createHost({
+			createVirtualCode: (_fileName, text) => {
+				const start = text.indexOf('\n') + 1;
+				const code = text.slice(start);
+				return {
+					embeddedCodes: [{ id: 'inner', languageId: 'inner', text: code, mappings: [segment(start, 0, code.length)] }],
+				};
+			},
+		});
+		const asked = new Map<unknown, string[]>();
+		const plugin: LanguageServicePlugin = {
+			capabilities: {
+				foldingRangeProvider: true,
+				completionProvider: {},
+				diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false },
+				codeLensProvider: {},
+				documentFormattingProvider: true,
+			},
+			create(context) {
+				const provide = async (document: TextDocument, ...args: unknown[]) => {
+					const { code, source } = context.getEmbeddedDocument(document)!;
+					if (code) {
+						asked.get(args[args.length - 1])!.push(source.getText());
+					}
+					await Promise.resolve();
+					return undefined;
+				};
+				return {
+					provideFoldingRanges: provide,
+					provideCompletionItems: provide,
+					provideDiagnostics: provide,
+					provideCodeLenses: provide,
+					provideReferencesCodeLensRanges: provide,
+					provideDocumentFormattingEdits: provide,
+				};
+			},
+		};
+		const service = createLanguageService(host, [plugin, plugin, plugin], { workspaceFolders: [] });
+		const tokens = [0, 1].map(() => ({
+			isCancellationRequested: false,
+			onCancellationRequested: () => ({ dispose() {} }),
+		}));
+		tokens.forEach(token => asked.set(token, []));
+
+		host.set(uri, 'a\nbb');
+		const first = ask(service, tokens[0]);
+		host.set(uri, 'aa\nbb');
+		await Promise.all([first, ask(service, tokens[1])]);
+
+		expect(asked.get(tokens[0])!.length).toBeGreaterThanOrEqual(3);
+		expect(new Set(asked.get(tokens[0]))).toEqual(new Set(['a\nbb']));
+		expect(asked.get(tokens[1])!.length).toBe(asked.get(tokens[0])!.length);
+		expect(new Set(asked.get(tokens[1]))).toEqual(new Set(['aa\nbb']));
+	},
+);

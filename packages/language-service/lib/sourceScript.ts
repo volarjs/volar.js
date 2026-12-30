@@ -14,11 +14,18 @@ import { getFileName } from './utils/fileName';
 
 let lastVersion = 0;
 
-/** By the document that a service plugin is given: the version that was made last with it, if a text stayed the same. */
+/** By the document that a service plugin is given: the version that a plugin was asked about last with it, if a text stayed the same. */
 const embeddedDocuments = new WeakMap<object, EmbeddedDocument>();
 
 export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
+}
+
+/** From now on, the document of `embedded` leads to it, and not to another version with the same text. */
+export function leadToVersion(embedded: MappedDocument | EmbeddedDocument) {
+	if ('script' in embedded) {
+		embeddedDocuments.set(embedded.document, embedded);
+	}
 }
 
 /**
@@ -52,18 +59,6 @@ export function createSourceScript(
 	return createScript(uri, document, generated, oldVersion?.documents);
 }
 
-/**
- * `script`, whose documents all lead to it. A document leads to the version that was made last with it: if that is another one by
- * now, these are new documents for the same code.
- */
-export function toScriptWithOwnDocuments(script: SourceScript): SourceScript {
-	if ([...script.documents.values()].every(embedded => embeddedDocuments.get(embedded.document) === embedded)) {
-		return script;
-	}
-	const { uri, document: { languageId }, generated } = script;
-	return createScript(uri, createDocument(uri.toString(), languageId, script.document.getText()), generated, undefined);
-}
-
 function createScript(
 	uri: URI,
 	document: TextDocument,
@@ -92,14 +87,11 @@ export function mapToItself(document: TextDocument): MappedDocument {
 	return { source: document, document, map };
 }
 
-/** The document of a code with another text, which a request makes of it. It leads to the same code and script. */
-export function toDocumentWithText(embedded: EmbeddedDocument, text: string): TextDocument {
-	if (text === embedded.document.getText()) {
-		return embedded.document;
-	}
-	const document = createDocument(embedded.document.uri, embedded.document.languageId, text);
-	embeddedDocuments.set(document, { ...embedded, document });
-	return document;
+/** `embedded` with a document of another text, which a request makes of it. */
+export function toDocumentWithText(embedded: EmbeddedDocument, text: string): EmbeddedDocument {
+	return text === embedded.document.getText()
+		? embedded
+		: { ...embedded, document: createDocument(embedded.document.uri, embedded.document.languageId, text) };
 }
 
 function addEmbeddedDocuments(
@@ -134,7 +126,7 @@ function addEmbeddedDocuments(
 
 function addDocument(documents: Map<string | undefined, EmbeddedDocument>, embedded: EmbeddedDocument) {
 	documents.set(embedded.code?.id, embedded);
-	embeddedDocuments.set(embedded.document, embedded);
+	leadToVersion(embedded);
 }
 
 function keepDocument(old: TextDocument | undefined, languageId: string, text: string) {

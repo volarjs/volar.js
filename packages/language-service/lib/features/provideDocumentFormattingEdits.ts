@@ -1,10 +1,9 @@
 import type * as vscode from 'vscode-languageserver-protocol';
-import type { TextDocument } from 'vscode-languageserver-textdocument';
 import type { URI } from 'vscode-uri';
 import { toDocumentWithText } from '../sourceScript';
 import type { EmbeddedCodeFormattingOptions, EmbeddedDocument, LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { getPlugins, safeCall } from '../utils/featureWorkers';
+import { askPlugin, getPlugins } from '../utils/featureWorkers';
 import {
 	type EmbeddedCode,
 	getEmbeddedCode,
@@ -143,8 +142,9 @@ export function register(context: LanguageServiceContext) {
 			if (!range) {
 				return;
 			}
-			const document = toDocumentWithText(docs, ownText);
-			const edits = await tryFormat(document, await getCodeOptions(docs, margins, level, changes), {
+			const ownDocs = toDocumentWithText(docs, ownText);
+			const { document } = ownDocs;
+			const edits = await tryFormat(ownDocs, await getCodeOptions(docs, margins, level, changes), {
 				start: document.positionAt(range[0]),
 				end: document.positionAt(range[1] ?? ownText.length),
 			});
@@ -223,10 +223,11 @@ export function register(context: LanguageServiceContext) {
 		}
 
 		async function tryFormat(
-			document: TextDocument,
+			docs: EmbeddedDocument,
 			codeOptions: EmbeddedCodeFormattingOptions | undefined,
 			range: vscode.Range,
 		) {
+			const { document } = docs;
 			if (context.disabledEmbeddedDocumentUris.has(document.uri)) {
 				return;
 			}
@@ -238,7 +239,8 @@ export function register(context: LanguageServiceContext) {
 				if (token.isCancellationRequested) {
 					break;
 				}
-				const edits = await safeCall(
+				const edits = await askPlugin(
+					docs,
 					() =>
 						onTypeParams
 							? plugin.provideOnTypeFormattingEdits?.(

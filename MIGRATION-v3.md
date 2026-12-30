@@ -600,9 +600,10 @@ connection.onRequest('my/request', async ({ uri, position }) => {
 
   Give `getEmbeddedDocument` the document that your plugin was asked about, not its URI: then the result has the text of that
   document also if the user typed since. With a URI you get the version of now. Two versions of a file share the document of a code
-  whose text did not change, and it leads to the one that was asked about last: if a request waits, `source`, `map` and `script` can
-  be those of the text after an edit elsewhere in the file, so take them before you wait for anything. For a `TextDocument` that
-  you make yourself, as `volar-service-html` does to indent what it formats, there is no result: pass its URI.
+  whose text did not change. When your plugin is asked about it, it leads to the version of that request, but while your plugin
+  waits, another request can be for the text after an edit elsewhere in the file. So take `source`, `map` and `script` before you
+  wait for anything. For a `TextDocument` that you make yourself, as `volar-service-html` does to indent what it formats, there is
+  no result: pass its URI.
 
   A script and its code are never changed, so what you keep for one, for example in a `WeakMap`, stays true.
 - The URI of a generated document is `volar-embedded-content:/<id>/<document URI>`, each part encoded; it was

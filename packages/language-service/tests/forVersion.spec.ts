@@ -149,16 +149,15 @@ describe('after a request about an earlier version', () => {
 		await service.getHover(uri, start);
 		await service.forVersion(uri, version).getHover(uri, start);
 		await service.getHover(uri, start);
-		const [[document], , , [another]] = asked;
-		expect(another).not.toBe(document);
+		const [[document]] = asked;
+		expect(asked.every(([other]) => other === document)).toBe(true);
 		expect(asked).toEqual([
 			[document, 'css a\nhtml 1'],
 			[document, 'css a\nhtml 1'],
 			[document, 'css a\nhtml 2'],
-			[another, 'css a\nhtml 1'],
+			[document, 'css a\nhtml 1'],
 			[document, 'css a\nhtml 2'],
 		]);
-		expect(asked[4][0]).toBe(document);
 		expect(generated.map(([source]) => source)).toEqual(['css a\nhtml 1', 'css a\nhtml 2']);
 	});
 
