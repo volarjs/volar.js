@@ -77,10 +77,11 @@ export function register(
 			return [];
 		}
 
-		const lastResponse = lastResponses.get(uri) ?? lastResponses.set(uri, {
-			semantic: { errors: [] },
-			syntactic: { errors: [] },
-		}).get(uri)!;
+		// This request goes on from what the one before it has, and the next one from this. One that is still busy with an earlier
+		// text keeps its own.
+		const before = lastResponses.get(uri);
+		const lastResponse = { semantic: copyCache(before?.semantic), syntactic: copyCache(before?.syntactic) };
+		lastResponses.set(uri, lastResponse);
 
 		let updateCacheRangeFailed = false;
 		let errorsUpdated = false;
@@ -191,6 +192,17 @@ export function register(
 				cache.document = document;
 			}
 		}
+	};
+}
+
+/** With ranges of its own, which are moved for the next text. */
+function copyCache(cache: Cache | undefined): Cache {
+	return {
+		...cache,
+		errors: cache?.errors.map(error => ({
+			...error,
+			range: { start: { ...error.range.start }, end: { ...error.range.end } },
+		})) ?? [],
 	};
 }
 
