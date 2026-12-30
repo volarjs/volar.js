@@ -1,6 +1,6 @@
 {
 	"name": "@volar/vscode",
-	"version": "3.0.0-alpha.2",
+	"version": "3.0.0-alpha.3",
 	"license": "MIT",
 	"files": [
 		"**/*.js",
@@ -19,7 +19,7 @@
 	},
 	"devDependencies": {
 		"@types/vscode": "^1.82.0",
-		"@volar/language-server": "3.0.0-alpha.2",
+		"@volar/language-server": "3.0.0-alpha.3",
 		"vscode-languageclient": "^9.0.1"
 	}
 }
