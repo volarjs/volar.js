@@ -530,6 +530,32 @@ the file for a plugin that formats it or lists its symbols; see [Only generated 
   only; the edits in `documentChanges` have the version `null`, since a `document.version` that a plugin puts there is
   not the one that the editor counts; and a code action or a rename whose edit has nothing in it is left out.
 
+### An edit behind a request
+
+An editor that sends a request, and then an edit because the user goes on typing, puts the answer into the text that it had when
+it asked. A server could have the edit already when it came to the request, and answered for the new text at the position in the
+old one. It answers for the text of the request now, so the `document` that a service plugin is given can be older than the file
+is in `context.getScript(uri)`, in `server.documents` or in another process.
+
+- `context.getEmbeddedDocument(document)` has what belongs to that `document`, see [below](#createlanguageservice).
+- If your plugin asks something that only knows the newest text, compare the two. If it can give no answer for `document`, let it
+  throw an error with the `code` -32801, `ContentModified` in LSP: the request ends with it. For most requests, an editor then has no
+  answer until it asks the next time, so answer where you can, as for a completion at a place that the edit did not touch.
+
+If your server answers a request of its own through `languageService`, take the text when the request comes, before anything is
+awaited, and ask about that:
+
+```ts
+connection.onRequest('my/request', async ({ uri, position }) => {
+	const parsedUri = URI.parse(uri);
+	const document = server.documents.get(parsedUri)!;
+	const { languageId } = document;
+	const text = document.getText();
+	const languageService = await server.project.getLanguageService(parsedUri);
+	return languageService.forVersion(parsedUri, { uri, languageId, getText: () => text }).getHover(parsedUri, position);
+});
+```
+
 ## `createLanguageService`
 
 - `createLanguage` is removed, and so are `Language`, `sync`, `language.scripts` and `language.maps`. The first argument of
