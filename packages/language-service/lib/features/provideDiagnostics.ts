@@ -7,6 +7,7 @@ import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import { hashDocument, sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
+import { leadToVersion } from '../utils/embeddedDocument';
 import {
 	documentFeatureWorker,
 	type DocumentsAndMap,
@@ -177,6 +178,7 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 						return;
 					}
 
+					const embedded = context.getEmbeddedDocument(document);
 					// Lets the host handle what arrived while the plugins before were busy: the cancellation of this request, and
 					// other requests. A host that gives no token, as the checker, has neither.
 					if (token !== NoneCancellationToken && Date.now() - lastCheckCancelAt >= 10) {
@@ -195,6 +197,7 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 						return cache.errors;
 					}
 
+					leadToVersion(embedded);
 					const errors = await plugin[1].provideDiagnostics?.(document, token) || [];
 
 					const documentHash = errors.length ? hashDocument(document) : 0;

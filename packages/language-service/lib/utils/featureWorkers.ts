@@ -10,7 +10,7 @@ import {
 	type LanguageServicePlugin,
 	type LanguageServicePluginInstance,
 } from '../types';
-import { toEmbeddedDocument } from './embeddedDocument';
+import { getEmbeddedDocumentOf, leadToVersion, toEmbeddedDocument } from './embeddedDocument';
 
 export type DocumentsAndMap = [
 	sourceDocument: TextDocument,
@@ -118,6 +118,7 @@ export async function languageFeatureWorker<T, K>(
 	}
 
 	async function docsWorker(docs: DocumentsAndMap, transform: boolean) {
+		const embedded = getEmbeddedDocumentOf(docs[1]);
 		for (const mappedArg of eachVirtualDocParams(docs)) {
 			if (results.length && !combineResult) {
 				continue;
@@ -133,7 +134,10 @@ export async function languageFeatureWorker<T, K>(
 				}
 
 				const embeddedResult = await safeCall(
-					() => worker(plugin, docs[1], mappedArg, docs),
+					() => {
+						leadToVersion(embedded);
+						return worker(plugin, docs[1], mappedArg, docs);
+					},
 					`Language service plugin "${plugin[0].name}" (${pluginIndex}) failed to provide document feature for ${
 						docs[1].uri
 					}.`,

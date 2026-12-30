@@ -25,6 +25,16 @@ export function getEmbeddedDocumentOf(document: object) {
 	return embeddedDocuments.get(document);
 }
 
+/**
+ * From now on, the document of `embedded` leads to it, and not to another version with the same text. This is done each time that a
+ * plugin is asked about it: another request may have asked for another version while the plugin before it waited.
+ */
+export function leadToVersion(embedded: EmbeddedDocument | undefined) {
+	if (embedded) {
+		embeddedDocuments.set(embedded.document, embedded);
+	}
+}
+
 /** The `documents` for the context of a request about an earlier version of a script. */
 export function createDocumentsOfEarlierVersion(context: LanguageServiceContext): LanguageServiceContext['documents'] {
 	const documents = { ...context.documents };
@@ -65,7 +75,7 @@ export function toEmbeddedDocument(
 		codes.set(code, embedded);
 		lastDocuments.set(uri, new WeakRef(embedded.document));
 	}
-	embeddedDocuments.set(embedded.document, embedded);
+	leadToVersion(embedded);
 	return embedded;
 }
 
@@ -96,7 +106,7 @@ function createEmbeddedDocument(
 			return getMapper(script, code);
 		},
 	};
-	embeddedDocuments.set(document, embedded);
+	leadToVersion(embedded);
 	return embedded;
 }
 

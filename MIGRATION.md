@@ -379,10 +379,10 @@ const root = embedded?.script.generated?.root;
 ```
 
 It also has `source`, the document of the file, and `map`, between `source` and `document`. All of them are of a version with the
-text that `document` shows. Two versions of a file share the document of a code whose text did not change, and it leads to the one
-that was asked about last: if a request waits, `source`, `map` and `script` can be those of the text after an edit elsewhere in the
-file, so take them before you wait for anything. The lookup by the URI reads the file as it is now, which is another version if the
-user typed while the request waited.
+text that `document` shows. Two versions of a file share the document of a code whose text did not change. When your plugin is
+asked about it, it leads to the version of that request, but while your plugin waits, another request can be for the text after an
+edit elsewhere in the file. So take `source`, `map` and `script` before you wait for anything. The lookup by the URI reads the
+file as it is now, which is another version if the user typed while the request waited.
 
 The ID of a code can have capitals now, which are escaped in the URI. Where you compare such URIs as text, as in the
 `fileMatch` of a JSON or YAML schema, take `context.encodeEmbeddedDocumentUri(uri, id).toString()` instead of putting it together.

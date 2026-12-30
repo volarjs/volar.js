@@ -4,6 +4,7 @@ import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext, LanguageServicePluginInstance } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
+import { leadToVersion } from '../utils/embeddedDocument';
 import {
 	type DocumentsAndMap,
 	forEachEmbeddedDocument,
@@ -96,6 +97,7 @@ export function register(context: LanguageServiceContext, state = createState())
 								continue;
 							}
 
+							leadToVersion(embedded);
 							cacheData.list = await cacheData.plugin.provideCompletionItems(
 								embeddedDocument,
 								mapped,
@@ -185,6 +187,7 @@ export function register(context: LanguageServiceContext, state = createState())
 				docs?: DocumentsAndMap,
 				codeInfo?: CodeInformation,
 			) => {
+				const embedded = docs && context.getEmbeddedDocument(document);
 				for (const plugin of sortedPlugins) {
 					if (token.isCancellationRequested) {
 						break;
@@ -219,6 +222,7 @@ export function register(context: LanguageServiceContext, state = createState())
 						continue;
 					}
 
+					leadToVersion(embedded);
 					let completionList = await plugin[1].provideCompletionItems(document, position, completionContext, token);
 
 					if (!completionList || !completionList.items.length) {
