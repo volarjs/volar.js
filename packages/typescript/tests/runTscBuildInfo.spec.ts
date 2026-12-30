@@ -21,6 +21,7 @@ const ts = require(${JSON.stringify(require.resolve(typescriptPackage))});
 const { runTsc } = require(${JSON.stringify(require.resolve('../lib/quickstart/runTsc'))});
 
 const generatedCode = process.env.GENERATED_CODE;
+const header = '// generated\\n';
 
 runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	extraSupportedExtensions: ['.vfile'],
@@ -32,10 +33,10 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 		? {
 			id: 'main',
 			languageId: 'typescript',
-			text: generatedCode,
+			text: header + generatedCode,
 			mappings: [{
 				sourceOffsets: [0],
-				generatedOffsets: [0],
+				generatedOffsets: [header.length],
 				lengths: [generatedCode.length],
 				data: { verification: true },
 			}],
@@ -104,6 +105,21 @@ describe.each(typescriptVersions)('runTsc with incremental build info on %s', ty
 		expect(stderr).toBe('');
 		return [...stdout.matchAll(/^(\S+)\(\d+,\d+\): error (TS\d+)/gm)].map(match => `${match[1]} ${match[2]}`);
 	}
+
+	it('reports an unused first import after a plugin file changes', { timeout: 60_000 }, () => {
+		const root = createProject();
+		const args = ['-b', root];
+		const config = JSON.parse(fs.readFileSync(`${root}/tsconfig.json`, 'utf8'));
+		config.compilerOptions.noUnusedLocals = true;
+		config.files.push('comp.vfile');
+		fs.writeFileSync(`${root}/tsconfig.json`, JSON.stringify(config));
+		fs.writeFileSync(`${root}/types.ts`, 'export type Thing = number;\n');
+		expect(tsc(root, args, validCode, '1')).toEqual([]);
+		const code = 'import type { Thing } from "./types";\n' + validCode;
+		fs.writeFileSync(`${root}/comp.vfile`, code);
+		expect(tsc(root, args, code, '1')).toEqual(['comp.vfile TS6133']);
+		expect(tsc(root, args, code, '1')).toEqual(['comp.vfile TS6133']);
+	});
 
 	// The second run changes the generated code but not the plugins version, and still reports the
 	// first run's result: the build info is reused while the plugins version stays the same.

@@ -92,8 +92,13 @@ export function fillSourceFileText(getServiceScript: ServiceScriptReader, source
 	const [serviceScript, targetScript] = getServiceScript(sourceFile.fileName);
 	if (serviceScript && !serviceScript.preventLeadingOffset) {
 		const { snapshot } = targetScript;
-		sourceFile.text = snapshot.getText(0, snapshot.getLength())
-			+ sourceFile.text.substring(snapshot.getLength());
+		const length = snapshot.getLength();
+		// Once the padding contains source text, TypeScript can no longer skip it as leading trivia.
+		const first = sourceFile.statements[0];
+		if (first && first.pos < length) {
+			(first as ts.TextRange).pos = length;
+		}
+		sourceFile.text = snapshot.getText(0, length) + sourceFile.text.substring(length);
 	}
 }
 
