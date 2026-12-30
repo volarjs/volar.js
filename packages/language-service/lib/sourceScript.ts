@@ -39,25 +39,41 @@ export function createSourceScript(
 		return old;
 	}
 	const oldVersion = old?.generated?.languagePlugin === languagePlugin ? old : undefined;
-	const documents = new Map<string | undefined, EmbeddedDocument>();
-	const script: SourceScript = {
-		uri,
-		document,
-		generated: languagePlugin && {
-			languagePlugin,
-			root: languagePlugin.createVirtualCode(getFileName(uri), text, oldVersion?.generated?.root),
-		},
-		documents,
+	const generated = languagePlugin && {
+		languagePlugin,
+		root: languagePlugin.createVirtualCode(getFileName(uri), text, oldVersion?.generated?.root),
 	};
-	if (script.generated) {
-		const { root } = script.generated;
-		if ('languageId' in root || 'mappings' in root) {
-			throw new Error(
-				`createVirtualCode returned an object with "languageId" or "mappings" for ${document.uri}. It is not a virtual code: the file `
-					+ 'is a document without it. Leave them out if they are those of the file, else put the code into "embeddedCodes".',
-			);
-		}
-		addEmbeddedDocuments(script, root.embeddedCodes, documents, oldVersion?.documents);
+	if (generated && ('languageId' in generated.root || 'mappings' in generated.root)) {
+		throw new Error(
+			`createVirtualCode returned an object with "languageId" or "mappings" for ${document.uri}. It is not a virtual code: the file `
+				+ 'is a document without it. Leave them out if they are those of the file, else put the code into "embeddedCodes".',
+		);
+	}
+	return createScript(uri, document, generated, oldVersion?.documents);
+}
+
+/**
+ * `script`, whose documents all lead to it. A document leads to the version that was made last with it: if that is another one by
+ * now, these are new documents for the same code.
+ */
+export function toScriptWithOwnDocuments(script: SourceScript): SourceScript {
+	if ([...script.documents.values()].every(embedded => embeddedDocuments.get(embedded.document) === embedded)) {
+		return script;
+	}
+	const { uri, document: { languageId }, generated } = script;
+	return createScript(uri, createDocument(uri.toString(), languageId, script.document.getText()), generated, undefined);
+}
+
+function createScript(
+	uri: URI,
+	document: TextDocument,
+	generated: SourceScript['generated'],
+	oldDocuments: SourceScript['documents'] | undefined,
+) {
+	const documents = new Map<string | undefined, EmbeddedDocument>();
+	const script: SourceScript = { uri, document, generated, documents };
+	if (generated) {
+		addEmbeddedDocuments(script, generated.root.embeddedCodes, documents, oldDocuments);
 	}
 	addDocument(documents, { script, code: undefined, ...mapToItself(document) });
 	return script;

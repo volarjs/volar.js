@@ -37,7 +37,7 @@ import * as completionResolve from './features/resolveCompletionItem';
 import * as documentLinkResolve from './features/resolveDocumentLink';
 import * as inlayHintResolve from './features/resolveInlayHint';
 import * as workspaceSymbolResolve from './features/resolveWorkspaceSymbol';
-import { createSourceScript, getEmbeddedDocumentOf } from './sourceScript';
+import { createSourceScript, getEmbeddedDocumentOf, toScriptWithOwnDocuments } from './sourceScript';
 import type {
 	EmbeddedDocument,
 	HostDocument,
@@ -60,21 +60,7 @@ export function createLanguageService(
 ) {
 	const scripts = new WeakMap<HostDocument, SourceScript>();
 	const context: LanguageServiceContext = {
-		getScript(uri) {
-			const document = host.getDocument(uri);
-			if (!document) {
-				return;
-			}
-			const script = createSourceScript(
-				uri,
-				document.languageId,
-				document.getText(),
-				host.getLanguagePlugin(document),
-				scripts.get(document),
-			);
-			scripts.set(document, script);
-			return script;
-		},
+		getScript: uri => getScript(uri),
 		getEmbeddedDocument(document) {
 			return findEmbeddedDocument(context, document);
 		},
@@ -100,19 +86,50 @@ export function createLanguageService(
 	for (const plugin of plugins) {
 		context.plugins.push([plugin, plugin.create(context)]);
 	}
-	const langaugeService = createLanguageServiceBase(plugins, context);
+	const langaugeService = createLanguageServiceBase(plugins, context, getScript);
 	return langaugeService;
+
+	function getScript(uri: URI, version?: HostDocument) {
+		const current = host.getDocument(uri);
+		if (!current) {
+			return;
+		}
+		const last = scripts.get(current);
+		if (!version) {
+			const script = createScript(uri, current, last);
+			scripts.set(current, script);
+			return script;
+		}
+		// The current version was not generated yet: it is made with the last one, which this is now. Once it was, an earlier version
+		// takes neither its place nor its documents.
+		const known = scripts.get(version);
+		const isNext = !known
+			&& (last?.document.languageId !== current.languageId || last.document.getText() !== current.getText());
+		const script = createScript(uri, version, known ? toScriptWithOwnDocuments(known) : isNext ? last : undefined);
+		scripts.set(version, script);
+		if (isNext) {
+			scripts.set(current, script);
+		}
+		return script;
+	}
+
+	function createScript(uri: URI, document: HostDocument, old: SourceScript | undefined) {
+		return createSourceScript(uri, document.languageId, document.getText(), host.getLanguagePlugin(document), old);
+	}
 }
 
 function createLanguageServiceBase(
 	plugins: LanguageServicePlugin[],
 	context: LanguageServiceContext,
+	getScript: (uri: URI, version?: HostDocument) => SourceScript | undefined,
 ) {
 	const tokenModifiers = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenModifiers ?? [])
 		.flat();
 	const tokenTypes = plugins.map(plugin => plugin.capabilities.semanticTokensProvider?.legend?.tokenTypes ?? []).flat();
 	const completionState = completions.createState();
-	const diagnosticsState = diagnostics.createState(context);
+	const diagnosticsState = diagnostics.createState();
+	context.env.onDidChangeConfiguration?.(diagnosticsState.clear);
+	const perRequest = createRequestFactory(context);
 	return {
 		semanticTokenLegend: {
 			tokenModifiers: [...new Set(tokenModifiers)],
@@ -142,6 +159,51 @@ function createLanguageServiceBase(
 			}
 		},
 
+		...createDocumentRequests(context, completionState, diagnosticsState),
+		/**
+		 * The requests about `uri`, answered for `version`, the text that it had when they were sent, as if it was not edited since. A
+		 * server calls this if an edit came between a request and its answer: a position is in the text that the editor had when it
+		 * asked, and the editor puts the places of the answer into that text.
+		 *
+		 * `version` never changes, unlike the document of the host. It is for these requests only: a request to resolve an item of an
+		 * answer goes to the language service.
+		 */
+		forVersion(uri: URI, version: HostDocument) {
+			const key = uri.toString();
+			return createDocumentRequests(
+				{ ...context, getScript: uri => getScript(uri, uri.toString() === key ? version : undefined) },
+				completionState,
+				diagnostics.createState(),
+			);
+		},
+		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
+		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
+
+		resolveCodeAction: perRequest(codeActionResolve.register),
+		resolveCompletionItem: perRequest(completionResolve.register),
+		resolveCodeLens: perRequest(codeLensResolve.register),
+		resolveDocumentLink: perRequest(documentLinkResolve.register),
+		resolveInlayHint: perRequest(inlayHintResolve.register),
+		resolveWorkspaceSymbol: perRequest(workspaceSymbolResolve.register),
+
+		getCallHierarchyIncomingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyIncomingCalls),
+		getCallHierarchyOutgoingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyOutgoingCalls),
+		getTypeHierarchySupertypes: perRequest(context => hierarchy.register(context).getTypeHierarchySupertypes),
+		getTypeHierarchySubtypes: perRequest(context => hierarchy.register(context).getTypeHierarchySubtypes),
+
+		dispose: () => context.plugins.forEach(plugin => plugin[1].dispose?.()),
+		context,
+	};
+}
+
+/** Those that are about one document, whose text can have changed since the client asked. */
+function createDocumentRequests(
+	context: LanguageServiceContext,
+	completionState: ReturnType<typeof completions.createState>,
+	diagnosticsState: ReturnType<typeof diagnostics.createState>,
+) {
+	const perRequest = createRequestFactory(context);
+	return {
 		getDocumentFormattingEdits: perRequest(format.register),
 		getFoldingRanges: perRequest(foldingRanges.register),
 		getSelectionRanges: perRequest(selectionRanges.register),
@@ -150,7 +212,6 @@ function createLanguageServiceBase(
 		getDocumentColors: perRequest(documentColors.register),
 		getColorPresentations: perRequest(colorPresentations.register),
 		getDiagnostics: perRequest(context => diagnostics.register(context, diagnosticsState)),
-		getWorkspaceDiagnostics: perRequest(workspaceDiagnostics.register),
 		getReferences: perRequest(references.register),
 		getFileReferences: perRequest(fileReferences.register),
 		getDeclaration: perRequest(context =>
@@ -176,54 +237,41 @@ function createLanguageServiceBase(
 		getCodeLenses: perRequest(codeLens.register),
 		getDocumentHighlights: perRequest(documentHighlight.register),
 		getDocumentLinks: perRequest(documentLink.register),
-		getWorkspaceSymbols: perRequest(workspaceSymbol.register),
 		getAutoInsertSnippet: perRequest(autoInsert.register),
 		getDocumentDropEdits: perRequest(documentDrop.register),
 		getInlayHints: perRequest(inlayHints.register),
 		getMoniker: perRequest(moniker.register),
 		getInlineValue: perRequest(inlineValue.register),
-
-		resolveCodeAction: perRequest(codeActionResolve.register),
-		resolveCompletionItem: perRequest(completionResolve.register),
-		resolveCodeLens: perRequest(codeLensResolve.register),
-		resolveDocumentLink: perRequest(documentLinkResolve.register),
-		resolveInlayHint: perRequest(inlayHintResolve.register),
-		resolveWorkspaceSymbol: perRequest(workspaceSymbolResolve.register),
-
 		getCallHierarchyItems: perRequest(context => hierarchy.register(context).getCallHierarchyItems),
 		getTypeHierarchyItems: perRequest(context => hierarchy.register(context).getTypeHierarchyItems),
-		getCallHierarchyIncomingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyIncomingCalls),
-		getCallHierarchyOutgoingCalls: perRequest(context => hierarchy.register(context).getCallHierarchyOutgoingCalls),
-		getTypeHierarchySupertypes: perRequest(context => hierarchy.register(context).getTypeHierarchySupertypes),
-		getTypeHierarchySubtypes: perRequest(context => hierarchy.register(context).getTypeHierarchySubtypes),
-
-		dispose: () => context.plugins.forEach(plugin => plugin[1].dispose?.()),
-		context,
 	};
+}
 
-	// A request reads a document once, however long it waits for the plugins: they answer for the version that they were given,
-	// which only the code of that version maps back.
-	function perRequest<Args extends unknown[], Result>(
+/**
+ * A request reads a document once, however long it waits for the plugins: they answer for the version that they were given,
+ * which only the code of that version maps back.
+ */
+function createRequestFactory(context: LanguageServiceContext) {
+	return <Args extends unknown[], Result>(
 		register: (context: LanguageServiceContext) => (...args: Args) => Result,
-	) {
-		return (...args: Args) => {
-			const scripts = new Map<string, SourceScript | undefined>();
-			const requestContext: LanguageServiceContext = {
-				...context,
-				getScript(uri) {
-					const key = uri.toString();
-					if (!scripts.has(key)) {
-						scripts.set(key, context.getScript(uri));
-					}
-					return scripts.get(key);
-				},
-				getEmbeddedDocument(document) {
-					return findEmbeddedDocument(requestContext, document);
-				},
-			};
-			return register(requestContext)(...args);
+	) =>
+	(...args: Args) => {
+		const scripts = new Map<string, SourceScript | undefined>();
+		const requestContext: LanguageServiceContext = {
+			...context,
+			getScript(uri) {
+				const key = uri.toString();
+				if (!scripts.has(key)) {
+					scripts.set(key, context.getScript(uri));
+				}
+				return scripts.get(key);
+			},
+			getEmbeddedDocument(document) {
+				return findEmbeddedDocument(requestContext, document);
+			},
 		};
-	}
+		return register(requestContext)(...args);
+	};
 }
 
 function findEmbeddedDocument(
