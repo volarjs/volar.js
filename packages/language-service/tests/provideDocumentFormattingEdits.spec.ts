@@ -136,6 +136,15 @@ describe(`Test provideDocumentFormattingEdits()`, () => {
 			.toBe('a b [code] c d');
 	});
 
+	it('changes the indentation of a line behind source text that is left out', async () => {
+		// as pug has a value of several lines
+		expect(
+			await format('[ \\\n  a,  \\\n  b]', '[ \n  a,  \n  b]', [[0, 0, 2], [3, 2, 7], [11, 9, 5]], [
+				[0, 14, '[\n\ta,\n\tb]'],
+			]),
+		).toBe('[ \\\n\ta,  \\\n\tb]');
+	});
+
 	it('leaves white space that is generated in another way and that the formatter did not change', async () => {
 		expect(await format('a   b\r\nc   d', 'a   b\nc   d', [[0, 0, 5], [7, 6, 5]], [[0, 11, 'a b\nc d']]))
 			.toBe('a b\r\nc d');
