@@ -253,18 +253,13 @@ export function register(
 					}
 					let languageServiceId = languageServiceToId.get(languageService);
 					if (languageServiceId === undefined) {
-						languageServiceId = currentLanguageServiceId;
+						languageServiceId = currentLanguageServiceId++;
 						languageServiceToId.set(languageService, languageServiceId);
 						languageServiceById.set(languageServiceId, new WeakRef(languageService));
 					}
-					const languageServiceResult = await languageService.getWorkspaceSymbols(params.query, token);
-					for (const symbol of languageServiceResult) {
-						symbol.data = {
-							languageServiceId,
-							originalData: symbol.data,
-						};
+					for (const symbol of await languageService.getWorkspaceSymbols(params.query, token)) {
+						symbols.push({ ...symbol, data: { languageServiceId, originalData: symbol.data } });
 					}
-					symbols.push(...await languageService.getWorkspaceSymbols(params.query, token));
 				}
 				return symbols;
 			});
@@ -277,7 +272,7 @@ export function register(
 						return symbol;
 					}
 					symbol.data = symbol.data?.originalData;
-					return await languageService.resolveWorkspaceSymbol?.(symbol, token);
+					return await languageService.resolveWorkspaceSymbol(symbol, token);
 				});
 			}
 		}
