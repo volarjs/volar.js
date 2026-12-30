@@ -93,7 +93,10 @@ export interface LanguageServiceContext {
 	/**
 	 * What belongs to a document that the service plugins are asked about. For the `TextDocument` that a plugin was given, it has the
 	 * code that this document shows, also after an edit; for a URI, as in the data of an item to resolve, it is that of the version
-	 * now. Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI of one that it was
+	 * now.
+	 *
+	 * Two versions of a file share the document of a code whose text did not change: it leads to the one that was asked about last.
+	 * Undefined for a `TextDocument` that a plugin, or the service behind it, makes itself, also with the URI of one that it was
 	 * given.
 	 */
 	getEmbeddedDocument(document: Pick<TextDocument, 'uri' | 'getText'> | URI): EmbeddedDocument | undefined;
