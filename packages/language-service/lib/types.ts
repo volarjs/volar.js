@@ -433,6 +433,7 @@ export interface LanguageServicePluginInstance<P = any> {
 	): ProviderResult<vscode.CompletionItem>;
 	resolveDocumentLink?(link: vscode.DocumentLink, token: vscode.CancellationToken): ProviderResult<vscode.DocumentLink>;
 	resolveInlayHint?(inlayHint: vscode.InlayHint, token: vscode.CancellationToken): ProviderResult<vscode.InlayHint>;
+	/** `symbol` has its place in the source file. A new one can be in a generated document, as for `provideWorkspaceSymbols`. */
 	resolveWorkspaceSymbol?(
 		symbol: vscode.WorkspaceSymbol,
 		token: vscode.CancellationToken,

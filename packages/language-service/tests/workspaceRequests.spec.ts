@@ -120,3 +120,35 @@ it('leaves out what is about a code that the file does not have any more', async
 	expect(await service.getWorkspaceSymbols('')).toEqual([]);
 	expect(await service.getWorkspaceDiagnostics()).toEqual([]);
 });
+
+it('gives a symbol that gets its range when it is resolved a place in the file', async () => {
+	const { service } = setup('aa bb', context => {
+		const document = getGenerated(context);
+		// kept for the next request
+		const symbols = toSymbols(document).map(({ name, kind, location }) => ({
+			name,
+			kind,
+			location: { uri: location.uri },
+			data: name,
+		}));
+		return {
+			provideWorkspaceSymbols: () => symbols,
+			resolveWorkspaceSymbol: symbol => ({
+				...symbol,
+				location: { uri: document.uri, range: getWords(document).find(({ word }) => word === symbol.data)!.range },
+			}),
+		};
+	});
+	for (let request = 0; request < 2; request++) {
+		// as they come back from the editor
+		const symbols: vscode.WorkspaceSymbol[] = JSON.parse(JSON.stringify(await service.getWorkspaceSymbols('')));
+		expect(symbols.map(({ location }) => location)).toEqual([{ uri: uri.toString() }, { uri: uri.toString() }]);
+		expect(await Promise.all(symbols.map(symbol => service.resolveWorkspaceSymbol(symbol)))).toEqual(
+			['bb', 'aa'].map(name => ({
+				name,
+				kind: 12,
+				location: { uri: uri.toString(), range: rangeOf('aa bb', name) },
+			})),
+		);
+	}
+});
