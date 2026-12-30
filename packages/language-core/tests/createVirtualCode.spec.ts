@@ -30,8 +30,11 @@ function createHost(plugin: LanguagePlugin) {
 	return {
 		get,
 		set(id: string, snapshot: IScriptSnapshot, languageId?: string) {
-			files.set(id, { id, fileName: id, snapshot, languageId });
+			this.edit(id, snapshot, languageId);
 			return get(id);
+		},
+		edit(id: string, snapshot: IScriptSnapshot, languageId?: string) {
+			files.set(id, { id, fileName: id, snapshot, languageId });
 		},
 		delete(id: string) {
 			files.delete(id);
@@ -113,6 +116,32 @@ describe('createScriptReader', () => {
 
 		expect(roots.map(root => !!root.deref())).toEqual([false, true]);
 		expect(host.set('a', snapshot1)!.generated!.root.text).toBe('1');
+	});
+
+	it('generates an earlier version from the last one, and the next version from that', () => {
+		const { calls, host } = setup();
+		host.set('a', createSnapshot('1'));
+		const snapshot = createSnapshot('2');
+		host.edit('a', createSnapshot('3'));
+		const script = host.get('a', { snapshot })!;
+		expect(textOf(script.snapshot)).toBe('2');
+		expect(host.get('a', { snapshot })).toBe(script);
+		expect(textOf(host.get('a')!.snapshot)).toBe('3');
+		expect(calls.map(({ text, old }) => [text, old?.text])).toEqual([['1', undefined], ['2', '1'], ['3', '2']]);
+	});
+
+	it('generates an earlier version once, without what it has of a later one', () => {
+		const { calls, host } = setup();
+		const snapshot = createSnapshot('1');
+		const current = host.set('a', createSnapshot('2'));
+		const script = host.get('a', { snapshot })!;
+		expect(textOf(script.snapshot)).toBe('1');
+		expect(host.get('a')).toBe(current);
+		expect(host.get('a', { snapshot })).toBe(script);
+		expect(calls.map(({ text, old }) => [text, old?.text])).toEqual([['2', undefined], ['1', undefined]]);
+		expect(host.get('a', { snapshot: createSnapshot('0'), languageId: 'b' })!.languageId).toBe('b');
+		host.delete('a');
+		expect(host.get('a', { snapshot })).toBeUndefined();
 	});
 
 	it('returns another script for each version, and leaves the ones it returned before as they are', () => {

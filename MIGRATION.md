@@ -378,9 +378,11 @@ const code = embedded?.code;
 const root = embedded?.script.generated?.root;
 ```
 
-It also has `source`, the document of the file, and `map`, between `source` and `document`. All of them are of the version that
-`document` shows. The lookup by the URI reads the file as it is now, which is another version if the user typed while the
-request waited.
+It also has `source`, the document of the file, and `map`, between `source` and `document`. All of them are of a version with the
+text that `document` shows. Two versions of a file share the document of a code whose text did not change, and it leads to the one
+that was asked about last: if a request waits, `source`, `map` and `script` can be those of the text after an edit elsewhere in the
+file, so take them before you wait for anything. The lookup by the URI reads the file as it is now, which is another version if the
+user typed while the request waited.
 
 The ID of a code can have capitals now, which are escaped in the URI. Where you compare such URIs as text, as in the
 `fileMatch` of a JSON or YAML schema, take `context.encodeEmbeddedDocumentUri(uri, id).toString()` instead of putting it together.
@@ -390,6 +392,34 @@ functions. For a file without generated code it returns nothing.
 
 It knows the documents that Volar gave to your plugin, not one that was made with the same URI. When it formats, the HTML
 service calls its `format` with a document of its own: there, give the URI, `context.getEmbeddedDocument(URI.parse(document.uri))`.
+
+### An edit behind a request
+
+An editor that sends a request, and then an edit because the user goes on typing, puts the answer into the text that it had when
+it asked. A server could have the edit already when it came to the request, and answered for the new text at the position in the
+old one. It answers for the text of the request now, so the `document` that a service plugin is given can be older than the file
+is in `context.getScript(uri)`, in `server.documents` or in a program of TypeScript.
+
+- `context.getEmbeddedDocument(document)` has what belongs to that `document`, see above.
+- If your plugin asks something that only knows the newest text, compare the two. If it can give no answer for `document`, let it
+  throw an error with the `code` -32801, `ContentModified` in LSP: the request ends with it. For most requests, an editor then has no
+  answer until it asks the next time, so answer where you can, as for a completion at a place that the edit did not touch.
+
+If your server answers a request of its own through `languageService`, take the snapshot when the request comes, before anything is
+awaited, and ask about that:
+
+```ts
+connection.onRequest('my/request', async ({ uri, position }) => {
+	const parsedUri = URI.parse(uri);
+	const document = server.documents.get(parsedUri)!;
+	const version = { snapshot: document.getSnapshot(), languageId: document.languageId };
+	const languageService = await server.project.getLanguageService(parsedUri);
+	return languageService.forVersion(parsedUri, version).getHover(parsedUri, position);
+});
+```
+
+A host that gives `createLanguageService` a `getScript` of its own, not one of `createScriptReader`, takes that version as a second
+argument.
 
 ### Files that are not open
 

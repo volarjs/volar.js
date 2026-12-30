@@ -5,7 +5,7 @@ import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { sleep } from '../utils/common';
+import { hashDocument, sleep } from '../utils/common';
 import * as dedupe from '../utils/dedupe';
 import {
 	documentFeatureWorker,
@@ -17,7 +17,8 @@ import { createUriMap } from '../utils/uriMap';
 
 export interface ServiceDiagnosticData {
 	uri: string;
-	version: number;
+	/** `hashDocument` of the document that it is about. */
+	documentHash: number;
 	original: Pick<vscode.Diagnostic, 'data'>;
 	isFormat: boolean;
 	pluginIndex: number;
@@ -47,7 +48,7 @@ export const errorMarkups = createUriMap<{
 }[]>();
 
 /** What the requests of a language service keep for the ones after them. */
-export function createState(context: LanguageServiceContext) {
+export function createState() {
 	const lastResponses = createUriMap<
 		{
 			semantic: Cache;
@@ -59,16 +60,18 @@ export function createState(context: LanguageServiceContext) {
 		syntactic: new Map() as CacheMap,
 	};
 
-	context.env.onDidChangeConfiguration?.(() => {
-		lastResponses.clear();
-		cacheMaps.semantic.clear();
-		cacheMaps.syntactic.clear();
-	});
-
-	return { lastResponses, cacheMaps };
+	return {
+		lastResponses,
+		cacheMaps,
+		clear() {
+			lastResponses.clear();
+			cacheMaps.semantic.clear();
+			cacheMaps.syntactic.clear();
+		},
+	};
 }
 
-export function register(context: LanguageServiceContext, { lastResponses, cacheMaps } = createState(context)) {
+export function register(context: LanguageServiceContext, { lastResponses, cacheMaps } = createState()) {
 	return async (
 		uri: URI,
 		response?: (result: vscode.Diagnostic[]) => void,
@@ -83,10 +86,11 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 		}
 
 		const document = requestedDocument;
-		const lastResponse = lastResponses.get(uri) ?? lastResponses.set(uri, {
-			semantic: { errors: [] },
-			syntactic: { errors: [] },
-		}).get(uri)!;
+		// This request goes on from what the one before it has, and the next one from this. One that is still busy with an earlier
+		// text keeps its own.
+		const before = lastResponses.get(uri);
+		const lastResponse = { semantic: copyCache(before?.semantic), syntactic: copyCache(before?.syntactic) };
+		lastResponses.set(uri, lastResponse);
 
 		let updateCacheRangeFailed = false;
 		let errorsUpdated = false;
@@ -193,10 +197,11 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 
 					const errors = await plugin[1].provideDiagnostics?.(document, token) || [];
 
+					const documentHash = errors.length ? hashDocument(document) : 0;
 					errors.forEach(error => {
 						error.data = {
 							uri: uri.toString(),
-							version: document.version,
+							documentHash,
 							pluginIndex: pluginIndex,
 							isFormat: false,
 							original: {
@@ -222,11 +227,22 @@ export function register(context: LanguageServiceContext, { lastResponses, cache
 				},
 				arr => dedupe.withDiagnostics(arr.flat()),
 			);
-			if (result) {
-				cache.errors = result;
-				cache.snapshot = script?.snapshot;
+			// no plugin was asked, if there is no code to ask about any more
+			if (!token.isCancellationRequested) {
+				cache.errors = result ?? [];
 			}
 		}
+	};
+}
+
+/** With ranges of its own, which are moved for the next text. */
+function copyCache(cache: Cache | undefined): Cache {
+	return {
+		...cache,
+		errors: cache?.errors.map(error => ({
+			...error,
+			range: { start: { ...error.range.start }, end: { ...error.range.end } },
+		})) ?? [],
 	};
 }
 

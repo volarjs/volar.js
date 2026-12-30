@@ -7,6 +7,7 @@ export * from './lib/utils';
 
 import type {
 	CodegenContext,
+	IScriptSnapshot,
 	LanguagePlugin,
 	ScriptInput,
 	ScriptVersion,
@@ -27,23 +28,40 @@ const noScripts: ReadonlyMap<string, never> = new Map<string, never>();
  *
  * The last version of a script stays in `scripts` until it is read again: the host deletes a file from there that it is done
  * with, as one that was closed.
+ *
+ * `version` asks for the script with a text that it had before, or as another language, instead of what `read` gives for it. It
+ * does not replace the current version in `scripts`, and is generated once, however many requests ask for it.
  */
 export function createScriptReader<T>(
 	plugins: LanguagePlugin[],
 	read: (id: T) => ScriptInput<T> | undefined,
 	asId: (fileName: string) => T,
 	scripts: Map<T, SourceScript<T>>,
-): (id: T) => SourceScript<T> | undefined {
+): (id: T, version?: Pick<ScriptInput, 'snapshot' | 'languageId'>) => SourceScript<T> | undefined {
 	assertLanguagePlugins(plugins);
 	const readFile = (fileName: string) => read(asId(fileName));
-	return id => {
-		const input = read(id);
-		const script = input && createSourceScript(plugins, input, readFile, scripts.get(id));
-		if (script) {
-			scripts.set(id, script);
-		}
-		else {
+	const requested = new WeakMap<IScriptSnapshot, SourceScript<T>>();
+	return (id, version) => {
+		const current = read(id);
+		if (!current) {
 			scripts.delete(id);
+			return;
+		}
+		const last = scripts.get(id);
+		if (!version) {
+			const script = createSourceScript(plugins, current, readFile, last);
+			scripts.set(id, script);
+			return script;
+		}
+		const { snapshot } = version;
+		// `old` is never the current version: a plugin may move state from it to the result, which the next version is made with.
+		const isCurrentRead = last?.snapshot === current.snapshot && snapshot !== current.snapshot;
+		const known = requested.get(snapshot);
+		const old = known?.fileName === current.fileName ? known : isCurrentRead ? undefined : last;
+		const script = createSourceScript(plugins, { ...current, ...version }, readFile, old);
+		requested.set(snapshot, script);
+		if (!isCurrentRead) {
+			scripts.set(id, script);
 		}
 		return script;
 	};
