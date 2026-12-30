@@ -21,23 +21,7 @@ export function register(createContext: () => LanguageServiceContext) {
 			(embeddedSymbols, context, plugin) => {
 				const pluginIndex = context.plugins.indexOf(plugin);
 				for (const embeddedSymbol of embeddedSymbols) {
-					const symbol = transformWorkspaceSymbol(embeddedSymbol, loc => {
-						const uri = URI.parse(loc.uri);
-						const embedded = context.getEmbeddedDocument(uri);
-
-						if (embedded) {
-							for (const docs of forEachMappedScript(context, embedded)) {
-								const range = getSourceRange(docs, loc.range);
-								if (range) {
-									return { uri: docs[0].uri, range };
-								}
-							}
-						}
-						// a code that the file does not have any more has no place
-						else if (!context.decodeEmbeddedDocumentUri(uri)) {
-							return loc;
-						}
-					});
+					const symbol = toSourceSymbol(embeddedSymbol, context);
 					if (!symbol) {
 						continue;
 					}
@@ -53,4 +37,24 @@ export function register(createContext: () => LanguageServiceContext) {
 
 		return symbols;
 	};
+}
+
+/** `symbol` at its place in the source file; none if it has no range there, or is in a code that the file does not have any more. */
+export function toSourceSymbol(symbol: vscode.WorkspaceSymbol, context: LanguageServiceContext) {
+	const uri = URI.parse(symbol.location.uri);
+	const embedded = context.getEmbeddedDocument(uri);
+	if (!embedded) {
+		return context.decodeEmbeddedDocumentUri(uri) ? undefined : symbol;
+	}
+	if (!('range' in symbol.location)) {
+		return { ...symbol, location: { uri: embedded.source.uri } };
+	}
+	return transformWorkspaceSymbol(symbol, location => {
+		for (const docs of forEachMappedScript(context, embedded)) {
+			const range = getSourceRange(docs, location.range);
+			if (range) {
+				return { uri: docs[0].uri, range };
+			}
+		}
+	});
 }
