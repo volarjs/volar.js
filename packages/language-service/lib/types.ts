@@ -361,6 +361,10 @@ export interface LanguageServicePluginInstance<P = any> {
 		legend: vscode.SemanticTokensLegend,
 		token: vscode.CancellationToken,
 	): NullableProviderResult<SemanticToken[]>;
+	/**
+	 * The places are in the texts that the files have when the answer is there. A plugin that waited since it read a file sees whether
+	 * `getEmbeddedDocument` gives another document for it now: then it reads that one, or throws what `isContentModified` describes.
+	 */
 	provideWorkspaceSymbols?(
 		query: string,
 		token: vscode.CancellationToken,
@@ -369,6 +373,7 @@ export interface LanguageServicePluginInstance<P = any> {
 		document: TextDocument,
 		token: vscode.CancellationToken,
 	): NullableProviderResult<vscode.Diagnostic[]>;
+	/** The places are in the texts that the files have when the answer is there, as for `provideWorkspaceSymbols`. */
 	provideWorkspaceDiagnostics?(
 		token: vscode.CancellationToken,
 	): NullableProviderResult<vscode.WorkspaceDocumentDiagnosticReport[]>;
@@ -410,6 +415,7 @@ export interface LanguageServicePluginInstance<P = any> {
 	): ProviderResult<vscode.CompletionItem>;
 	resolveDocumentLink?(link: vscode.DocumentLink, token: vscode.CancellationToken): ProviderResult<vscode.DocumentLink>;
 	resolveInlayHint?(inlayHint: vscode.InlayHint, token: vscode.CancellationToken): ProviderResult<vscode.InlayHint>;
+	/** `symbol` has its place in the source file. A new one can be in a generated document, as for `provideWorkspaceSymbols`. */
 	resolveWorkspaceSymbol?(
 		symbol: vscode.WorkspaceSymbol,
 		token: vscode.CancellationToken,

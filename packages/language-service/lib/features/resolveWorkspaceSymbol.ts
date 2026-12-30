@@ -1,7 +1,7 @@
 import type * as vscode from 'vscode-languageserver-protocol';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import type { WorkspaceSymbolData } from './provideWorkspaceSymbols';
+import { toSourceSymbol, type WorkspaceSymbolData } from './provideWorkspaceSymbols';
 
 export function register(context: LanguageServiceContext) {
 	return async (item: vscode.WorkspaceSymbol, token = NoneCancellationToken) => {
@@ -14,7 +14,9 @@ export function register(context: LanguageServiceContext) {
 			}
 
 			Object.assign(item, data.original);
+			const { location } = item;
 			item = await plugin[1].resolveWorkspaceSymbol(item, token);
+			item = toSourceSymbol(item, context) ?? { ...item, location };
 		}
 
 		delete item.data;
