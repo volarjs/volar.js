@@ -48,6 +48,9 @@ const getWords = (document: TextDocument) =>
 		range: { start: document.positionAt(index), end: document.positionAt(index + word.length) },
 	}));
 
+const toSymbols = (document: TextDocument): vscode.WorkspaceSymbol[] =>
+	getWords(document).map(({ word, range }) => ({ name: word, kind: 12, location: { uri: document.uri, range } }));
+
 const toReports = (document: TextDocument): vscode.WorkspaceFullDocumentDiagnosticReport[] => [{
 	kind: 'full',
 	uri: document.uri,
@@ -85,9 +88,45 @@ function setup(text: string, ...plugins: ((context: LanguageServiceContext) => L
 	return { edit, service };
 }
 
+const getErrors = (report: vscode.WorkspaceDocumentDiagnosticReport) => report.kind === 'full' ? report.items : [];
+
 const rangeOf = (text: string, word: string): vscode.Range => ({
 	start: { line: 0, character: text.indexOf(word) },
 	end: { line: 0, character: text.indexOf(word) + word.length },
+});
+
+it('maps the answer of each plugin with the texts that it had, if an edit comes between two', async () => {
+	const { edit, service } = setup(
+		'aa bb',
+		context => ({
+			provideWorkspaceSymbols: () => toSymbols(getGenerated(context)),
+			provideWorkspaceDiagnostics: () => toReports(getGenerated(context)),
+		}),
+		context => ({
+			async provideWorkspaceSymbols() {
+				await Promise.resolve();
+				edit('aa bb cc');
+				return toSymbols(getGenerated(context));
+			},
+			async provideWorkspaceDiagnostics() {
+				await Promise.resolve();
+				edit('aa bb cc dd');
+				return toReports(getGenerated(context));
+			},
+		}),
+	);
+	const expected = (text: string, words: string[]) => words.map(word => ({ word, range: rangeOf(text, word) }));
+
+	expect(
+		(await service.getWorkspaceSymbols('')).map(({ name, location }) => ({
+			word: name,
+			range: (location as vscode.Location).range,
+		})),
+	).toEqual([...expected('aa bb', ['bb', 'aa']), ...expected('aa bb cc', ['cc', 'bb', 'aa'])]);
+	expect(
+		(await service.getWorkspaceDiagnostics()).flatMap(getErrors)
+			.map(({ message, range }) => ({ word: message, range })),
+	).toEqual(expected('aa bb cc dd', ['cc', 'bb', 'aa', 'dd']));
 });
 
 it('gives the editor an `unchanged` report only for a file without a full one', async () => {
@@ -103,4 +142,17 @@ it('gives the editor an `unchanged` report only for a file without a full one', 
 		{ kind: 'full', uri: uri.toString(), version: null, items: [{ message: 'aa', range: rangeOf('aa', 'aa') }] },
 		other,
 	]);
+});
+
+it('leaves out what is about a code that the file does not have any more', async () => {
+	const { edit, service } = setup('aa bb', context => {
+		const document = getGenerated(context);
+		return {
+			provideWorkspaceSymbols: () => toSymbols(document),
+			provideWorkspaceDiagnostics: () => toReports(document),
+		};
+	});
+	edit('');
+	expect(await service.getWorkspaceSymbols('')).toEqual([]);
+	expect(await service.getWorkspaceDiagnostics()).toEqual([]);
 });

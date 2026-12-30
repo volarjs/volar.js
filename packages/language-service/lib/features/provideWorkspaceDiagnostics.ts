@@ -3,41 +3,47 @@ import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
 import * as dedupe from '../utils/dedupe';
+import { workspaceFeatureWorker } from '../utils/featureWorkers';
 import { transformDiagnostic } from './provideDiagnostics';
 
-export function register(context: LanguageServiceContext) {
+export function register(createContext: () => LanguageServiceContext) {
 	return async (token = NoneCancellationToken) => {
 		const reports: vscode.WorkspaceDocumentDiagnosticReport[] = [];
 
-		for (const plugin of context.plugins) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
-			if (token.isCancellationRequested) {
-				break;
-			}
-			for (const report of await plugin[1].provideWorkspaceDiagnostics?.(token) ?? []) {
-				const embedded = context.getEmbeddedDocument(URI.parse(report.uri));
-				const file = {
-					uri: embedded?.source.uri ?? report.uri,
-					// the version of an embedded document is not one that the editor knows
-					version: embedded ? null : report.version,
-				};
-				reports.push(
-					report.kind === 'unchanged'
-						? { ...report, ...file }
-						: {
-							...report,
-							...file,
-							items: report.items
-								.map(error =>
-									transformDiagnostic(context, error, embedded && [embedded.source, embedded.document, embedded.map])
-								)
-								.filter(error => !!error),
-						},
-				);
-			}
-		}
+		await workspaceFeatureWorker(
+			createContext,
+			token,
+			plugin => plugin.provideWorkspaceDiagnostics?.(token),
+			(embeddedReports, context) => {
+				for (const report of embeddedReports) {
+					const uri = URI.parse(report.uri);
+					const embedded = context.getEmbeddedDocument(uri);
+
+					// of a code that the file does not have any more
+					if (!embedded && context.decodeEmbeddedDocumentUri(uri)) {
+						continue;
+					}
+					const file = {
+						uri: embedded?.source.uri ?? report.uri,
+						// the version of an embedded document is not one that the editor knows
+						version: embedded ? null : report.version,
+					};
+					reports.push(
+						report.kind === 'unchanged'
+							? { ...report, ...file }
+							: {
+								...report,
+								...file,
+								items: report.items
+									.map(error =>
+										transformDiagnostic(context, error, embedded && [embedded.source, embedded.document, embedded.map])
+									)
+									.filter(error => !!error),
+							},
+					);
+				}
+			},
+		);
 
 		return mergeWorkspaceDiagnostics(reports);
 	};

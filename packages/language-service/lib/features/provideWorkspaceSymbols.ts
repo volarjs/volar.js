@@ -2,7 +2,7 @@ import type * as vscode from 'vscode-languageserver-protocol';
 import { URI } from 'vscode-uri';
 import type { LanguageServiceContext } from '../types';
 import { NoneCancellationToken } from '../utils/cancellation';
-import { forEachMappedScript, getSourceRange } from '../utils/featureWorkers';
+import { forEachMappedScript, getSourceRange, workspaceFeatureWorker } from '../utils/featureWorkers';
 import { transformWorkspaceSymbol } from '../utils/transform';
 
 export interface WorkspaceSymbolData {
@@ -10,62 +10,47 @@ export interface WorkspaceSymbolData {
 	pluginIndex: number;
 }
 
-export function register(context: LanguageServiceContext) {
+export function register(createContext: () => LanguageServiceContext) {
 	return async (query: string, token = NoneCancellationToken) => {
-		const symbolsList: vscode.WorkspaceSymbol[][] = [];
+		const symbols: vscode.WorkspaceSymbol[] = [];
 
-		for (const plugin of context.plugins) {
-			if (context.disabledServicePlugins.has(plugin[1])) {
-				continue;
-			}
-			if (token.isCancellationRequested) {
-				break;
-			}
-			if (!plugin[1].provideWorkspaceSymbols) {
-				continue;
-			}
-			const embeddedSymbols = await plugin[1].provideWorkspaceSymbols(query, token);
-			if (!embeddedSymbols) {
-				continue;
-			}
-			const symbols = embeddedSymbols
-				.map(symbol =>
-					transformWorkspaceSymbol(symbol, loc => {
-						const embedded = context.getEmbeddedDocument(URI.parse(loc.uri));
+		await workspaceFeatureWorker(
+			createContext,
+			token,
+			plugin => plugin.provideWorkspaceSymbols?.(query, token),
+			(embeddedSymbols, context, plugin) => {
+				const pluginIndex = context.plugins.indexOf(plugin);
+				for (const embeddedSymbol of embeddedSymbols) {
+					const symbol = transformWorkspaceSymbol(embeddedSymbol, loc => {
+						const uri = URI.parse(loc.uri);
+						const embedded = context.getEmbeddedDocument(uri);
 
 						if (embedded) {
 							for (const docs of forEachMappedScript(context, embedded)) {
-								const [sourceDocument] = docs;
 								const range = getSourceRange(docs, loc.range);
 								if (range) {
-									return { uri: sourceDocument.uri, range };
+									return { uri: docs[0].uri, range };
 								}
 							}
 						}
-						else {
+						// a code that the file does not have any more has no place
+						else if (!context.decodeEmbeddedDocumentUri(uri)) {
 							return loc;
 						}
-					})
-				)
-				.filter(symbol => !!symbol);
-
-			symbols?.forEach(symbol => {
-				if (plugin[1].resolveWorkspaceSymbol) {
-					symbol.data = {
-						original: {
-							data: symbol.data,
-						},
-						pluginIndex: context.plugins.indexOf(plugin),
-					} satisfies WorkspaceSymbolData;
+					});
+					if (!symbol) {
+						continue;
+					}
+					const { data, ...rest } = symbol;
+					symbols.push(
+						plugin[1].resolveWorkspaceSymbol
+							? { ...rest, data: { original: { data }, pluginIndex } satisfies WorkspaceSymbolData }
+							: rest,
+					);
 				}
-				else {
-					delete symbol.data;
-				}
-			});
+			},
+		);
 
-			symbolsList.push(symbols);
-		}
-
-		return symbolsList.flat();
+		return symbols;
 	};
 }
