@@ -96,7 +96,14 @@ export function getDiagnosticFile(getServiceScript: ServiceScriptReader, sourceF
 		const [serviceScript, , sourceScript] = getServiceScript(checkedFile.fileName);
 		if (serviceScript && !serviceScript.preventLeadingOffset) {
 			const { snapshot } = sourceScript;
-			const text = snapshot.getText(0, snapshot.getLength()) + checkedFile.text.substring(snapshot.getLength());
+			let text = snapshot.getText(0, snapshot.getLength());
+			let code = checkedFile.text.substring(text.length);
+			if (!/[\r\n]$/.test(text)) {
+				// tsc shows whole lines: the last one of the source text ends before the code. Only the first line of the code changes for
+				// it, all positions stay, and so do the lines of the rest. TypeScript compares them with those of the file that is checked.
+				code = '\n' + code.substring(1).replace(/\r?\n/, lineBreak => ' '.repeat(lineBreak.length));
+			}
+			text += code;
 			diagnosticFile = Object.create(checkedFile, {
 				text: { value: text, writable: true, enumerable: true, configurable: true },
 				// TypeScript keeps the start of each line here.
