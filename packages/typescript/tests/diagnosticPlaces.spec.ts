@@ -139,6 +139,28 @@ runTsc(${JSON.stringify(require.resolve(`${typescriptPackage}/lib/tsc`))}, {
 	});
 });
 
+// No declaration file is written then: without the error, nothing says why it is missing.
+it.each([false, true])(
+	'`emit` gives an error of a declaration file that only the code has, with `preventLeadingOffset: %s`',
+	preventLeadingOffset => {
+		const root = createRoot({ 'lib.d.ts': lib, 'comp.vfile': '\nexport {};\n' });
+		const options: ts.CompilerOptions = { declaration: true, noLib: true, types: [], outDir: `${root}/out` };
+		const program = proxyCreateProgram(
+			ts,
+			ts.createProgram,
+			() => [createLanguagePlugin('export const Base = class { private value = 1 };\n', preventLeadingOffset)],
+		)({
+			rootNames: [`${root}/lib.d.ts`, `${root}/comp.vfile`],
+			options,
+			host: ts.createCompilerHost(options),
+		});
+		const { diagnostics } = program.emit();
+		expect(fs.readdirSync(`${root}/out`)).toEqual(['comp.vfile.js']);
+		expect(diagnostics.map(({ file, start, length, code }) => ({ fileName: file!.fileName, start, length, code })))
+			.toEqual([{ fileName: `${root}/comp.vfile`, start: 0, length: 0, code: 4094 }]);
+	},
+);
+
 describe.each([false, true])('`emit` with `noEmitOnError` and `preventLeadingOffset: %s`', preventLeadingOffset => {
 	it.each([
 		['the check', 'export const value: number = "";\n', 'value'],

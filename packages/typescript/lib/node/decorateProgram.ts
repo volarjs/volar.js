@@ -27,7 +27,8 @@ export function decorateProgram(getServiceScript: ServiceScriptReader, program: 
 		const result = emit(targetSourceFile && getCheckedFile(targetSourceFile), ...rest);
 		return {
 			...result,
-			diagnostics: mapDiagnostics(result.diagnostics),
+			// The errors of the declaration files. With `noEmitOnError`, those of the check too, which are mapped already.
+			diagnostics: mapDiagnostics(result.diagnostics, true),
 		};
 	};
 	program.getSyntacticDiagnostics = decorateGetDiagnostics(getSyntacticDiagnostics);
