@@ -279,7 +279,7 @@ export function createDecoratedHost(
 		else {
 			const sourceText = sourceSnapshot.getText(0, sourceSnapshot.getLength());
 			text = sourceText.split('\n').map(line => ' '.repeat(line.length)).join('\n') + text;
-			// Without a change range: `fillSourceFileText` changes the text of the source file that it would be for.
+			// Without a change range: TypeScript parses all of it again after an edit.
 			snapshot = ts.ScriptSnapshot.fromString(text);
 		}
 		return {
