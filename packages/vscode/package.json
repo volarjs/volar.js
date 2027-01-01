@@ -1,6 +1,6 @@
 {
 	"name": "@volar/vscode",
-	"version": "2.5.0-alpha.3",
+	"version": "2.5.0-alpha.4",
 	"license": "MIT",
 	"files": [
 		"**/*.js",
@@ -21,7 +21,7 @@
 	"devDependencies": {
 		"@types/path-browserify": "~1.0.3",
 		"@types/vscode": "^1.82.0",
-		"@volar/language-server": "2.5.0-alpha.3",
+		"@volar/language-server": "2.5.0-alpha.4",
 		"vscode-languageclient": "^9.0.1"
 	}
 }
